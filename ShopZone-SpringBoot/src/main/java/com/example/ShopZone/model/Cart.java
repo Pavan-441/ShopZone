@@ -3,8 +3,9 @@ package com.example.ShopZone.model;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonManagedReference;
 
-import jakarta.persistence.CascadeType;
+// import jakarta.persistence.CascadeType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -33,10 +34,11 @@ public class Cart {
     private Long id;
 
     @OneToOne
-    @JoinColumn(name = "user_id")
+    @JoinColumn(name = "user_id", nullable = false)
     @JsonIgnore
     private User user;
 
-    @OneToMany(mappedBy = "cart", cascade=CascadeType.ALL)
+    @OneToMany(mappedBy = "cart", orphanRemoval = true)
+    @JsonManagedReference(value = "cart-cartitem")
     private List<CartItem> cartItems;
 }
