@@ -4,7 +4,7 @@
 
 Implement an end-to-end Order & Checkout system with Payment Gateway integration for ShopZone, allowing users to place orders from their cart with shipping address and payment processing, persist order history in MySQL via Spring Boot, and manage/view orders across Angular customer and admin views.
 
-Working directory: D:\ShopZone Project
+Working directory: repository root
 Integrity mode: development
 
 ## Requirements
@@ -39,9 +39,9 @@ Integrity mode: development
   - Update the status of any order in real time.
 
 ## Verification Resources
-- Spring Boot test suite and REST client `.http` test files in `ShopZone/requests/` (`08-orders.http`).
-- Existing entity patterns in `ShopZone/src/main/java/com/example/ShopZone/model/` (`Cart.java`, `CartItem.java`, `User.java`).
-- Existing frontend route patterns in `Angular/ShopZone-Angular/src/app/app.routes.ts`.
+- Spring Boot test suite and REST client `.http` test files in `backend/requests/` (`08-orders.http`).
+- Existing entity patterns in `backend/src/main/java/com/example/ShopZone/model/` (`Cart.java`, `CartItem.java`, `User.java`).
+- Existing frontend route patterns in `frontend/src/app/app.routes.ts`.
 
 ## Acceptance Criteria
 

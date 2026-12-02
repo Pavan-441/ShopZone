@@ -1,0 +1,42 @@
+.admin-dashboard-container{background:#f4f7f6;min-height:100vh;display:flex;flex-direction:column}
+.admin-header{background:linear-gradient(to right,#4CAF50,#8BC34A);color:#fff;padding:12px 24px;display:flex;justify-content:space-between;align-items:center}
+.header-title-group{display:flex;align-items:baseline;gap:10px}
+.admin-header h1{margin:0;font-size:1.5rem;font-weight:700}
+.order-counter{font-size:.78rem;background:rgba(255,255,255,.25);padding:2px 6px;border-radius:8px}
+.admin-nav{display:flex;gap:8px}
+.admin-nav .nav-button,.logout-button{background:rgba(255,255,255,.2);color:#fff;padding:5px 12px;border-radius:14px;text-decoration:none;border:none;cursor:pointer;font-size:.82rem}
+.admin-content{flex-grow:1;padding:16px;max-width:1200px;width:100%;margin:12px auto;background:#fff;border-radius:6px}
+.admin-controls-card{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap;border-bottom:1px solid #e9ecef;padding-bottom:10px}
+.status-tabs-container{display:flex;gap:4px;flex-wrap:wrap}
+.status-tab{background:#f8f9fa;border:1px solid #dee2e6;border-radius:4px;padding:4px 8px;font-size:.78rem;font-weight:600;cursor:pointer;color:#495057}
+.status-tab.active-tab{background:#2E7D32;color:#fff;border-color:#2E7D32}
+.tab-badge{background:rgba(0,0,0,.08);padding:1px 4px;border-radius:5px;font-size:.7rem}
+.search-box-container{position:relative;min-width:240px;flex-grow:1;max-width:350px}
+.search-icon{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:#adb5bd;font-size:.78rem}
+.search-input{width:100%;padding:6px 24px 6px 26px;border:1px solid #ced4da;border-radius:4px;font-size:.8rem;outline:none}
+.clear-search-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;font-size:.9rem;color:#adb5bd;cursor:pointer}
+.loading-state,.no-orders-state{text-align:center;padding:30px 16px;color:#6c757d}
+.orders-table-wrapper{overflow-x:auto}
+.orders-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.orders-table th{background:#f8f9fa;text-align:left;padding:8px 6px;border-bottom:2px solid #dee2e6;font-weight:600}
+.orders-table td{padding:8px 6px;border-bottom:1px solid #e9ecef;vertical-align:middle}
+.order-id-cell strong{color:#2E7D32}
+.customer-meta{font-size:.72rem;color:#6c757d}
+.badge{padding:2px 5px;border-radius:3px;font-size:.7rem;font-weight:700;display:inline-block}
+.payment-paid,.status-delivered{background:#d4edda;color:#155724}
+.payment-pending,.status-pending{background:#fff3cd;color:#856404}
+.payment-failed,.status-cancelled{background:#f8d7da;color:#721c24}
+.status-shipped{background:#e8eaf6;color:#283593}
+.status-processing{background:#e1f5fe;color:#0277bd}
+.status-dropdown{padding:3px 5px;border-radius:3px;font-size:.78rem;font-weight:600;border:1px solid #ced4da;cursor:pointer}
+.details-toggle-btn{background:#f1f8e9;border:1px solid #c5e1a5;color:#33691e;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:.75rem;font-weight:600}
+.details-subrow td{background:#f9fbf9;padding:10px 14px;border-bottom:2px solid #c8e6c9}
+.details-cols{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+.details-cols h4{margin:0 0 6px;font-size:.78rem;text-transform:uppercase;color:#2E7D32}
+.admin-item-card{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e0e0e0;border-radius:4px;padding:4px 6px;margin-bottom:4px}
+.item-img{width:28px;height:28px;object-fit:contain}
+.address-text,.contact-line,.payment-line{font-size:.78rem;margin:0 0 2px;color:#424242}
+.message{padding:6px 10px;border-radius:4px;margin-bottom:10px;text-align:center;font-size:.82rem}
+.error-message{background:#f8d7da;color:#721c24}
+.success-message{background:#d4edda;color:#155724}
+@media(max-width:992px){.details-cols{grid-template-columns:1fr}.admin-controls-card{flex-direction:column;align-items:stretch}}

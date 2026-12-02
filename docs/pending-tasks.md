@@ -73,7 +73,7 @@ However, several **critical security vulnerabilities**, **inventory edge-cases**
 | ID | Issue / Gap | Severity | Location | Description & Impact |
 | :--- | :--- | :--- | :--- | :--- |
 | **DEV-01** | **No Root Git Commit & Missing Root `.gitignore`** | 🟠 High | Workspace Root | The Git repository currently has 0 commits (`main` has no commits). Untracked files (`.agents/`, `.vscode/`, `dist/`) need clean ignore rules, and a baseline commit should be created. |
-| **DEV-02** | **Product API Method Fragmentation** | 🟡 Medium | Frontend: `admin-products.ts` | `admin-products.ts` calls `http.post`/`http.put`/`http.delete` directly instead of delegating to [data-service.ts](file:///D:/ShopZone%20Project/Angular/ShopZone-Angular/src/app/data-service.ts). All HTTP logic should be centralized. |
+| **DEV-02** | **Product API Method Fragmentation** | 🟡 Medium | Frontend: `admin-products.ts` | `admin-products.ts` calls `http.post`/`http.put`/`http.delete` directly instead of delegating to [data-service.ts](../frontend/src/app/data-service.ts). All HTTP logic should be centralized. |
 | **DEV-03** | **CSS Bundle Size Warnings** | 🟢 Low | Frontend: Angular Build | Angular build outputs warnings that style budgets for `checkout.css` (5.88 kB) and `products.css` (5.63 kB) exceed the default 4 kB warning threshold. |
 
 ---
@@ -113,7 +113,7 @@ However, several **critical security vulnerabilities**, **inventory edge-cases**
 
 ## 📌 Quick Commands Reference
 
-- **Run Spring Boot Backend:** `cd "D:\ShopZone Project\ShopZone\ShopZone" && .\mvnw.cmd spring-boot:run`
-- **Run Angular Frontend:** `cd "D:\ShopZone Project\Angular\ShopZone-Angular" && npm start`
-- **Run Backend Tests:** `cd "D:\ShopZone Project\ShopZone\ShopZone" && .\mvnw.cmd test`
-- **Run Frontend Build:** `cd "D:\ShopZone Project\Angular\ShopZone-Angular" && npm run build`
+- **Run Spring Boot Backend:** `cd backend && .\mvnw.cmd spring-boot:run`
+- **Run Angular Frontend:** `cd frontend && npm start`
+- **Run Backend Tests:** `cd backend && .\mvnw.cmd test`
+- **Run Frontend Build:** `cd frontend && npm run build`

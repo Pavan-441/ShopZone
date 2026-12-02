@@ -1,0 +1,230 @@
+# ====================================================================
+# ShopZone API - Authentication Endpoints
+# Compatible with VS Code REST Client & IntelliJ HTTP Client
+# ====================================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+### 2.1 Positive: Register New User with Valid Data
+# ====================================================================
+# USER REGISTRATION: POST /register
+# DTO: RegisterDTO (name: 3-50 chars, email: valid, password: min 6 chars)
+# Automatically creates User and associates a new Cart
+# ====================================================================
+# @name registerNewUser
+# Registers a new user account with valid name, email, and password.
+# Expected Status: 200 OK
+# Expected Body: "Registered Successfully"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Alice Smith",
+  "email": "alice.smith@example.com",
+  "password": "SecretPassword123"
+}
+
+### 2.2 Positive: Register Second User with Valid Data
+# @name registerSecondUser
+# Expected Status: 200 OK
+# Expected Body: "Registered Successfully"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Bob Johnson",
+  "email": "bob.johnson@example.com",
+  "password": "BobSecurePassword456"
+}
+
+### 2.3 Negative: Register with Existing Email (Duplicate Registration)
+# Attempt to register using an email that already exists in the system.
+# Expected Status: 200 OK
+# Expected Body: "User already exists with email pavan@gmail.com"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Duplicate Pavan",
+  "email": "pavan@gmail.com",
+  "password": "NewPassword123"
+}
+
+### 2.4 Negative: Register with Invalid Email Format
+# Spring validation (@Email) triggers validation error.
+# Expected Status: 400 Bad Request
+# Validation message: "Invalid email format"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Invalid Email User",
+  "email": "not-a-valid-email",
+  "password": "Password123"
+}
+
+### 2.5 Negative: Register with Short Password (< 6 characters)
+# Spring validation (@Size(min = 6)) triggers validation error.
+# Expected Status: 400 Bad Request
+# Validation message: "Password must be at least 6 characters"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Short Pass User",
+  "email": "shortpass@example.com",
+  "password": "123"
+}
+
+### 2.6 Negative: Register with Name Too Short (< 3 characters)
+# Spring validation (@Size(min = 3, max = 50)) triggers validation error.
+# Expected Status: 400 Bad Request
+# Validation message: "Name must be between 3 and 50 characters"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Al",
+  "email": "al@example.com",
+  "password": "Password123"
+}
+
+### 2.7 Negative: Register with Empty Payload
+# Expected Status: 400 Bad Request
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{}
+
+### 2.8 Positive: User Login with Valid Credentials
+# ====================================================================
+# USER LOGIN: POST /login
+# DTO: LoginDTO (email: valid, password: required)
+# Returns: UserResponseDTO on success, 401 Unauthorized on failure
+# ====================================================================
+# @name userLogin
+# Authenticates user against BCrypt hash and returns user info + cartId.
+# Expected Status: 200 OK
+# Expected Body:
+# {
+#   "id": 1,
+#   "userId": 1,
+#   "name": "Alice Smith",
+#   "email": "alice.smith@example.com",
+#   "role": "USER",
+#   "cartId": 14,
+#   "message": "Login successful"
+# }
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "alice.smith@example.com",
+  "password": "SecretPassword123"
+}
+
+### 2.9 Positive: User Login with Seed User (Pavan)
+# Tests login with existing seed account.
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "pavan@gmail.com",
+  "password": "password123"
+}
+
+### 2.10 Negative: User Login with Incorrect Password
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "alice.smith@example.com",
+  "password": "WrongPassword999"
+}
+
+### 2.11 Negative: User Login with Non-Existent Email
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "does.not.exist@shopzone.com",
+  "password": "SomePassword123"
+}
+
+### 2.12 Negative: User Login with Invalid Email Format
+# Spring validation (@Email) triggers bad request.
+# Expected Status: 400 Bad Request
+# Validation message: "Invalid email format"
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "not-an-email",
+  "password": "Password123"
+}
+
+### 2.13 Negative: User Login with Missing Password
+# Expected Status: 400 Bad Request
+# Validation message: "Password is required"
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "alice.smith@example.com"
+}
+
+### 2.14 Positive: Admin Login with Correct Credentials
+# ====================================================================
+# ADMIN LOGIN: POST /admin
+# DTO: AdminLoginDTO (email, password)
+# Hardcoded check in controller: admin@shopzone.com / admin
+# ====================================================================
+# @name adminLogin
+# Authenticates the administrative account.
+# Expected Status: 200 OK
+# Expected Body: { "message": "Login successful", "role": "ADMIN" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@shopzone.com",
+  "password": "admin"
+}
+
+### 2.15 Negative: Admin Login with Incorrect Password
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@shopzone.com",
+  "password": "wrongAdminPassword"
+}
+
+### 2.16 Negative: Admin Login with Unauthorized Email
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "superadmin@shopzone.com",
+  "password": "admin"
+}
+
+### 2.17 Negative: Admin Login with Blank Credentials
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "",
+  "password": ""
+}

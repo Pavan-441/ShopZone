@@ -1,0 +1,407 @@
+<app-navbar></app-navbar>
+
+<div class="checkout-page-container">
+  <!-- Notification Banner -->
+  <div *ngIf="message" [ngClass]="{'message': true, 'success-message': messageType === 'success', 'error-message': messageType === 'error', 'info-message': messageType === 'info'}">
+    {{ message }}
+  </div>
+
+  <!-- STATE 1: ORDER CONFIRMATION SCREEN -->
+  <div *ngIf="orderPlaced && placedOrder" class="confirmation-container">
+    <div class="confirmation-card">
+      <div class="success-icon">
+        <i class="fas fa-check-circle"></i>
+      </div>
+      <h2>Order Placed Successfully!</h2>
+      <p class="confirmation-subtitle">Thank you for your purchase. We have received your order.</p>
+
+      <div class="confirmation-details">
+        <div class="detail-row">
+          <span class="label">Order ID:</span>
+          <span class="value order-id">#{{ placedOrder.id }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Date:</span>
+          <span class="value">{{ placedOrder.orderDate | date:'medium' }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Total Amount:</span>
+          <span class="value total-price">₹{{ placedOrder.totalAmount | number:'1.2-2' }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Payment Method:</span>
+          <span class="value badge" [ngClass]="placedOrder.paymentMethod === 'COD' ? 'badge-cod' : 'badge-gateway'">
+            {{ placedOrder.paymentMethod }}
+          </span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Payment Status:</span>
+          <span class="value badge" [ngClass]="placedOrder.paymentStatus === 'PAID' ? 'badge-paid' : 'badge-pending'">
+            {{ placedOrder.paymentStatus }}
+          </span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Order Status:</span>
+          <span class="value badge badge-status">{{ placedOrder.orderStatus }}</span>
+        </div>
+        <div class="detail-row address-row">
+          <span class="label">Delivery Address:</span>
+          <span class="value address-val">{{ placedOrder.shippingAddress }}</span>
+        </div>
+        <div class="detail-row">
+          <span class="label">Contact Phone:</span>
+          <span class="value">{{ placedOrder.contactPhone }}</span>
+        </div>
+      </div>
+
+      <div class="confirmation-actions">
+        <a routerLink="/orders" class="primary-btn">
+          <i class="fas fa-box"></i> View My Orders
+        </a>
+        <a routerLink="/products" class="secondary-btn">
+          <i class="fas fa-shopping-bag"></i> Continue Shopping
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATE 2: CHECKOUT FORM & SUMMARY -->
+  <div *ngIf="!orderPlaced" class="checkout-wrapper">
+    <div class="page-header">
+      <h2>Checkout & Order Details</h2>
+      <p>Complete your shipping information and payment method</p>
+    </div>
+
+    <!-- Empty Cart Warning -->
+    <div *ngIf="!isLoadingCart && cartItems.length === 0" class="empty-cart-box">
+      <i class="fas fa-shopping-cart"></i>
+      <h3>Your cart is empty</h3>
+      <p>Please add items to your cart before proceeding to checkout.</p>
+      <a routerLink="/products" class="primary-btn">Browse Products</a>
+    </div>
+
+    <!-- Main Checkout Grid -->
+    <div *ngIf="cartItems.length > 0" class="checkout-grid">
+      <!-- Left Column: Forms -->
+      <div class="checkout-form-section">
+        <form [formGroup]="checkoutForm" (ngSubmit)="onFormSubmit()" novalidate>
+          <!-- Shipping Address Card -->
+          <div class="section-card">
+            <div class="card-header">
+              <i class="fas fa-map-marker-alt"></i>
+              <h3>1. Shipping & Contact Information</h3>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group full-width">
+                <label for="fullName">Recipient Full Name *</label>
+                <input
+                  id="fullName"
+                  type="text"
+                  formControlName="fullName"
+                  placeholder="e.g. John Doe"
+                  [ngClass]="{'input-error': checkoutForm.get('fullName')?.touched && checkoutForm.get('fullName')?.invalid}"
+                />
+                <span class="error-msg" *ngIf="checkoutForm.get('fullName')?.touched && checkoutForm.get('fullName')?.errors?.['required']">
+                  Full name is required.
+                </span>
+                <span class="error-msg" *ngIf="checkoutForm.get('fullName')?.touched && checkoutForm.get('fullName')?.errors?.['minlength']">
+                  Full name must be at least 2 characters.
+                </span>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group full-width">
+                <label for="contactPhone">Contact Phone (10 Digits) *</label>
+                <input
+                  id="contactPhone"
+                  type="tel"
+                  formControlName="contactPhone"
+                  placeholder="e.g. 9876543210"
+                  maxlength="10"
+                  [ngClass]="{'input-error': checkoutForm.get('contactPhone')?.touched && checkoutForm.get('contactPhone')?.invalid}"
+                />
+                <span class="error-msg" *ngIf="checkoutForm.get('contactPhone')?.touched && checkoutForm.get('contactPhone')?.errors?.['required']">
+                  Contact phone is required.
+                </span>
+                <span class="error-msg" *ngIf="checkoutForm.get('contactPhone')?.touched && checkoutForm.get('contactPhone')?.errors?.['pattern']">
+                  Enter a valid 10-digit mobile number.
+                </span>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group full-width">
+                <label for="streetAddress">Street Address / House No. *</label>
+                <textarea
+                  id="streetAddress"
+                  rows="2"
+                  formControlName="streetAddress"
+                  placeholder="Flat/House No., Building, Street Name, Area"
+                  [ngClass]="{'input-error': checkoutForm.get('streetAddress')?.touched && checkoutForm.get('streetAddress')?.invalid}"
+                ></textarea>
+                <span class="error-msg" *ngIf="checkoutForm.get('streetAddress')?.touched && checkoutForm.get('streetAddress')?.errors?.['required']">
+                  Street address is required.
+                </span>
+                <span class="error-msg" *ngIf="checkoutForm.get('streetAddress')?.touched && checkoutForm.get('streetAddress')?.errors?.['minlength']">
+                  Address must be at least 5 characters.
+                </span>
+              </div>
+            </div>
+
+            <div class="form-row three-cols">
+              <div class="form-group">
+                <label for="city">City *</label>
+                <input
+                  id="city"
+                  type="text"
+                  formControlName="city"
+                  placeholder="City"
+                  [ngClass]="{'input-error': checkoutForm.get('city')?.touched && checkoutForm.get('city')?.invalid}"
+                />
+                <span class="error-msg" *ngIf="checkoutForm.get('city')?.touched && checkoutForm.get('city')?.invalid">
+                  City is required.
+                </span>
+              </div>
+
+              <div class="form-group">
+                <label for="state">State *</label>
+                <input
+                  id="state"
+                  type="text"
+                  formControlName="state"
+                  placeholder="State"
+                  [ngClass]="{'input-error': checkoutForm.get('state')?.touched && checkoutForm.get('state')?.invalid}"
+                />
+                <span class="error-msg" *ngIf="checkoutForm.get('state')?.touched && checkoutForm.get('state')?.invalid">
+                  State is required.
+                </span>
+              </div>
+
+              <div class="form-group">
+                <label for="pinCode">PIN Code *</label>
+                <input
+                  id="pinCode"
+                  type="text"
+                  formControlName="pinCode"
+                  placeholder="6-digit PIN"
+                  maxlength="6"
+                  [ngClass]="{'input-error': checkoutForm.get('pinCode')?.touched && checkoutForm.get('pinCode')?.invalid}"
+                />
+                <span class="error-msg" *ngIf="checkoutForm.get('pinCode')?.touched && checkoutForm.get('pinCode')?.invalid">
+                  Enter 6-digit PIN.
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Payment Method Selection Card -->
+          <div class="section-card payment-options-card">
+            <div class="card-header">
+              <i class="fas fa-credit-card"></i>
+              <h3>2. Payment Method</h3>
+            </div>
+
+            <div class="payment-methods">
+              <label class="payment-option" [class.selected]="selectedPaymentMethod === 'COD'">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="COD"
+                  [checked]="selectedPaymentMethod === 'COD'"
+                  (change)="setPaymentMethod('COD')"
+                />
+                <div class="payment-option-content">
+                  <div class="option-title">
+                    <i class="fas fa-money-bill-wave"></i>
+                    <strong>Cash on Delivery (COD)</strong>
+                  </div>
+                  <p class="option-desc">Pay with cash upon physical delivery at your doorstep.</p>
+                </div>
+              </label>
+
+              <label class="payment-option" [class.selected]="selectedPaymentMethod === 'RAZORPAY'">
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="RAZORPAY"
+                  [checked]="selectedPaymentMethod === 'RAZORPAY'"
+                  (change)="setPaymentMethod('RAZORPAY')"
+                />
+                <div class="payment-option-content">
+                  <div class="option-title">
+                    <i class="fas fa-bolt"></i>
+                    <strong>Razorpay / Online Gateway</strong>
+                    <span class="badge-test">Sandbox Active</span>
+                  </div>
+                  <p class="option-desc">Instant verification with Cards, UPI, NetBanking or Test Simulator.</p>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Mobile Submit Button -->
+          <div class="mobile-submit-box">
+            <button
+              type="submit"
+              class="primary-btn submit-order-btn"
+              [disabled]="isSubmitting || checkoutForm.invalid"
+            >
+              <span *ngIf="!isSubmitting">
+                {{ selectedPaymentMethod === 'COD' ? 'Confirm & Place COD Order' : 'Proceed to Payment (₹' + (grandTotal | number:'1.2-2') + ')' }}
+              </span>
+              <span *ngIf="isSubmitting">
+                <i class="fas fa-spinner fa-spin"></i> Processing Order...
+              </span>
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Right Column: Order Summary -->
+      <div class="checkout-summary-section">
+        <div class="summary-card">
+          <div class="card-header">
+            <i class="fas fa-receipt"></i>
+            <h3>Order Summary</h3>
+            <span class="items-count">{{ cartItems.length }} item{{ cartItems.length > 1 ? 's' : '' }}</span>
+          </div>
+
+          <!-- Items List Preview -->
+          <div class="summary-items-list">
+            <div *ngFor="let item of cartItems" class="summary-item">
+              <div class="summary-item-img">
+                <img [src]="getItemImage(item)" [alt]="getItemName(item)" />
+              </div>
+              <div class="summary-item-info">
+                <h4 class="item-name">{{ getItemName(item) }}</h4>
+                <div class="item-meta">
+                  <span>Qty: {{ item.quantity }}</span>
+                  <span>× ₹{{ getItemPrice(item) | number:'1.2-2' }}</span>
+                </div>
+              </div>
+              <div class="summary-item-total">
+                ₹{{ (getItemPrice(item) * item.quantity) | number:'1.2-2' }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Pricing Breakdown -->
+          <div class="price-breakdown">
+            <div class="price-row">
+              <span>Items Subtotal:</span>
+              <span>₹{{ subtotal | number:'1.2-2' }}</span>
+            </div>
+            <div class="price-row">
+              <span>Shipping & Handling:</span>
+              <span [class.free-shipping]="shippingFee === 0">
+                {{ shippingFee === 0 ? 'FREE' : ('₹' + (shippingFee | number:'1.2-2')) }}
+              </span>
+            </div>
+            <div class="price-row grand-total-row">
+              <span>Grand Total:</span>
+              <span class="grand-total-val">₹{{ grandTotal | number:'1.2-2' }}</span>
+            </div>
+          </div>
+
+          <!-- Desktop Submit Button -->
+          <div class="desktop-submit-box">
+            <button
+              type="button"
+              class="primary-btn submit-order-btn"
+              (click)="onFormSubmit()"
+              [disabled]="isSubmitting || checkoutForm.invalid"
+            >
+              <span *ngIf="!isSubmitting">
+                {{ selectedPaymentMethod === 'COD' ? 'Place Order (COD)' : 'Proceed to Payment' }}
+              </span>
+              <span *ngIf="isSubmitting">
+                <i class="fas fa-spinner fa-spin"></i> Processing...
+              </span>
+            </button>
+          </div>
+
+          <div class="security-guarantee">
+            <i class="fas fa-shield-alt"></i>
+            <span>100% Safe & Secure Checkout with ShopZone</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PAYMENT GATEWAY SIMULATOR MODAL -->
+<div *ngIf="showPaymentModal" class="modal-backdrop">
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <div class="modal-title-box">
+        <i class="fas fa-credit-card"></i>
+        <h3>Razorpay Payment Gateway Simulator</h3>
+      </div>
+      <button class="modal-close-btn" (click)="closePaymentModal()" [disabled]="isProcessingPayment">×</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="modal-order-info">
+        <div class="info-row">
+          <span>Gateway:</span>
+          <strong>Razorpay Test Sandbox</strong>
+        </div>
+        <div class="info-row">
+          <span>Payment Order ID:</span>
+          <code class="order-token">{{ paymentOrderSession?.razorpayOrderId }}</code>
+        </div>
+        <div class="info-row amount-row">
+          <span>Payable Amount:</span>
+          <strong class="payable-amount">₹{{ (paymentOrderSession?.amount || grandTotal) | number:'1.2-2' }}</strong>
+        </div>
+      </div>
+
+      <div class="simulator-instructions">
+        <p><i class="fas fa-info-circle"></i> In test sandbox mode, select a test scenario to simulate gateway response:</p>
+      </div>
+
+      <div class="modal-actions">
+        <button
+          type="button"
+          class="sim-btn sim-success"
+          (click)="simulatePaymentSuccess()"
+          [disabled]="isProcessingPayment"
+        >
+          <i class="fas fa-check-circle"></i>
+          <span>Simulate Payment Success (pay_test_success)</span>
+        </button>
+
+        <button
+          type="button"
+          class="sim-btn sim-fail"
+          (click)="simulatePaymentFailure()"
+          [disabled]="isProcessingPayment"
+        >
+          <i class="fas fa-times-circle"></i>
+          <span>Simulate Payment Failure (pay_test_fail)</span>
+        </button>
+      </div>
+
+      <div *ngIf="isProcessingPayment" class="processing-spinner">
+        <i class="fas fa-circle-notch fa-spin"></i>
+        <span>Verifying signature with ShopZone server...</span>
+      </div>
+    </div>
+
+    <div class="modal-footer">
+      <button
+        type="button"
+        class="cancel-btn"
+        (click)="closePaymentModal()"
+        [disabled]="isProcessingPayment"
+      >
+        Cancel Transaction
+      </button>
+    </div>
+  </div>
+</div>
+
+<app-footer></app-footer>

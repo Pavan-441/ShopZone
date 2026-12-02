@@ -1,0 +1,323 @@
+# ====================================================================
+# ShopZone API - Order & Checkout Operations Endpoints
+# Compatible with VS Code REST Client & IntelliJ HTTP Client
+# ====================================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+# Test Users, Products & Order Parameters
+@customer1Id = 1
+@customer2Id = 4
+@productId1 = 1
+@productId2 = 2
+@existingOrderId = 1
+@nonExistentOrderId = 99999
+
+### ==================================================================
+### 1. PREREQUISITE SETUP: PREPARE CART FOR CHECKOUT
+### ==================================================================
+
+### 1.1 Positive: Add Items to Customer 1 Cart
+# Adds product to Customer 1's shopping cart.
+# Expected Status: 200 OK
+# Expected Body: { "message": "Product added to cart successfully" }
+# @name seedCustomerCart
+POST {{baseUrl}}/cartitems HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "userId": {{customer1Id}},
+  "productId": {{productId1}},
+  "quantity": 2
+}
+
+### 1.2 Positive: Verify Customer 1 Cart Has Items Prior to Checkout
+# Retrieves active cart items for Customer 1 and verifies non-empty array.
+# Expected Status: 200 OK
+# Expected Body: JSON array of CartItem objects
+# @name verifyCustomerCartBeforeCheckout
+GET {{baseUrl}}/cartitems/user/{{customer1Id}} HTTP/1.1
+Accept: {{contentType}}
+
+
+### ==================================================================
+### 2. ORDER PLACEMENT & CART CLEARING
+### ==================================================================
+
+### 2.1 Positive: Place Order using Cash on Delivery (COD)
+# Converts active cart items into order line items, sets paymentStatus to PENDING.
+# Acceptance Criteria: Creates records in orders and order_items tables.
+# Expected Status: 200 OK or 201 Created
+# Expected Body: Order object with orderStatus: PENDING, paymentStatus: PENDING, paymentMethod: COD
+# @name placeOrderCOD
+POST {{baseUrl}}/orders HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+{
+  "userId": {{customer1Id}},
+  "shippingAddress": "123 MG Road, Suite 402, Indiranagar, Bengaluru, 560038",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+### 2.2 Positive: Verify Customer Cart is Cleared Immediately After Checkout
+# Acceptance Criteria: Placing an order immediately clears the user's active cart in the database.
+# Expected Status: 200 OK
+# Expected Body: []
+# @name verifyCartClearedAfterCOD
+GET {{baseUrl}}/cartitems/user/{{customer1Id}} HTTP/1.1
+Accept: {{contentType}}
+
+### 2.3 Setup: Add New Item to Cart for Payment Gateway Checkout Test
+# Re-populates cart for the subsequent Payment Gateway checkout test.
+# Expected Status: 200 OK
+# @name seedCartForGatewayOrder
+POST {{baseUrl}}/cartitems HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "userId": {{customer1Id}},
+  "productId": {{productId2}},
+  "quantity": 3
+}
+
+### 2.4 Positive: Initialize Payment Gateway Order (Razorpay / Sandbox Simulator)
+# Generates payment order details for Razorpay / Sandbox Simulator.
+# Expected Status: 200 OK
+# Expected Body: { "gateway": "RAZORPAY", "razorpayOrderId": "order_test_sim_...", "currency": "INR", "amount": 2700 }
+# @name createPaymentOrder
+POST {{baseUrl}}/orders/create-payment HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+
+{
+  "userId": {{customer1Id}},
+  "amount": 27.0
+}
+
+### 2.5 Positive: Place Order with Payment Gateway (Verified Status: PAID)
+# Submits gateway verification token and creates order with paymentStatus = PAID.
+# Acceptance Criteria: Gateway checkout flow successfully validates and transitions paymentStatus to PAID.
+# Expected Status: 200 OK or 201 Created
+# Expected Body: Order object with paymentStatus: PAID, paymentId: "pay_test_success_1001"
+# @name placeOrderGateway
+POST {{baseUrl}}/orders HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+{
+  "userId": {{customer1Id}},
+  "shippingAddress": "456 Residency Road, Shanthala Nagar, Bengaluru, 560025",
+  "contactPhone": "9123456789",
+  "paymentMethod": "PAYMENT_GATEWAY",
+  "paymentDetails": {
+    "gateway": "RAZORPAY",
+    "razorpayOrderId": "order_test_sim_1001",
+    "razorpayPaymentId": "pay_test_success_1001",
+    "razorpaySignature": "simulated_valid_signature_1001"
+  }
+}
+
+### 2.6 Positive: Verify Customer Cart is Cleared Immediately After Gateway Checkout
+# Acceptance Criteria: Active cart is cleared after payment gateway checkout.
+# Expected Status: 200 OK
+# Expected Body: []
+# @name verifyCartClearedAfterGateway
+GET {{baseUrl}}/cartitems/user/{{customer1Id}} HTTP/1.1
+Accept: {{contentType}}
+
+
+### ==================================================================
+### 3. ORDER RETRIEVAL
+### ==================================================================
+
+### 3.1 Positive: Get Order History for Authenticated Customer
+# Retrieves all past orders belonging to Customer 1.
+# Acceptance Criteria: Authenticated customer's order history with nested order items.
+# Expected Status: 200 OK
+# Expected Body: JSON array of Order objects belonging to User 1
+# @name getCustomerOrders
+GET {{baseUrl}}/orders/user/{{customer1Id}} HTTP/1.1
+Accept: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+### 3.2 Positive: Get Single Order Details by ID
+# Retrieves specific order details by ID for authorized customer.
+# Expected Status: 200 OK
+# Expected Body: Order object matching existingOrderId with nested orderItems, shippingAddress, and payment details
+# @name getOrderById
+GET {{baseUrl}}/orders/{{existingOrderId}} HTTP/1.1
+Accept: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+### 3.3 Negative: Get Order by Non-Existent ID
+# Attempts to fetch an order that does not exist in the database.
+# Expected Status: 404 Not Found
+# Expected Body: Error response indicating order not found
+# @name getOrderNotFound
+GET {{baseUrl}}/orders/{{nonExistentOrderId}} HTTP/1.1
+Accept: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+
+### ==================================================================
+### 4. ACCESS CONTROL & CUSTOMER ISOLATION
+### ==================================================================
+
+### 4.1 Negative: Customer 1 Forbidden from Accessing Customer 2's Order History
+# Acceptance Criteria: Non-admin users can only fetch their own orders (/orders/user/{userId}); cross-access is forbidden.
+# Customer 1 (X-User-Id: 1) attempts to query Customer 2 (user/4) orders.
+# Expected Status: 403 Forbidden
+# Expected Body: Error response indicating access denied
+# @name forbiddenUserHistoryAccess
+GET {{baseUrl}}/orders/user/{{customer2Id}} HTTP/1.1
+Accept: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+### 4.2 Negative: Customer 1 Forbidden from Accessing Another Customer's Order Details
+# Acceptance Criteria: Access to another user's order details is forbidden.
+# Customer 1 (X-User-Id: 1) attempts to query Order belonging to Customer 2 (Order 2).
+# Expected Status: 403 Forbidden
+# Expected Body: Error response indicating access denied
+# @name forbiddenOrderDetailsAccess
+GET {{baseUrl}}/orders/2 HTTP/1.1
+Accept: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+### 4.3 Positive: Administrator Allowed to Access Any Customer's Orders
+# Administrator with X-User-Role: ADMIN can view Customer 2's orders.
+# Expected Status: 200 OK
+# Expected Body: JSON array of Customer 2's orders
+# @name adminAccessAnyOrders
+GET {{baseUrl}}/orders/user/{{customer2Id}} HTTP/1.1
+Accept: {{contentType}}
+X-User-Role: ADMIN
+
+
+### ==================================================================
+### 5. ADMIN ORDER STATUS MANAGEMENT
+### ==================================================================
+
+### 5.1 Positive: Admin Transitions Order Status to PROCESSING
+# Administrator transitions fulfillment status from PENDING to PROCESSING.
+# Expected Status: 200 OK
+# Expected Body: Updated Order object with orderStatus: PROCESSING
+# @name adminUpdateStatusProcessing
+PUT {{baseUrl}}/orders/{{existingOrderId}}/status HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Role: ADMIN
+
+{
+  "status": "PROCESSING"
+}
+
+### 5.2 Positive: Admin Transitions Order Status to SHIPPED
+# Administrator transitions fulfillment status from PROCESSING to SHIPPED.
+# Expected Status: 200 OK
+# Expected Body: Updated Order object with orderStatus: SHIPPED
+# @name adminUpdateStatusShipped
+PUT {{baseUrl}}/orders/{{existingOrderId}}/status HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Role: ADMIN
+
+{
+  "status": "SHIPPED"
+}
+
+### 5.3 Negative: Customer Attempting to Transition Status (Rejected with 403)
+# Non-admin user attempts status transition; must be forbidden.
+# Expected Status: 403 Forbidden
+# Expected Body: Error response indicating permission denied
+# @name customerForbiddenStatusUpdate
+PUT {{baseUrl}}/orders/{{existingOrderId}}/status HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+X-User-Role: USER
+
+{
+  "status": "DELIVERED"
+}
+
+### 5.4 Negative: Transition Status of Non-Existent Order (Rejected with 404)
+# Attempt to update status on non-existent order ID.
+# Expected Status: 404 Not Found
+# Expected Body: Error response indicating order not found
+# @name statusUpdateOrderNotFound
+PUT {{baseUrl}}/orders/{{nonExistentOrderId}}/status HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Role: ADMIN
+
+{
+  "status": "PROCESSING"
+}
+
+### 5.5 Positive: Admin Retrieves All Orders Across Entire System
+# R4 / Admin view: Administrator fetches list of all customer orders.
+# Expected Status: 200 OK
+# Expected Body: JSON array of all orders across all customers
+# @name adminGetAllOrders
+GET {{baseUrl}}/orders HTTP/1.1
+Accept: {{contentType}}
+X-User-Role: ADMIN
+
+
+### ==================================================================
+### 6. FORM & BUSINESS VALIDATION FAILURES
+### ==================================================================
+
+### 6.1 Negative: Create Order with Missing/Blank Shipping Address
+# Acceptance Criteria: Form validation prevents submitting empty or malformed shipping addresses.
+# Expected Status: 400 Bad Request
+# Expected Body: Validation error indicating shipping address is required
+# @name validationMissingAddress
+POST {{baseUrl}}/orders HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+
+{
+  "userId": {{customer1Id}},
+  "shippingAddress": "",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+### 6.2 Negative: Create Order with Invalid/Malformed Phone Number
+# Acceptance Criteria: Form validation prevents submitting invalid phone numbers.
+# Expected Status: 400 Bad Request
+# Expected Body: Validation error indicating valid contact phone number is required
+# @name validationInvalidPhone
+POST {{baseUrl}}/orders HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+
+{
+  "userId": {{customer1Id}},
+  "shippingAddress": "123 Valid St, City",
+  "contactPhone": "12345",
+  "paymentMethod": "COD"
+}
+
+### 6.3 Negative: Create Order When Cart is Empty
+# Attempting to checkout when the customer's cart contains 0 items.
+# Expected Status: 400 Bad Request
+# Expected Body: Business error indicating cart is empty
+# @name validationEmptyCart
+POST {{baseUrl}}/orders HTTP/1.1
+Content-Type: {{contentType}}
+X-User-Id: {{customer1Id}}
+
+{
+  "userId": {{customer1Id}},
+  "shippingAddress": "123 Valid St, City",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
