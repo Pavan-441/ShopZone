@@ -40,7 +40,7 @@ Integrity mode: development
 
 ## Verification Resources
 - Spring Boot test suite and REST client `.http` test files in `backend/requests/` (`08-orders.http`).
-- Existing entity patterns in `backend/src/main/java/com/example/ShopZone/model/` (`Cart.java`, `CartItem.java`, `User.java`).
+- Existing entity patterns in `backend/src/main/java/com/shopzone/model/` (`Cart.java`, `CartItem.java`, `User.java`).
 - Existing frontend route patterns in `frontend/src/app/app.routes.ts`.
 
 ## Acceptance Criteria
