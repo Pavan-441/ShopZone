@@ -23,6 +23,18 @@ Full-stack e-commerce app: product catalog, cart, checkout (Razorpay sandbox or 
     └── pending-tasks.md  Known gaps, bugs, and roadmap
 ```
 
+## Pages
+
+| Area | Routes |
+| --- | --- |
+| Shopping | `/` home, `/products` search & filters, `/products/:id` details |
+| Checkout | `/cart`, `/checkout`, `/orders`, `/orders/:id` tracking |
+| Account | `/login`, `/signup`, `/account`, `/wishlist` |
+| Info | `/help`, `/contact`, `/about`, `/terms`, `/privacy` |
+| Admin | `/admin/login`, `/admin` dashboard, `/admin/orders`, `/admin/products`, `/admin/customers`, `/admin/messages` |
+
+Frontend code lives in `frontend/src/app/`: `core/` (services, models, guards), `layout/` (header, footer), `shared/` (product card), `pages/` and `admin/`.
+
 ## Getting started
 
 ### Prerequisites

@@ -1,0 +1,73 @@
+:host { display: block; position: sticky; top: 0; z-index: 100; box-shadow: var(--shadow); }
+
+.topbar { background: var(--navy-900); color: #fff; }
+.bar { display: flex; align-items: center; gap: 16px; height: var(--header-h); }
+
+.hamburger { display: none; background: none; border: 0; color: #fff; font-size: 1.2rem; width: 36px; height: 36px; cursor: pointer; }
+
+.brand { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; flex-shrink: 0; }
+.brand:hover { text-decoration: none; }
+.brand img { width: 40px; height: 40px; border-radius: 8px; background: #fff; padding: 2px; }
+.brand b { color: var(--orange-500); }
+
+.search { position: relative; flex: 1; display: flex; max-width: 720px; }
+.search-input {
+  flex: 1; min-width: 0; height: 42px; border: 0; border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  padding: 0 14px; font: inherit; color: var(--text); background: #fff;
+}
+.search-input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--orange-500); }
+.search-btn {
+  width: 52px; height: 42px; border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--orange-500); color: #fff; font-size: 1rem; cursor: pointer;
+}
+.search-btn:hover { background: var(--orange-600); }
+
+.actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.action {
+  display: flex; align-items: center; gap: 8px; color: #fff; background: none; border: 0;
+  padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 600; font-size: 0.92rem;
+}
+.action:hover { background: rgba(255, 255, 255, 0.1); text-decoration: none; }
+.action > i, .icon-wrap > i { font-size: 1.2rem; }
+.icon-wrap { position: relative; display: inline-flex; }
+.count {
+  position: absolute; top: -8px; right: -10px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--orange-500); color: #fff; font-size: 0.7rem; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; border: 2px solid var(--navy-900);
+}
+.caret { font-size: 0.65rem; margin-left: 2px; }
+.login-btn { background: #fff; color: var(--navy-900); font-weight: 700; padding: 8px 22px; border-radius: var(--radius-sm); margin-right: 6px; }
+.login-btn:hover { text-decoration: none; background: var(--orange-100); }
+
+.account { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 6px); width: 240px; padding: 6px 0; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; z-index: 10; }
+.menu-head { display: flex; flex-direction: column; padding: 8px 16px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.menu-head strong { color: var(--text); }
+.menu a, .menu button {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px; color: var(--text);
+  background: none; border: 0; text-align: left; font-size: 0.92rem; cursor: pointer; width: 100%;
+}
+.menu a:hover, .menu button:hover { background: var(--surface-muted); text-decoration: none; }
+.menu i { width: 18px; color: var(--text-muted); text-align: center; }
+
+.catbar { background: #fff; border-bottom: 1px solid var(--border); }
+.cats { display: flex; align-items: center; gap: 4px; height: 44px; overflow-x: auto; scrollbar-width: none; }
+.cats::-webkit-scrollbar { display: none; }
+.cats a { color: var(--text); font-size: 0.88rem; font-weight: 500; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+.cats a:hover { background: var(--surface-muted); text-decoration: none; }
+.cats a.active { background: var(--navy-800); color: #fff; }
+.cat-spacer { flex: 1; }
+.aux { color: var(--text-muted) !important; }
+
+@media (max-width: 900px) {
+  .label { display: none; }
+  .bar { flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 10px; gap: 10px 12px; }
+  .hamburger { display: inline-flex; align-items: center; justify-content: center; }
+  .brand { margin-right: auto; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+  .aux, .cat-spacer { display: none; }
+}
+@media (max-width: 480px) {
+  .icon-only-sm { display: none; }
+  .brand span { font-size: 1.2rem; }
+}
