@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.shopzone.model.Cart;
 import com.shopzone.model.CartItem;
 import com.shopzone.model.Contact;
-import com.shopzone.model.Products;
+import com.shopzone.model.Product;
 import com.shopzone.model.User;
 import com.shopzone.service.ShopZoneService;
 import com.shopzone.dto.AdminLoginDTO;
@@ -126,7 +126,7 @@ public class ShopZoneController {
         return service.deleteUserById(id);
     }
 
-    // Products table API's
+    // Product table API's
 
     @PostMapping("/products")
     public String postProductDetails(@RequestBody ProductDTO dto) {
@@ -140,7 +140,7 @@ public class ShopZoneController {
 
     @GetMapping("/products/{id}")
     public ResponseEntity<?> getProductDetailsById(@PathVariable Long id) {
-        Products product = service.getProductById(id);
+        Product product = service.getProductById(id);
         if (product == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Product not found with ID " + id);
         }
@@ -148,7 +148,7 @@ public class ShopZoneController {
     }
 
     @PutMapping("/products/{id}")
-    public String updateProductDetailsById(@PathVariable Long id, @RequestBody Products product) {
+    public String updateProductDetailsById(@PathVariable Long id, @RequestBody Product product) {
         return service.updateProductById(id, product);
     }
 

@@ -44,7 +44,7 @@ public class CartItem {
     @JoinColumn(name = "product_id", nullable = false)
     // Jsonbackreference update
     @JsonManagedReference(value = "product-cartitem")
-    private Products products;
+    private Product products;
     
     @Min(value=1, message="Quantity must be at least 1")
     private int quantity;

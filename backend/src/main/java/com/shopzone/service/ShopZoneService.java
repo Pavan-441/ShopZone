@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import com.shopzone.model.Cart;
 import com.shopzone.model.CartItem;
 import com.shopzone.model.Contact;
-import com.shopzone.model.Products;
+import com.shopzone.model.Product;
 import com.shopzone.model.User;
 import com.shopzone.repository.CartItemRepository;
 import com.shopzone.repository.CartRepository;
@@ -190,11 +190,11 @@ public class ShopZoneService {
         }
     }
 
-    // Products CRUD Operations
+    // Product CRUD Operations
     // Create products
     public String postProducts(ProductDTO dto) {
         try {
-            Products product = new Products();
+            Product product = new Product();
             product.setName(dto.getName());
             product.setDescription(dto.getDescription());
             product.setPrice(dto.getPrice());
@@ -208,7 +208,7 @@ public class ShopZoneService {
     }
 
     // Get all the products from the table
-    // public List<Products> getAllProducts() {
+    // public List<Product> getAllProducts() {
     // try {
     // return productrepo.findAll();
     // } catch (Exception e) {
@@ -236,7 +236,7 @@ public class ShopZoneService {
     }
 
     // Get product by using id
-    public Products getProductById(Long id) {
+    public Product getProductById(Long id) {
         try {
             return productrepo.findById(id).orElse(null);
         } catch (Exception e) {
@@ -248,7 +248,7 @@ public class ShopZoneService {
     }
 
     // Update the product by using id
-    public String updateProductById(Long id, Products UpdatedProduct) {
+    public String updateProductById(Long id, Product UpdatedProduct) {
         try {
             return productrepo.findById(id).map(existingProduct -> {
                 existingProduct.setName(UpdatedProduct.getName());
@@ -335,7 +335,7 @@ public class ShopZoneService {
     // public String postCartItem(CartItemDTO dto) {
     // try {
     // Cart cart = cartrepo.findById(dto.getCartId()).orElse(null);
-    // Products product = productrepo.findById(dto.getProductId()).orElse(null);
+    // Product product = productrepo.findById(dto.getProductId()).orElse(null);
 
     // if (cart == null) {
     // return "Cart not found with id: " + dto.getCartId();
@@ -399,7 +399,7 @@ public class ShopZoneService {
                 }
             }
 
-            Products product = productrepo.findById(dto.getProductId()).orElse(null);
+            Product product = productrepo.findById(dto.getProductId()).orElse(null);
             if (product == null) {
                 return "Product not found with id: " + dto.getProductId();
             }

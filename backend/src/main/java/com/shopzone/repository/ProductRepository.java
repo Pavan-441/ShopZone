@@ -2,8 +2,8 @@ package com.shopzone.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import com.shopzone.model.Products;
+import com.shopzone.model.Product;
 
-public interface ProductRepository extends JpaRepository<Products, Long>{
+public interface ProductRepository extends JpaRepository<Product, Long>{
 
 }
