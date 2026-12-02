@@ -30,9 +30,9 @@ The test specification is requirement-driven, opaque-box, and independent of int
 ### 1.2 Backend Unit & Integration Tests
 - **Framework**: JUnit 5 + Mockito (`@ExtendWith(MockitoExtension.class)`)
 - **Test Locations**:
-  - `backend/src/test/java/com/example/ShopZone/OrderServiceTest.java`
-  - `backend/src/test/java/com/example/ShopZone/OrderControllerTest.java`
-  - `backend/src/test/java/com/example/ShopZone/ShopZoneApplicationTests.java`
+  - `backend/src/test/java/com/shopzone/OrderServiceTest.java`
+  - `backend/src/test/java/com/shopzone/OrderControllerTest.java`
+  - `backend/src/test/java/com/shopzone/ShopZoneApplicationTests.java`
 - **Execution Command**:
   ```powershell
   cd backend

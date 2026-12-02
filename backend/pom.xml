@@ -9,11 +9,11 @@
 		<version>3.5.0</version>
 		<relativePath /> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>com.example</groupId>
-	<artifactId>ShopZone</artifactId>
+	<groupId>com.shopzone</groupId>
+	<artifactId>shopzone-backend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>ShopZone</name>
-	<description>Demo project for Spring Boot</description>
+	<name>shopzone-backend</name>
+	<description>ShopZone e-commerce REST API</description>
 	<url />
 	<licenses>
 		<license />
