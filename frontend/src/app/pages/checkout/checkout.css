@@ -1,0 +1,32 @@
+.steps { display: flex; flex-direction: column; gap: 12px; }
+.step { overflow: hidden; }
+.step-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px; }
+.step.open .step-head { background: var(--navy-800); color: #fff; }
+.step.open .step-head h2 { color: #fff; }
+.num {
+  width: 26px; height: 26px; border-radius: 4px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  background: var(--surface-muted); color: var(--blue-600); font-weight: 700; font-size: 0.85rem; border: 1px solid var(--border);
+}
+.step.open .num { background: #fff; color: var(--navy-800); border-color: #fff; }
+.step-head h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); display: flex; gap: 8px; align-items: center; }
+.check-icon { color: var(--blue-600); }
+.summary-line { margin-top: 4px; font-size: 0.9rem; color: var(--text); line-height: 1.5; }
+.step-body { padding: 20px; }
+.item { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.thumb-sm img { object-fit: contain; }
+.continue-row { padding-top: 16px; }
+.pay-opt { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; }
+.pay-opt.on { border-color: var(--blue-500); background: var(--blue-50); }
+.pay-opt input { accent-color: var(--blue-600); width: 18px; height: 18px; }
+.pay-opt > i { font-size: 1.3rem; color: var(--navy-700); width: 24px; text-align: center; }
+.pay-opt .grow { display: flex; flex-direction: column; }
+.place { align-self: flex-end; min-width: 240px; }
+.muted-h { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-subtle); }
+.secure { padding: 0 20px 18px; color: var(--text-muted); font-size: 0.82rem; display: flex; gap: 8px; }
+.secure i { color: var(--success); }
+code { font-size: 0.82rem; background: var(--surface-muted); padding: 2px 6px; border-radius: 4px; }
+
+@media (max-width: 600px) {
+  .place { align-self: stretch; min-width: 0; }
+  .step-body { padding: 14px; }
+}
