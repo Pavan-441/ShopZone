@@ -1,0 +1,24 @@
+<nav class="navbar">
+  <div class="logo">
+    <a routerLink="/"><img [src]="logoPath" alt="ShopZone Logo" /></a>
+    <span>ShopZone</span>
+  </div>
+
+  <ul class="nav-links">
+    <li><a routerLink="/">Home</a></li>
+    <li><a routerLink="/products">Products</a></li>
+    <li><a routerLink="/cart">Cart</a></li>
+    <li *ngIf="isLoggedIn"><a routerLink="/orders">My Orders</a></li>
+    <li><a routerLink="/contact">Contact</a></li>
+  </ul>
+  <div *ngIf="!isLoggedIn">
+    <div class="auth-buttons">
+      <button class="auth-btn" routerLink="/login"><a routerLink="/login">Login</a></button>
+      <button class="auth-btn signup" routerLink="/signup"><a routerLink="/signup">Signup</a></button>
+    </div>
+  </div>
+  <div *ngIf="isLoggedIn" class="user-section">
+    <span class="user-greeting" *ngIf="userName">Hi, {{ userName }}</span>
+    <button class="auth-btn" (click)="logout()">Logout</button>
+  </div>
+</nav>

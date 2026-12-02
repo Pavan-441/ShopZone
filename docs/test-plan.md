@@ -3,14 +3,14 @@
 ## Executive Summary
 This document establishes the official test architecture, verification methodology, and comprehensive test inventory for the **ShopZone End-to-End Order & Checkout System with Payment Gateway Integration**.
 
-The test specification is requirement-driven, opaque-box, and independent of internal implementation details. It defines authoritative expected outputs for all features specified in `ORIGINAL_REQUEST.md` (R1-R4 and Acceptance Criteria) and `PROJECT.md`.
+The test specification is requirement-driven, opaque-box, and independent of internal implementation details. It defines authoritative expected outputs for all features specified in [requirements.md](requirements.md) (R1-R4 and Acceptance Criteria).
 
 ---
 
 ## 1. Test Architecture & Runner Guide
 
 ### 1.1 Backend E2E HTTP Test Suite (`08-orders.http`)
-- **Location**: `ShopZone/ShopZone/requests/08-orders.http`
+- **Location**: `backend/requests/08-orders.http`
 - **Format**: Standard HTTP/1.1 request specification compatible with:
   - **VS Code REST Client** (`humao.rest-client` extension): Click "Send Request" above any numbered request block.
   - **IntelliJ IDEA HTTP Client**: Click the green run icon (▶) in the gutter.
@@ -30,12 +30,12 @@ The test specification is requirement-driven, opaque-box, and independent of int
 ### 1.2 Backend Unit & Integration Tests
 - **Framework**: JUnit 5 + Mockito (`@ExtendWith(MockitoExtension.class)`)
 - **Test Locations**:
-  - `ShopZone/ShopZone/src/test/java/com/example/ShopZone/OrderServiceTest.java`
-  - `ShopZone/ShopZone/src/test/java/com/example/ShopZone/OrderControllerTest.java`
-  - `ShopZone/ShopZone/src/test/java/com/example/ShopZone/ShopZoneApplicationTests.java`
+  - `backend/src/test/java/com/example/ShopZone/OrderServiceTest.java`
+  - `backend/src/test/java/com/example/ShopZone/OrderControllerTest.java`
+  - `backend/src/test/java/com/example/ShopZone/ShopZoneApplicationTests.java`
 - **Execution Command**:
   ```powershell
-  cd "D:\ShopZone Project\ShopZone\ShopZone"
+  cd backend
   .\mvnw.cmd test
   ```
 
@@ -43,7 +43,7 @@ The test specification is requirement-driven, opaque-box, and independent of int
 - **Framework**: Angular 20 Standalone Zoneless SSR
 - **Execution Command**:
   ```powershell
-  cd "D:\ShopZone Project\Angular\ShopZone-Angular"
+  cd frontend
   npm run build
   ```
 
