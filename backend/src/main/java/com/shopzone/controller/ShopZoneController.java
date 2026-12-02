@@ -31,6 +31,7 @@ import com.shopzone.dto.ProductDTO;
 import com.shopzone.dto.LoginDTO;
 import com.shopzone.dto.RegisterDTO;
 import com.shopzone.dto.UserResponseDTO;
+import com.shopzone.dto.UserUpdateDTO;
 
 import jakarta.validation.Valid;
 
@@ -117,8 +118,8 @@ public class ShopZoneController {
     }
 
     @PutMapping("/users/{id}")
-    public String updateUserDetailsById(@PathVariable Long id, @RequestBody User user) {
-        return service.updateUserById(id, user);
+    public String updateUserDetailsById(@PathVariable Long id, @RequestBody @Valid UserUpdateDTO dto) {
+        return service.updateUserById(id, dto);
     }
 
     @DeleteMapping("/users/{id}")
@@ -148,8 +149,8 @@ public class ShopZoneController {
     }
 
     @PutMapping("/products/{id}")
-    public String updateProductDetailsById(@PathVariable Long id, @RequestBody Product product) {
-        return service.updateProductById(id, product);
+    public String updateProductDetailsById(@PathVariable Long id, @RequestBody ProductDTO dto) {
+        return service.updateProductById(id, dto);
     }
 
     @DeleteMapping("/products/{id}")

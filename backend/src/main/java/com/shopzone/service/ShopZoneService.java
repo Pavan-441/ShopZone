@@ -27,6 +27,7 @@ import com.shopzone.dto.ProductDTO;
 import com.shopzone.dto.LoginDTO;
 import com.shopzone.dto.RegisterDTO;
 import com.shopzone.dto.UserResponseDTO;
+import com.shopzone.dto.UserUpdateDTO;
 
 import org.slf4j.Logger;
 // import org.slf4j.LoggerFactory;
@@ -157,14 +158,18 @@ public class ShopZoneService {
     }
 
     // For updating the user by id
-    public String updateUserById(Long id, User updatedUser) {
+    public String updateUserById(Long id, UserUpdateDTO dto) {
         try {
             return userrepo.findById(id).map(existingUser -> {
-                existingUser.setName(updatedUser.getName());
-                existingUser.setEmail(updatedUser.getEmail());
+                String email = dto.getEmail().trim();
+                if (userrepo.findByEmail(email).filter(other -> !other.getId().equals(id)).isPresent()) {
+                    return "Email already in use by another account";
+                }
+                existingUser.setName(dto.getName().trim());
+                existingUser.setEmail(email);
 
-                if (updatedUser.getPassword() != null && !updatedUser.getPassword().isEmpty()) {
-                    String encodedPassword = passwordEncoder.encode(updatedUser.getPassword());
+                if (dto.getPassword() != null && !dto.getPassword().isEmpty()) {
+                    String encodedPassword = passwordEncoder.encode(dto.getPassword());
                     existingUser.setPassword(encodedPassword);
                 }
 
@@ -248,14 +253,14 @@ public class ShopZoneService {
     }
 
     // Update the product by using id
-    public String updateProductById(Long id, Product UpdatedProduct) {
+    public String updateProductById(Long id, ProductDTO dto) {
         try {
             return productrepo.findById(id).map(existingProduct -> {
-                existingProduct.setName(UpdatedProduct.getName());
-                existingProduct.setDescription(UpdatedProduct.getDescription());
-                existingProduct.setPrice(UpdatedProduct.getPrice());
-                existingProduct.setImageUrl(UpdatedProduct.getImageUrl());
-                existingProduct.setCategory(UpdatedProduct.getCategory());
+                existingProduct.setName(dto.getName());
+                existingProduct.setDescription(dto.getDescription());
+                existingProduct.setPrice(dto.getPrice());
+                existingProduct.setImageUrl(dto.getImageUrl());
+                existingProduct.setCategory(dto.getCategory());
 
                 productrepo.save(existingProduct);
                 return "Updated Successfully";
