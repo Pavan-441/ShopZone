@@ -30,7 +30,7 @@ import com.shopzone.model.Order;
 import com.shopzone.model.OrderStatus;
 import com.shopzone.model.PaymentMethod;
 import com.shopzone.model.PaymentStatus;
-import com.shopzone.model.Products;
+import com.shopzone.model.Product;
 import com.shopzone.model.User;
 import com.shopzone.repository.CartItemRepository;
 import com.shopzone.repository.CartRepository;
@@ -68,8 +68,8 @@ public class OrderServiceTest {
 
     private User testUser;
     private Cart testCart;
-    private Products product1;
-    private Products product2;
+    private Product product1;
+    private Product product2;
     private CartItem cartItem1;
     private CartItem cartItem2;
     private List<CartItem> cartItems;
@@ -86,13 +86,13 @@ public class OrderServiceTest {
         testCart.setUser(testUser);
         testUser.setCart(testCart);
 
-        product1 = new Products();
+        product1 = new Product();
         product1.setId(101L);
         product1.setName("Wireless Mouse");
         product1.setPrice(500.0);
         product1.setImageUrl("https://example.com/mouse.jpg");
 
-        product2 = new Products();
+        product2 = new Product();
         product2.setId(102L);
         product2.setName("Keyboard");
         product2.setPrice(1500.0);
