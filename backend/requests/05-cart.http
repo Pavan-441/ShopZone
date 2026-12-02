@@ -1,0 +1,89 @@
+# ====================================================================
+# ShopZone API - Cart Operations Endpoints
+# Compatible with VS Code REST Client & IntelliJ HTTP Client
+# ====================================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+@existingCartId = 1
+@deleteCartId = 2
+@nonExistentCartId = 99999
+
+### 5.1 Positive: Get All Carts
+# ====================================================================
+# GET ALL CARTS: GET /cart
+# Returns: List of Cart entities with nested CartItems
+# ====================================================================
+# @name getAllCarts
+# Retrieves all shopping carts in the database.
+# Expected Status: 200 OK
+# Expected Body: JSON array of Cart objects with id and cartItems list
+GET {{baseUrl}}/cart HTTP/1.1
+Accept: {{contentType}}
+
+### 5.2 Positive: Get Cart by Valid ID
+# ====================================================================
+# GET CART BY ID: GET /cart/{id}
+# Returns: Cart entity or 404 Not Found
+# ====================================================================
+# @name getCartById
+# Retrieves specific cart details and its associated cart items.
+# Expected Status: 200 OK
+# Expected Body:
+# {
+#   "id": 1,
+#   "cartItems": [...]
+# }
+GET {{baseUrl}}/cart/{{existingCartId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 5.3 Negative: Get Cart by Non-Existent ID
+# Expected Status: 404 Not Found
+# Expected Body: "cart not found with cart_id 99999"
+GET {{baseUrl}}/cart/{{nonExistentCartId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 5.4 Positive: Update Cart Details
+# ====================================================================
+# UPDATE CART: PUT /cart/{id}
+# Body: Cart entity
+# ====================================================================
+# @name updateCart
+# Updates cart relationships and items.
+# Note: In ShopZoneService, updateCartById updates user and cartItems.
+# Because Cart.user is annotated with @JsonIgnore, incoming JSON cannot set user.
+# Expected Status: 200 OK
+# Expected Body: "Updated Successfully" (or empty if JPA non-null constraint caught)
+PUT {{baseUrl}}/cart/{{existingCartId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "id": {{existingCartId}}
+}
+
+### 5.5 Negative: Update Non-Existent Cart
+# Expected Status: 200 OK
+# Expected Body: "Cart not found"
+PUT {{baseUrl}}/cart/{{nonExistentCartId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "id": {{nonExistentCartId}}
+}
+
+### 5.6 Positive: Delete Cart by ID
+# ====================================================================
+# DELETE CART: DELETE /cart/{id}
+# ====================================================================
+# @name deleteCart
+# Deletes a cart from the database.
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully"
+DELETE {{baseUrl}}/cart/{{deleteCartId}} HTTP/1.1
+Accept: text/plain
+
+### 5.7 Edge: Delete Non-Existent Cart
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully" (or error string if database exception)
+DELETE {{baseUrl}}/cart/{{nonExistentCartId}} HTTP/1.1
+Accept: text/plain

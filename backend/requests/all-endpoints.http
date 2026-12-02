@@ -1,0 +1,350 @@
+# ====================================================================
+# ShopZone API - Complete Endpoints Test Suite
+# Compatible with VS Code REST Client & IntelliJ HTTP Client
+# ====================================================================
+# This master file covers all 24 active endpoints defined in 
+# ShopZoneController.java in logical sequence:
+# 1. Health & Connectivity (/connect)
+# 2. Authentication (/register, /login, /admin)
+# 3. User Management (/users, /users/{id})
+# 4. Product Catalog (/products, /products/{id})
+# 5. Cart Operations (/cart, /cart/{id})
+# 6. Cart Item Operations (/cartitems, /cartitems/user/{userId}, /cartitem/{id})
+# 7. Contact Inquiries (/contact)
+# ====================================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+@testUserId = 1
+@deleteUserId = 2
+@testProductId = 1
+@deleteProductId = 2
+@testCartId = 1
+@deleteCartId = 2
+@testCartItemId = 1
+@deleteCartItemId = 2
+@nonExistentId = 99999
+
+### 1.1 Health Check (Ping)
+# ====================================================================
+# 1. HEALTH & CONNECTIVITY
+# ====================================================================
+# @name pingServer
+# Expected Status: 200 OK
+# Expected Body: "API is running"
+GET {{baseUrl}}/connect HTTP/1.1
+Accept: text/plain
+
+### 2.1 Register New User - Positive
+# ====================================================================
+# 2. AUTHENTICATION
+# ====================================================================
+# @name registerUser
+# Expected Status: 200 OK
+# Expected Body: "Registered Successfully"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Jane Developer",
+  "email": "jane.dev@shopzone.com",
+  "password": "DevPassword123"
+}
+
+### 2.2 Register User - Negative (Duplicate Email)
+# Expected Status: 200 OK
+# Expected Body: "User already exists with email pavan@gmail.com"
+POST {{baseUrl}}/register HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Pavan Duplicate",
+  "email": "pavan@gmail.com",
+  "password": "Password123"
+}
+
+### 2.3 User Login - Positive
+# @name loginUser
+# Expected Status: 200 OK
+# Expected Body: JSON with id, userId, name, email, role: "USER", cartId, message
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "jane.dev@shopzone.com",
+  "password": "DevPassword123"
+}
+
+### 2.4 User Login - Negative (Bad Password)
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/login HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "jane.dev@shopzone.com",
+  "password": "WrongPassword999"
+}
+
+### 2.5 Admin Login - Positive
+# @name loginAdmin
+# Expected Status: 200 OK
+# Expected Body: { "message": "Login successful", "role": "ADMIN" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@shopzone.com",
+  "password": "admin"
+}
+
+### 2.6 Admin Login - Negative (Bad Credentials)
+# Expected Status: 401 Unauthorized
+# Expected Body: { "message": "Invalid credentials" }
+POST {{baseUrl}}/admin HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "email": "admin@shopzone.com",
+  "password": "incorrectPassword"
+}
+
+### 3.1 Get All Users
+# ====================================================================
+# 3. USER MANAGEMENT
+# ====================================================================
+# @name getAllUsers
+# Expected Status: 200 OK
+GET {{baseUrl}}/users HTTP/1.1
+Accept: {{contentType}}
+
+### 3.2 Get User by ID - Positive
+# @name getUserById
+# Expected Status: 200 OK
+GET {{baseUrl}}/users/{{testUserId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 3.3 Get User by ID - Negative (Not Found)
+# Expected Status: 404 Not Found
+GET {{baseUrl}}/users/{{nonExistentId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 3.4 Update User by ID - Positive
+# @name updateUser
+# Expected Status: 200 OK
+# Expected Body: "Updated successfully"
+PUT {{baseUrl}}/users/{{testUserId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Pavan Kumar",
+  "email": "pavan@gmail.com",
+  "password": ""
+}
+
+### 3.5 Delete User by ID
+# @name deleteUser
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully"
+DELETE {{baseUrl}}/users/{{deleteUserId}} HTTP/1.1
+Accept: text/plain
+
+### 4.1 Create Product - Positive
+# ====================================================================
+# 4. PRODUCT CATALOG
+# ====================================================================
+# @name createProduct
+# Expected Status: 200 OK
+# Expected Body: "Product added successfully"
+POST {{baseUrl}}/products HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Smart Fitness Watch v2",
+  "description": "Waterproof fitness tracker with heart rate and sleep monitor",
+  "price": 49.99,
+  "imageUrl": "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=60",
+  "category": "Electronics"
+}
+
+### 4.2 Get All Products
+# @name getAllProducts
+# Expected Status: 200 OK
+GET {{baseUrl}}/products HTTP/1.1
+Accept: {{contentType}}
+
+### 4.3 Get Product by ID - Positive
+# @name getProductById
+# Expected Status: 200 OK
+GET {{baseUrl}}/products/{{testProductId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 4.4 Get Product by ID - Negative (Not Found)
+# Expected Status: 404 Not Found
+GET {{baseUrl}}/products/{{nonExistentId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 4.5 Update Product by ID - Positive
+# @name updateProduct
+# Expected Status: 200 OK
+# Expected Body: "Updated Successfully"
+PUT {{baseUrl}}/products/{{testProductId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Thums Up 1L - Thunder Edition",
+  "description": "Taste to thunder - Extra cold and refreshing",
+  "price": 48.0,
+  "imageUrl": "https://5.imimg.com/data5/SELLER/Default/2025/4/500368842/NG/LT/PZ/38588844/1l-thums-up-cold-drink.jpg",
+  "category": "Drinks"
+}
+
+### 4.6 Delete Product by ID
+# @name deleteProduct
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully"
+DELETE {{baseUrl}}/products/{{deleteProductId}} HTTP/1.1
+Accept: text/plain
+
+### 5.1 Get All Carts
+# ====================================================================
+# 5. CART OPERATIONS
+# ====================================================================
+# @name getAllCarts
+# Expected Status: 200 OK
+GET {{baseUrl}}/cart HTTP/1.1
+Accept: {{contentType}}
+
+### 5.2 Get Cart by ID - Positive
+# @name getCartById
+# Expected Status: 200 OK
+GET {{baseUrl}}/cart/{{testCartId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 5.3 Get Cart by ID - Negative (Not Found)
+# Expected Status: 404 Not Found
+GET {{baseUrl}}/cart/{{nonExistentId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 5.4 Update Cart by ID
+# @name updateCart
+# Expected Status: 200 OK
+# Expected Body: "Updated Successfully" (or empty if JPA non-null constraint caught)
+PUT {{baseUrl}}/cart/{{testCartId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "id": {{testCartId}}
+}
+
+### 5.5 Delete Cart by ID
+# @name deleteCart
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully"
+DELETE {{baseUrl}}/cart/{{deleteCartId}} HTTP/1.1
+Accept: text/plain
+
+### 6.1 Add Item to Cart - Positive
+# ====================================================================
+# 6. CART ITEM OPERATIONS
+# ====================================================================
+# @name addCartItem
+# Expected Status: 200 OK
+# Expected Body: { "message": "Product added to cart successfully" } or { "message": "Quantity updated successfully" }
+POST {{baseUrl}}/cartitems HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "userId": {{testUserId}},
+  "productId": {{testProductId}},
+  "quantity": 2
+}
+
+### 6.2 Add Item to Cart - Negative (User Not Found)
+# Expected Status: 400 Bad Request
+# Expected Body: { "message": "User not found" }
+POST {{baseUrl}}/cartitems HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "userId": {{nonExistentId}},
+  "productId": {{testProductId}},
+  "quantity": 1
+}
+
+### 6.3 Add Item to Cart - Negative (Product Not Found)
+# Expected Status: 400 Bad Request
+# Expected Body: { "message": "Product not found with id: 99999" }
+POST {{baseUrl}}/cartitems HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "userId": {{testUserId}},
+  "productId": {{nonExistentId}},
+  "quantity": 1
+}
+
+### 6.4 Get All Cart Items
+# @name getAllCartItems
+# Expected Status: 200 OK
+GET {{baseUrl}}/cartitems HTTP/1.1
+Accept: {{contentType}}
+
+### 6.5 Get Cart Items by User ID - Positive
+# @name getCartItemsByUser
+# Expected Status: 200 OK
+GET {{baseUrl}}/cartitems/user/{{testUserId}} HTTP/1.1
+Accept: {{contentType}}
+
+### 6.6 Update Cart Item Quantity - Positive
+# @name updateCartItemQuantity
+# Note: Path is singular: /cartitem/{id}
+# Expected Status: 200 OK
+# Expected Body: "CartItem quantity updated Successfully"
+PUT {{baseUrl}}/cartitem/{{testCartItemId}} HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "quantity": 4
+}
+
+### 6.7 Delete Cart Item by ID
+# @name deleteCartItem
+# Note: Path is singular: /cartitem/{id}
+# Expected Status: 200 OK
+# Expected Body: "Deleted Successfully"
+DELETE {{baseUrl}}/cartitem/{{deleteCartItemId}} HTTP/1.1
+Accept: text/plain
+
+### 7.1 Submit Contact Inquiry - Positive
+# ====================================================================
+# 7. CONTACT INQUIRIES
+# ====================================================================
+# @name submitContact
+# Expected Status: 200 OK
+# Expected Body: { "message": "Message sent successfully" }
+POST {{baseUrl}}/contact HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Jane Developer",
+  "email": "jane.dev@shopzone.com",
+  "subject": "Platform Feedback & Support",
+  "message": "Testing the contact endpoint. The ShopZone API response time is excellent!"
+}
+
+### 7.2 Submit Contact Inquiry - Negative (Missing Required Fields)
+# Expected Status: 400 Bad Request
+POST {{baseUrl}}/contact HTTP/1.1
+Content-Type: {{contentType}}
+
+{
+  "name": "Jane Developer",
+  "email": "invalid-email"
+}
+
+### 7.3 Get All Contact Inquiries
+# @name getAllContacts
+# Expected Status: 200 OK
+GET {{baseUrl}}/contact HTTP/1.1
+Accept: {{contentType}}
