@@ -28,6 +28,7 @@ export function AdminLayout() {
         <NavLink to="/admin/orders" style={navStyle}><i className="fas fa-receipt" /> Orders</NavLink>
         <NavLink to="/admin/products" style={navStyle}><i className="fas fa-boxes-stacked" /> Products</NavLink>
         <NavLink to="/admin/inventory" style={navStyle}><i className="fas fa-warehouse" /> Inventory</NavLink>
+        <NavLink to="/admin/purchases" style={navStyle}><i className="fas fa-truck-ramp-box" /> Purchases</NavLink>
         <NavLink to="/admin/customers" style={navStyle}><i className="fas fa-users" /> Customers</NavLink>
         <NavLink to="/admin/messages" style={navStyle}><i className="fas fa-envelope" /> Messages</NavLink>
 

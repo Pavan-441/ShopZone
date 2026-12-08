@@ -6,6 +6,7 @@ import { AdminLoginPage } from './admin/AdminLoginPage';
 import { AdminOrdersPage } from './admin/AdminOrdersPage';
 import { AdminCustomersPage, AdminMessagesPage } from './admin/AdminPeoplePages';
 import { AdminProductsPage } from './admin/AdminProductsPage';
+import { AdminPurchasesPage } from './admin/AdminPurchasesPage';
 import { Footer } from './components/Footer';
 import { RequireAdmin, RequireAuth, RequireGuest } from './components/Guards';
 import { Header } from './components/Header';
@@ -72,6 +73,7 @@ export default function App() {
                     <Route path="orders" element={<AdminOrdersPage />} />
                     <Route path="products" element={<AdminProductsPage />} />
                     <Route path="inventory" element={<AdminInventoryPage />} />
+                    <Route path="purchases" element={<AdminPurchasesPage />} />
                     <Route path="customers" element={<AdminCustomersPage />} />
                     <Route path="messages" element={<AdminMessagesPage />} />
                   </Route>

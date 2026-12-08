@@ -1,0 +1,114 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { SupplierDto, SupplierPaymentDto } from './dto/supplier.dto';
+
+@Injectable()
+export class SuppliersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findAll() {
+    return this.prisma.supplier.findMany({
+      where: { active: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  create(dto: SupplierDto) {
+    return this.prisma.supplier.create({
+      data: {
+        name: dto.name.trim(),
+        contactPerson: dto.contactPerson?.trim() || null,
+        phone: dto.phone.trim(),
+        email: dto.email?.trim() || null,
+        gstin: dto.gstin?.trim().toUpperCase() || null,
+        stateCode: dto.stateCode?.trim() || '36',
+        address: dto.address?.trim() || null,
+        paymentTermsDays: dto.paymentTermsDays ?? 30,
+        active: true,
+      },
+    });
+  }
+
+  async update(id: number, dto: SupplierDto) {
+    const existing = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+    if (!existing) throw new NotFoundException(`Supplier not found with ID ${id}`);
+
+    return this.prisma.supplier.update({
+      where: { id },
+      data: {
+        name: dto.name.trim(),
+        contactPerson: dto.contactPerson?.trim() || null,
+        phone: dto.phone.trim(),
+        email: dto.email?.trim() || null,
+        gstin: dto.gstin?.trim().toUpperCase() || null,
+        stateCode: dto.stateCode?.trim() || existing.stateCode,
+        address: dto.address?.trim() || null,
+        paymentTermsDays: dto.paymentTermsDays ?? existing.paymentTermsDays,
+      },
+    });
+  }
+
+  async remove(id: number) {
+    const existing = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+    if (!existing) throw new NotFoundException(`Supplier not found with ID ${id}`);
+
+    await this.prisma.supplier.update({ where: { id }, data: { active: false } });
+    return { message: 'Supplier deactivated' };
+  }
+
+  async getLedger(id: number) {
+    const supplier = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+    if (!supplier) throw new NotFoundException(`Supplier not found with ID ${id}`);
+
+    const entries = await this.prisma.partyLedger.findMany({
+      where: { partyType: 'SUPPLIER', partyId: supplier.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    return { supplier, entries };
+  }
+
+  async recordPayment(supplierId: number, dto: SupplierPaymentDto, performedBy?: number) {
+    const supplier = await this.prisma.supplier.findFirst({ where: { id: supplierId, active: true } });
+    if (!supplier) throw new NotFoundException(`Supplier not found with ID ${supplierId}`);
+
+    return this.prisma.$transaction(async (tx) => {
+      const nextPayable = Math.round((supplier.currentPayable - dto.amount) * 100) / 100;
+
+      const updatedSupplier = await tx.supplier.update({
+        where: { id: supplier.id },
+        data: { currentPayable: nextPayable },
+      });
+
+      if (dto.purchaseBillId) {
+        const bill = await tx.purchaseBill.findFirst({
+          where: { id: dto.purchaseBillId, supplierId: supplier.id },
+        });
+        if (bill) {
+          const nextPaid = Math.round((bill.paidAmount + dto.amount) * 100) / 100;
+          const paymentStatus = nextPaid >= bill.totalAmount ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
+          await tx.purchaseBill.update({
+            where: { id: bill.id },
+            data: { paidAmount: nextPaid, paymentStatus },
+          });
+        }
+      }
+
+      const ledgerEntry = await tx.partyLedger.create({
+        data: {
+          partyType: 'SUPPLIER',
+          partyId: supplier.id,
+          entryType: 'DEBIT',
+          amount: dto.amount,
+          balanceAfter: nextPayable,
+          paymentMode: dto.paymentMode.trim().toUpperCase(),
+          referenceType: 'SUPPLIER_PAYMENT',
+          referenceId: dto.purchaseBillId ? BigInt(dto.purchaseBillId) : null,
+          notes: dto.notes?.trim() || `Payment to ${supplier.name}`,
+          createdBy: performedBy ? BigInt(performedBy) : null,
+        },
+      });
+
+      return { supplier: updatedSupplier, ledgerEntry };
+    });
+  }
+}

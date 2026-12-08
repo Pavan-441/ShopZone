@@ -33,14 +33,19 @@ model Product {
   unit           String          @default("PCS") @db.VarChar(20)
   packSize       Int             @default(1) @map("pack_size")
   mrp            Float?
-  reorderLevel   Int             @default(10) @map("reorder_level")
-  trackExpiry    Boolean         @default(false) @map("track_expiry")
-  active         Boolean         @default(true)
-  cartItems      CartItem[]
-  orderItems     OrderItem[]
-  batches        ProductBatch[]
-  stockMovements StockMovement[]
+  reorderLevel        Int             @default(10) @map("reorder_level")
+  trackExpiry         Boolean         @default(false) @map("track_expiry")
+  preferredSupplierId BigInt?         @map("preferred_supplier_id")
+  active              Boolean         @default(true)
+  preferredSupplier   Supplier?       @relation(fields: [preferredSupplierId], references: [id])
+  cartItems           CartItem[]
+  orderItems          OrderItem[]
+  batches             ProductBatch[]
+  stockMovements      StockMovement[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  purchaseBillItems   PurchaseBillItem[]
 
+  @@index([preferredSupplierId])
   @@map("products")
 }
 
@@ -61,6 +66,7 @@ model ProductBatch {
   product          Product                      @relation(fields: [productId], references: [id])
   orderAllocations OrderItemBatchAllocation[]
   stockMovements   StockMovement[]
+  purchaseBillItem PurchaseBillItem[]
 
   @@unique([productId, batchNumber])
   @@index([productId, status, expiryDate, availableQty])
@@ -188,4 +194,127 @@ model Contact {
   subject   String    @db.VarChar(255)
 
   @@map("contacts")
+}
+
+model Supplier {
+  id               BigInt          @id @default(autoincrement())
+  name             String          @db.VarChar(150)
+  contactPerson    String?         @map("contact_person") @db.VarChar(100)
+  phone            String          @db.VarChar(15)
+  email            String?         @db.VarChar(120)
+  gstin            String?         @db.VarChar(15)
+  stateCode        String          @default("36") @map("state_code") @db.VarChar(2)
+  address          String?         @db.VarChar(400)
+  paymentTermsDays Int             @default(30) @map("payment_terms_days")
+  currentPayable   Float           @default(0) @map("current_payable")
+  active           Boolean         @default(true)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.DateTime(6)
+  products         Product[]
+  purchaseOrders   PurchaseOrder[]
+  purchaseBills    PurchaseBill[]
+
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id             BigInt              @id @default(autoincrement())
+  poNumber       String              @unique @map("po_number") @db.VarChar(30)
+  supplierId     BigInt              @map("supplier_id")
+  status         String              @default("DRAFT") @db.VarChar(20)
+  expectedDate   DateTime?           @map("expected_date") @db.Date
+  notes          String?             @db.VarChar(300)
+  totalEstimated Float               @default(0) @map("total_estimated")
+  createdBy      BigInt?             @map("created_by")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.DateTime(6)
+  supplier       Supplier            @relation(fields: [supplierId], references: [id])
+  items          PurchaseOrderItem[]
+  purchaseBills  PurchaseBill[]
+
+  @@index([supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              BigInt        @id @default(autoincrement())
+  purchaseOrderId BigInt        @map("purchase_order_id")
+  productId       BigInt        @map("product_id")
+  orderedQty      Int           @map("ordered_qty")
+  receivedQty     Int           @default(0) @map("received_qty")
+  expectedRate    Float         @map("expected_rate")
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product         Product       @relation(fields: [productId], references: [id])
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+  @@map("purchase_order_items")
+}
+
+model PurchaseBill {
+  id              BigInt             @id @default(autoincrement())
+  billNumber      String             @unique @map("bill_number") @db.VarChar(30)
+  supplierBillNo  String             @map("supplier_bill_no") @db.VarChar(50)
+  supplierId      BigInt             @map("supplier_id")
+  purchaseOrderId BigInt?            @map("purchase_order_id")
+  billDate        DateTime           @default(now()) @map("bill_date") @db.DateTime(6)
+  dueDate         DateTime?          @map("due_date") @db.Date
+  subtotal        Float              @default(0)
+  cgstAmount      Float              @default(0) @map("cgst_amount")
+  sgstAmount      Float              @default(0) @map("sgst_amount")
+  igstAmount      Float              @default(0) @map("igst_amount")
+  discountAmount  Float              @default(0) @map("discount_amount")
+  totalAmount     Float              @map("total_amount")
+  paidAmount      Float              @default(0) @map("paid_amount")
+  paymentStatus   String             @default("UNPAID") @map("payment_status") @db.VarChar(20)
+  createdBy       BigInt?            @map("created_by")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.DateTime(6)
+  supplier        Supplier           @relation(fields: [supplierId], references: [id])
+  purchaseOrder   PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id])
+  items           PurchaseBillItem[]
+
+  @@index([supplierId])
+  @@index([purchaseOrderId])
+  @@map("purchase_bills")
+}
+
+model PurchaseBillItem {
+  id             BigInt        @id @default(autoincrement())
+  purchaseBillId BigInt        @map("purchase_bill_id")
+  productId      BigInt        @map("product_id")
+  batchId        BigInt?       @map("batch_id")
+  batchNumber    String        @map("batch_number") @db.VarChar(50)
+  mfgDate        DateTime?     @map("mfg_date") @db.Date
+  expiryDate     DateTime?     @map("expiry_date") @db.Date
+  qty            Int
+  freeQty        Int           @default(0) @map("free_qty")
+  purchaseRate   Float         @map("purchase_rate")
+  mrp            Float
+  sellingPrice   Float         @map("selling_price")
+  gstRate        Float         @default(0) @map("gst_rate")
+  taxAmount      Float         @default(0) @map("tax_amount")
+  lineTotal      Float         @map("line_total")
+  purchaseBill   PurchaseBill  @relation(fields: [purchaseBillId], references: [id], onDelete: Cascade)
+  product        Product       @relation(fields: [productId], references: [id])
+  batch          ProductBatch? @relation(fields: [batchId], references: [id])
+
+  @@index([purchaseBillId])
+  @@index([productId])
+  @@map("purchase_bill_items")
+}
+
+model PartyLedger {
+  id            BigInt   @id @default(autoincrement())
+  partyType     String   @map("party_type") @db.VarChar(20)
+  partyId       BigInt   @map("party_id")
+  entryType     String   @map("entry_type") @db.VarChar(20)
+  amount        Float
+  balanceAfter  Float    @map("balance_after")
+  paymentMode   String?  @map("payment_mode") @db.VarChar(20)
+  referenceType String?  @map("reference_type") @db.VarChar(30)
+  referenceId   BigInt?  @map("reference_id")
+  notes         String?  @db.VarChar(300)
+  createdBy     BigInt?  @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(6)
+
+  @@index([partyType, partyId, createdAt])
+  @@map("party_ledgers")
 }

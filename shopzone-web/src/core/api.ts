@@ -5,11 +5,15 @@ import type {
   ContactMessage,
   InventoryAlerts,
   Order,
+  PartyLedgerEntry,
   PaymentOrderResponse,
   Product,
   ProductBatch,
+  PurchaseBill,
+  PurchaseOrder,
   SavedAddress,
   StockMovement,
+  Supplier,
   UserRecord,
 } from './models';
 
@@ -166,4 +170,42 @@ export const api = {
     request<StockMovement[]>(`/inventory/movements${productId ? `?productId=${productId}` : ''}`, {}, 'admin'),
   getInventoryAlerts: () =>
     request<InventoryAlerts>('/inventory/alerts', {}, 'admin'),
+
+  // Suppliers & Purchases (M2)
+  getSuppliers: () => request<Supplier[]>('/suppliers', {}, 'admin'),
+  createSupplier: (data: Omit<Supplier, 'id' | 'currentPayable'>) =>
+    request<Supplier>('/suppliers', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updateSupplier: (id: number, data: Omit<Supplier, 'id' | 'currentPayable'>) =>
+    request<Supplier>(`/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  getSupplierLedger: (id: number) =>
+    request<{ supplier: Supplier; entries: PartyLedgerEntry[] }>(`/suppliers/${id}/ledger`, {}, 'admin'),
+  recordSupplierPayment: (id: number, data: { amount: number; paymentMode: string; purchaseBillId?: number; notes?: string }) =>
+    request<{ supplier: Supplier; ledgerEntry: PartyLedgerEntry }>(`/suppliers/${id}/payments`, { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  getPurchaseOrders: () => request<PurchaseOrder[]>('/purchases/orders', {}, 'admin'),
+  createPurchaseOrder: (data: {
+    supplierId: number;
+    expectedDate?: string;
+    notes?: string;
+    items: Array<{ productId: number; orderedQty: number; expectedRate: number }>;
+  }) => request<PurchaseOrder>('/purchases/orders', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updatePurchaseOrderStatus: (id: number, status: 'DRAFT' | 'SENT' | 'CANCELLED') =>
+    request<PurchaseOrder>(`/purchases/orders/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }, 'admin'),
+  getPurchaseBills: () => request<PurchaseBill[]>('/purchases/bills', {}, 'admin'),
+  createPurchaseBill: (data: {
+    supplierId: number;
+    supplierBillNo: string;
+    purchaseOrderId?: number;
+    paidAmount?: number;
+    items: Array<{
+      productId: number;
+      batchNumber: string;
+      expiryDate?: string;
+      qty: number;
+      freeQty?: number;
+      purchaseRate: number;
+      mrp: number;
+      sellingPrice: number;
+      gstRate?: number;
+    }>;
+  }) => request<PurchaseBill>('/purchases/bills', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
 };

@@ -53,6 +53,79 @@ export interface InventoryAlerts {
   expiringSoon: ProductBatch[];
 }
 
+export interface Supplier {
+  id: number;
+  name: string;
+  contactPerson?: string;
+  phone: string;
+  email?: string;
+  gstin?: string;
+  stateCode: string;
+  address?: string;
+  paymentTermsDays: number;
+  currentPayable: number;
+}
+
+export interface PartyLedgerEntry {
+  id: number;
+  partyType: 'CUSTOMER' | 'SUPPLIER';
+  partyId: number;
+  entryType: 'DEBIT' | 'CREDIT';
+  amount: number;
+  balanceAfter: number;
+  paymentMode?: string;
+  referenceType?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  poNumber: string;
+  supplierId: number;
+  status: string;
+  expectedDate?: string;
+  notes?: string;
+  totalEstimated: number;
+  createdAt: string;
+  supplier?: { id: number; name: string; phone: string };
+  items: Array<{
+    id: number;
+    productId: number;
+    orderedQty: number;
+    receivedQty: number;
+    expectedRate: number;
+    product?: { id: number; name: string; sku?: string; unit?: string };
+  }>;
+}
+
+export interface PurchaseBill {
+  id: number;
+  billNumber: string;
+  supplierBillNo: string;
+  supplierId: number;
+  purchaseOrderId?: number;
+  billDate: string;
+  subtotal: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  supplier?: { id: number; name: string; gstin?: string };
+  purchaseOrder?: { id: number; poNumber: string };
+  items: Array<{
+    id: number;
+    productId: number;
+    batchNumber: string;
+    qty: number;
+    freeQty: number;
+    purchaseRate: number;
+    lineTotal: number;
+    product?: { id: number; name: string; sku?: string };
+  }>;
+}
+
 export interface CartItem {
   id: number;
   quantity: number;
