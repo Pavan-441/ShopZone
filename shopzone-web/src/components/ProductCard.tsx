@@ -17,6 +17,10 @@ export function ProductCard({ product }: { product: Product }) {
 
   const inCart = itemFor(product.id);
   const wished = wishlist.has(product.id);
+  const stock = product.availableStock;
+  const outOfStock = stock !== undefined && stock <= 0;
+  const lowStock = stock !== undefined && stock > 0 && stock <= 5;
+  const maxQty = stock !== undefined ? Math.min(MAX_QTY, stock) : MAX_QTY;
 
   async function handleAdd(e: React.MouseEvent) {
     e.preventDefault();
@@ -87,16 +91,18 @@ export function ProductCard({ product }: { product: Product }) {
           {product.name}
         </Link>
         <div className="price" style={{ fontSize: '1.05rem', marginTop: 2 }}>{formatINR(product.price)}</div>
+        {outOfStock && <span className="badge danger" style={{ alignSelf: 'flex-start' }}>Out of stock</span>}
+        {lowStock && <span className="badge warning" style={{ alignSelf: 'flex-start' }}>Only {stock} left</span>}
         <div className="sz-pcard-cta">
           {inCart ? (
             <div className="qty" role="group" aria-label={`Quantity of ${product.name}`}>
               <button type="button" onClick={() => handleChange(inCart.quantity - 1)} disabled={busy} aria-label="Decrease quantity">−</button>
               <span aria-live="polite">{inCart.quantity}</span>
-              <button type="button" onClick={() => handleChange(inCart.quantity + 1)} disabled={busy || inCart.quantity >= MAX_QTY} aria-label="Increase quantity">+</button>
+              <button type="button" onClick={() => handleChange(inCart.quantity + 1)} disabled={busy || inCart.quantity >= maxQty} aria-label="Increase quantity">+</button>
             </div>
           ) : (
-            <button type="button" className="btn btn-accent btn-sm btn-block" onClick={handleAdd} disabled={busy}>
-              {busy ? <span className="spinner" /> : <i className="fas fa-cart-plus" />} Add to cart
+            <button type="button" className="btn btn-accent btn-sm btn-block" onClick={handleAdd} disabled={busy || outOfStock}>
+              {busy ? <span className="spinner" /> : <i className="fas fa-cart-plus" />} {outOfStock ? 'Out of stock' : 'Add to cart'}
             </button>
           )}
         </div>

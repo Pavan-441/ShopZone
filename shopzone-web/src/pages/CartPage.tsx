@@ -96,7 +96,16 @@ export function CartPage() {
               <div className="qty">
                 <button type="button" onClick={() => updateQty(item, item.quantity - 1)} disabled={busyId === item.id}>-</button>
                 <span>{item.quantity}</span>
-                <button type="button" onClick={() => updateQty(item, item.quantity + 1)} disabled={item.quantity >= MAX_QTY || busyId === item.id}>+</button>
+                <button
+                  type="button"
+                  onClick={() => updateQty(item, item.quantity + 1)}
+                  disabled={
+                    item.quantity >= (item.products.availableStock !== undefined ? Math.min(MAX_QTY, item.products.availableStock) : MAX_QTY) ||
+                    busyId === item.id
+                  }
+                >
+                  +
+                </button>
               </div>
               <div className="price" style={{ minWidth: 80, textAlign: 'right' }}>
                 {formatINR(item.products.price * item.quantity)}

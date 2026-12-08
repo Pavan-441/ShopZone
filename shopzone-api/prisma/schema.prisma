@@ -22,17 +22,49 @@ model User {
 }
 
 model Product {
-  id          BigInt      @id @default(autoincrement())
-  category    String?     @db.VarChar(255)
-  description String?     @db.VarChar(255)
-  imageUrl    String?     @map("image_url") @db.VarChar(255)
-  name        String?     @db.VarChar(255)
-  price       Float
-  active      Boolean     @default(true)
-  cartItems   CartItem[]
-  orderItems  OrderItem[]
+  id             BigInt          @id @default(autoincrement())
+  category       String?         @db.VarChar(255)
+  description    String?         @db.VarChar(255)
+  imageUrl       String?         @map("image_url") @db.VarChar(255)
+  name           String?         @db.VarChar(255)
+  price          Float
+  sku            String?         @unique @db.VarChar(50)
+  barcode        String?         @unique @db.VarChar(64)
+  unit           String          @default("PCS") @db.VarChar(20)
+  packSize       Int             @default(1) @map("pack_size")
+  mrp            Float?
+  reorderLevel   Int             @default(10) @map("reorder_level")
+  trackExpiry    Boolean         @default(false) @map("track_expiry")
+  active         Boolean         @default(true)
+  cartItems      CartItem[]
+  orderItems     OrderItem[]
+  batches        ProductBatch[]
+  stockMovements StockMovement[]
 
   @@map("products")
+}
+
+model ProductBatch {
+  id               BigInt                       @id @default(autoincrement())
+  productId        BigInt                       @map("product_id")
+  batchNumber      String                       @map("batch_number") @db.VarChar(50)
+  mfgDate          DateTime?                    @map("mfg_date") @db.Date
+  expiryDate       DateTime?                    @map("expiry_date") @db.Date
+  rackLocation     String?                      @map("rack_location") @db.VarChar(40)
+  purchaseRate     Float                        @map("purchase_rate")
+  mrp              Float
+  sellingPrice     Float                        @map("selling_price")
+  initialQty       Int                          @map("initial_qty")
+  availableQty     Int                          @map("available_qty")
+  status           String                       @default("ACTIVE") @db.VarChar(20)
+  createdAt        DateTime                     @default(now()) @map("created_at") @db.DateTime(6)
+  product          Product                      @relation(fields: [productId], references: [id])
+  orderAllocations OrderItemBatchAllocation[]
+  stockMovements   StockMovement[]
+
+  @@unique([productId, batchNumber])
+  @@index([productId, status, expiryDate, availableQty])
+  @@map("product_batches")
 }
 
 model Cart {
@@ -96,20 +128,55 @@ model Order {
 }
 
 model OrderItem {
-  id              BigInt  @id @default(autoincrement())
-  productImageUrl String? @map("product_image_url") @db.VarChar(255)
-  productName     String  @map("product_name") @db.VarChar(255)
-  productPrice    Float   @map("product_price")
-  quantity        Int
-  subtotal        Float
-  orderId         BigInt  @map("order_id")
-  productId       BigInt  @map("product_id")
-  order           Order   @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKbioxgbv59vetrxe0ejfubep1w")
-  product         Product @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKocimc7dtr037rh4ls4l95nlfi")
+  id                BigInt                       @id @default(autoincrement())
+  productImageUrl   String?                      @map("product_image_url") @db.VarChar(255)
+  productName       String                       @map("product_name") @db.VarChar(255)
+  productPrice      Float                        @map("product_price")
+  quantity          Int
+  subtotal          Float
+  costPriceSnapshot Float?                       @map("cost_price_snapshot")
+  orderId           BigInt                       @map("order_id")
+  productId         BigInt                       @map("product_id")
+  order             Order                        @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKbioxgbv59vetrxe0ejfubep1w")
+  product           Product                      @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKocimc7dtr037rh4ls4l95nlfi")
+  batchAllocations  OrderItemBatchAllocation[]
 
   @@index([orderId], map: "FKbioxgbv59vetrxe0ejfubep1w")
   @@index([productId], map: "FKocimc7dtr037rh4ls4l95nlfi")
   @@map("order_items")
+}
+
+model OrderItemBatchAllocation {
+  id          BigInt       @id @default(autoincrement())
+  orderItemId BigInt       @map("order_item_id")
+  batchId     BigInt       @map("batch_id")
+  quantity    Int
+  unitCost    Float        @map("unit_cost")
+  orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  batch       ProductBatch @relation(fields: [batchId], references: [id])
+
+  @@index([orderItemId])
+  @@index([batchId])
+  @@map("order_item_batch_allocations")
+}
+
+model StockMovement {
+  id            BigInt        @id @default(autoincrement())
+  productId     BigInt        @map("product_id")
+  batchId       BigInt?       @map("batch_id")
+  movementType  String        @map("movement_type") @db.VarChar(30)
+  qtyDelta      Int           @map("qty_delta")
+  balanceAfter  Int           @map("balance_after")
+  referenceType String?       @map("reference_type") @db.VarChar(30)
+  referenceId   BigInt?       @map("reference_id")
+  notes         String?       @db.VarChar(300)
+  performedBy   BigInt?       @map("performed_by")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.DateTime(6)
+  product       Product       @relation(fields: [productId], references: [id])
+  batch         ProductBatch? @relation(fields: [batchId], references: [id])
+
+  @@index([productId, createdAt])
+  @@map("stock_movements")
 }
 
 model Contact {

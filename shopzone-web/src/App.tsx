@@ -1,5 +1,6 @@
 import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { AdminDashboardPage } from './admin/AdminDashboardPage';
+import { AdminInventoryPage } from './admin/AdminInventoryPage';
 import { AdminLayout } from './admin/AdminLayout';
 import { AdminLoginPage } from './admin/AdminLoginPage';
 import { AdminOrdersPage } from './admin/AdminOrdersPage';
@@ -70,6 +71,7 @@ export default function App() {
                     <Route index element={<AdminDashboardPage />} />
                     <Route path="orders" element={<AdminOrdersPage />} />
                     <Route path="products" element={<AdminProductsPage />} />
+                    <Route path="inventory" element={<AdminInventoryPage />} />
                     <Route path="customers" element={<AdminCustomersPage />} />
                     <Route path="messages" element={<AdminMessagesPage />} />
                   </Route>

@@ -1,12 +1,16 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
+import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CartItemDto } from './dto/cart.dto';
 
 @Injectable()
 export class CartService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventory: InventoryService,
+  ) {}
 
   async getByUserId(userId: number, caller: AuthUser) {
     this.assertOwnerOrAdmin(userId, caller);
@@ -42,6 +46,15 @@ export class CartService {
       where: { cartId: cart.id, productId: dto.productId },
     });
 
+    const available = await this.inventory.getAvailableStock(dto.productId);
+    const desiredQty = (existing?.quantity ?? 0) + dto.quantity;
+    if (available === 0) {
+      throw new ConflictException(`${product.name} is currently out of stock`);
+    }
+    if (desiredQty > available) {
+      throw new ConflictException(`Only ${available} unit(s) of ${product.name} available`);
+    }
+
     if (existing) {
       const updated = await this.prisma.cartItem.update({
         where: { id: existing.id },
@@ -71,6 +84,13 @@ export class CartService {
       throw new NotFoundException(`CartItem not found with id: ${id}`);
     }
     this.assertOwnerOrAdmin(Number(item.cart.userId), caller);
+
+    if (item.productId != null) {
+      const available = await this.inventory.getAvailableStock(Number(item.productId));
+      if (quantity > available) {
+        throw new ConflictException(`Only ${available} unit(s) available in stock`);
+      }
+    }
 
     const updated = await this.prisma.cartItem.update({
       where: { id },

@@ -3,10 +3,13 @@ import type {
   CartItem,
   CheckoutPayload,
   ContactMessage,
+  InventoryAlerts,
   Order,
   PaymentOrderResponse,
   Product,
+  ProductBatch,
   SavedAddress,
+  StockMovement,
   UserRecord,
 } from './models';
 
@@ -137,4 +140,30 @@ export const api = {
     request<{ message?: string }>('/contact', { method: 'POST', body: JSON.stringify(data) }),
   getContactMessages: () =>
     request<ContactMessage[]>('/contact', {}, 'admin'),
+
+  // Inventory (M1)
+  getInventoryBatches: (productId?: number, status?: string) => {
+    const q = new URLSearchParams();
+    if (productId) q.set('productId', String(productId));
+    if (status) q.set('status', status);
+    const qs = q.toString();
+    return request<ProductBatch[]>(`/inventory/batches${qs ? `?${qs}` : ''}`, {}, 'admin');
+  },
+  addInventoryBatch: (data: {
+    productId: number;
+    batchNumber: string;
+    mfgDate?: string;
+    expiryDate?: string;
+    rackLocation?: string;
+    purchaseRate: number;
+    mrp: number;
+    sellingPrice: number;
+    quantity: number;
+  }) => request<ProductBatch>('/inventory/batches', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  adjustInventoryStock: (data: { batchId: number; qtyDelta: number; notes: string; movementType?: string }) =>
+    request<ProductBatch>('/inventory/adjust', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  getInventoryMovements: (productId?: number) =>
+    request<StockMovement[]>(`/inventory/movements${productId ? `?productId=${productId}` : ''}`, {}, 'admin'),
+  getInventoryAlerts: () =>
+    request<InventoryAlerts>('/inventory/alerts', {}, 'admin'),
 };

@@ -68,6 +68,9 @@ export function ProductDetailPage() {
 
   const wished = wishlist.has(product.id);
   const inCart = itemFor(product.id);
+  const stock = product.availableStock;
+  const outOfStock = stock !== undefined && stock <= 0;
+  const maxSelectable = stock !== undefined ? Math.max(1, Math.min(10, stock)) : 10;
 
   async function handleAdd(goCheckout = false) {
     if (!product) return;
@@ -105,24 +108,35 @@ export function ProductDetailPage() {
           <ProductImage src={product.imageUrl} alt={product.name} />
         </div>
         <div className="stack" style={{ gap: 14 }}>
-          {product.category && <span className="badge info" style={{ alignSelf: 'flex-start' }}>{product.category}</span>}
+          <div className="row wrap">
+            {product.category && <span className="badge info">{product.category}</span>}
+            {outOfStock ? (
+              <span className="badge danger">Out of stock</span>
+            ) : stock !== undefined && stock <= 5 ? (
+              <span className="badge warning">Only {stock} left!</span>
+            ) : stock !== undefined ? (
+              <span className="badge success">In stock ({stock})</span>
+            ) : null}
+          </div>
           <h1>{product.name}</h1>
           <div className="price-lg">{formatINR(product.price)}</div>
           <p className="muted">{product.description || 'Fresh everyday essential from ShopZone.'}</p>
-          <div className="row" style={{ gap: 12 }}>
-            <span className="strong">Quantity</span>
-            <select className="select" value={qty} onChange={(e) => setQty(Number(e.target.value))} style={{ width: 90 }}>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
-            {inCart && <span className="subtle">({inCart.quantity} already in cart)</span>}
-          </div>
+          {!outOfStock && (
+            <div className="row" style={{ gap: 12 }}>
+              <span className="strong">Quantity</span>
+              <select className="select" value={qty} onChange={(e) => setQty(Number(e.target.value))} style={{ width: 90 }}>
+                {Array.from({ length: maxSelectable }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+              {inCart && <span className="subtle">({inCart.quantity} already in cart)</span>}
+            </div>
+          )}
           <div className="row wrap" style={{ gap: 10 }}>
-            <button type="button" className="btn btn-accent btn-lg" onClick={() => handleAdd(false)} disabled={busy}>
-              {busy ? <span className="spinner" /> : <i className="fas fa-cart-plus" />} Add to cart
+            <button type="button" className="btn btn-accent btn-lg" onClick={() => handleAdd(false)} disabled={busy || outOfStock}>
+              {busy ? <span className="spinner" /> : <i className="fas fa-cart-plus" />} {outOfStock ? 'Out of stock' : 'Add to cart'}
             </button>
-            <button type="button" className="btn btn-primary btn-lg" onClick={() => handleAdd(true)} disabled={busy}>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => handleAdd(true)} disabled={busy || outOfStock}>
               Buy now
             </button>
             <button

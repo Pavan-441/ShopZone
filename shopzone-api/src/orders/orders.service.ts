@@ -7,6 +7,7 @@ import {
 import * as crypto from 'crypto';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
+import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/order.dto';
@@ -21,6 +22,7 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
+    private readonly inventory: InventoryService,
   ) {}
 
   async createOrder(dto: CreateOrderDto, caller: AuthUser) {
@@ -96,25 +98,53 @@ export class OrdersService {
           paymentStatus,
           paymentId,
           razorpayOrderId,
-          orderItems: {
-            create: validItems.map((item) => {
-              const unitPrice = item.products?.price ?? 0;
-              return {
-                productId: item.productId!,
-                productName: item.products?.name ?? 'Unknown Product',
-                productPrice: unitPrice,
-                productImageUrl: item.products?.imageUrl ?? null,
-                quantity: item.quantity,
-                subtotal: unitPrice * item.quantity,
-              };
-            }),
-          },
         },
-        include: ORDER_INCLUDE,
       });
 
+      const allocMap = await this.inventory.allocateFefo(
+        tx,
+        validItems.map((item) => ({
+          productId: Number(item.productId!),
+          productName: item.products?.name ?? 'Product',
+          quantity: item.quantity,
+        })),
+        order.id,
+        caller.id,
+      );
+
+      for (const item of validItems) {
+        const unitPrice = item.products?.price ?? 0;
+        const pid = Number(item.productId!);
+        const alloc = allocMap.get(pid);
+        const createdItem = await tx.orderItem.create({
+          data: {
+            orderId: order.id,
+            productId: item.productId!,
+            productName: item.products?.name ?? 'Unknown Product',
+            productPrice: unitPrice,
+            productImageUrl: item.products?.imageUrl ?? null,
+            quantity: item.quantity,
+            subtotal: unitPrice * item.quantity,
+            costPriceSnapshot: alloc?.costPriceSnapshot ?? null,
+          },
+        });
+        if (alloc && alloc.allocations.length > 0) {
+          await tx.orderItemBatchAllocation.createMany({
+            data: alloc.allocations.map((a) => ({
+              orderItemId: createdItem.id,
+              batchId: a.batchId,
+              quantity: a.quantity,
+              unitCost: a.unitCost,
+            })),
+          });
+        }
+      }
+
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-      return order;
+      return tx.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: ORDER_INCLUDE,
+      });
     });
   }
 
@@ -179,14 +209,19 @@ export class OrdersService {
         ? { paymentStatus: 'PAID' }
         : {};
 
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: {
-        orderStatus: targetStatus,
-        ...cancelPatch,
-        ...codPaidPatch,
-      },
-      include: ORDER_INCLUDE,
+    return this.prisma.$transaction(async (tx) => {
+      if (targetStatus === 'CANCELLED') {
+        await this.inventory.restoreOrderStock(tx, order.id);
+      }
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          orderStatus: targetStatus,
+          ...cancelPatch,
+          ...codPaidPatch,
+        },
+        include: ORDER_INCLUDE,
+      });
     });
   }
 
@@ -209,17 +244,20 @@ export class OrdersService {
 
     const cleanReason = reason && reason.trim().length > 0 ? reason.trim().slice(0, 300) : 'Cancelled by customer';
 
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: {
-        orderStatus: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancellationReason: cleanReason,
-        ...(order.paymentStatus.toUpperCase() === 'PAID'
-          ? { paymentStatus: 'REFUND_PENDING' }
-          : {}),
-      },
-      include: ORDER_INCLUDE,
+    return this.prisma.$transaction(async (tx) => {
+      await this.inventory.restoreOrderStock(tx, order.id, caller.id);
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          orderStatus: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancellationReason: cleanReason,
+          ...(order.paymentStatus.toUpperCase() === 'PAID'
+            ? { paymentStatus: 'REFUND_PENDING' }
+            : {}),
+        },
+        include: ORDER_INCLUDE,
+      });
     });
   }
 }

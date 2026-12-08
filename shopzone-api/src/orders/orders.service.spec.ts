@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Role } from '../common/enums/role.enum';
+import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from './orders.service';
@@ -23,9 +24,14 @@ describe('OrdersService', () => {
         findUnique: jest.fn().mockResolvedValue(order),
         update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...order, ...data })),
       },
+      $transaction: jest.fn().mockImplementation((cb: (t: unknown) => unknown) => cb(prisma)),
     } as unknown as PrismaService;
     const payments = { verifyPayment: jest.fn().mockReturnValue(true) } as unknown as PaymentsService;
-    return { service: new OrdersService(prisma, payments), prisma };
+    const inventory = {
+      allocateFefo: jest.fn().mockResolvedValue(new Map()),
+      restoreOrderStock: jest.fn().mockResolvedValue(undefined),
+    } as unknown as InventoryService;
+    return { service: new OrdersService(prisma, payments, inventory), prisma, inventory };
   }
 
   it('cancels a pending COD order with trimmed reason', async () => {

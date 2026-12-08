@@ -9,6 +9,48 @@ export interface Product {
   price: number;
   imageUrl?: string;
   category?: string;
+  sku?: string;
+  barcode?: string;
+  unit?: string;
+  mrp?: number;
+  reorderLevel?: number;
+  availableStock?: number;
+}
+
+export interface ProductBatch {
+  id: number;
+  productId: number;
+  batchNumber: string;
+  mfgDate?: string;
+  expiryDate?: string;
+  rackLocation?: string;
+  purchaseRate: number;
+  mrp: number;
+  sellingPrice: number;
+  initialQty: number;
+  availableQty: number;
+  status: string;
+  product?: { id: number; name: string; sku?: string; unit?: string };
+}
+
+export interface StockMovement {
+  id: number;
+  productId: number;
+  batchId?: number;
+  movementType: string;
+  qtyDelta: number;
+  balanceAfter: number;
+  referenceType?: string;
+  referenceId?: number;
+  notes?: string;
+  createdAt: string;
+  product?: { id: number; name: string; sku?: string };
+  batch?: { id: number; batchNumber: string };
+}
+
+export interface InventoryAlerts {
+  lowStock: Array<{ id: number; name: string; sku?: string; reorderLevel: number; availableStock: number }>;
+  expiringSoon: ProductBatch[];
 }
 
 export interface CartItem {
