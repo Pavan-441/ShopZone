@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ProductCard } from '../components/ProductCard';
+import { ProductImage } from '../components/ProductImage';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
+import { useWishlist } from '../context/WishlistContext';
+import { api } from '../core/api';
+import { errorMessage, formatINR, type Product } from '../core/models';
+
+export function ProductDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { isLoggedIn, promptLogin } = useAuth();
+  const { add, itemFor } = useCart();
+  const wishlist = useWishlist();
+  const toast = useToast();
+
+  const [product, setProduct] = useState<Product | null>(null);
+  const [similar, setSimilar] = useState<Product[]>([]);
+  const [qty, setQty] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const pid = Number(id);
+    if (!pid) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    Promise.all([api.getProduct(pid), api.getProducts()])
+      .then(([p, all]) => {
+        setProduct(p);
+        setSimilar(all.filter((x) => x.id !== p.id && x.category === p.category).slice(0, 4));
+        try {
+          const raw = localStorage.getItem('recently_viewed');
+          const prev = raw ? (JSON.parse(raw) as Product[]) : [];
+          const next = [p, ...prev.filter((x) => x.id !== p.id)].slice(0, 12);
+          localStorage.setItem('recently_viewed', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+      })
+      .catch(() => setProduct(null))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="container page">
+        <div className="skeleton" style={{ height: 360 }} />
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="container page">
+        <div className="card empty">
+          <h2>Product not found</h2>
+          <Link to="/products" className="btn btn-primary">Browse products</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const wished = wishlist.has(product.id);
+  const inCart = itemFor(product.id);
+
+  async function handleAdd(goCheckout = false) {
+    if (!product) return;
+    setBusy(true);
+    try {
+      await add(product, qty);
+      if (goCheckout) {
+        if (!isLoggedIn) toast.info('Log in to place your order. Your cart is saved.');
+        navigate('/checkout');
+        return;
+      }
+      if (!isLoggedIn) {
+        promptLogin();
+        toast.success(`${product.name} added to cart. Log in to place your order.`, {
+          label: 'Login',
+          run: () => navigate('/login?returnUrl=/cart'),
+        });
+      } else {
+        toast.success(`${product.name} added to cart`, {
+          label: 'View cart',
+          run: () => navigate('/cart'),
+        });
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="container page stack" style={{ gap: 24 }}>
+      <div className="card card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 28 }}>
+        <div className="img-frame" style={{ height: 320, border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
+          <ProductImage src={product.imageUrl} alt={product.name} />
+        </div>
+        <div className="stack" style={{ gap: 14 }}>
+          {product.category && <span className="badge info" style={{ alignSelf: 'flex-start' }}>{product.category}</span>}
+          <h1>{product.name}</h1>
+          <div className="price-lg">{formatINR(product.price)}</div>
+          <p className="muted">{product.description || 'Fresh everyday essential from ShopZone.'}</p>
+          <div className="row" style={{ gap: 12 }}>
+            <span className="strong">Quantity</span>
+            <select className="select" value={qty} onChange={(e) => setQty(Number(e.target.value))} style={{ width: 90 }}>
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+            {inCart && <span className="subtle">({inCart.quantity} already in cart)</span>}
+          </div>
+          <div className="row wrap" style={{ gap: 10 }}>
+            <button type="button" className="btn btn-accent btn-lg" onClick={() => handleAdd(false)} disabled={busy}>
+              {busy ? <span className="spinner" /> : <i className="fas fa-cart-plus" />} Add to cart
+            </button>
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => handleAdd(true)} disabled={busy}>
+              Buy now
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-lg"
+              onClick={() => {
+                if (!isLoggedIn) {
+                  toast.info('Log in to save items to your wishlist');
+                  navigate('/login');
+                  return;
+                }
+                const added = wishlist.toggle(product);
+                toast.info(added ? 'Saved to wishlist' : 'Removed from wishlist');
+              }}
+            >
+              <i className={wished ? 'fas fa-heart' : 'far fa-heart'} style={wished ? { color: 'var(--danger)' } : undefined} />
+              {wished ? 'Saved' : 'Wishlist'}
+            </button>
+          </div>
+          <p className="subtle"><i className="fas fa-truck-fast" /> Free delivery · Cash on delivery & Razorpay available</p>
+        </div>
+      </div>
+
+      {similar.length > 0 && (
+        <section className="stack">
+          <h2>Similar products</h2>
+          <div className="product-grid">
+            {similar.map((p) => (
+              <ProductCard key={p.id} product={p} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

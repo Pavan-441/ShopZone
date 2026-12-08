@@ -1,0 +1,320 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AddressForm } from '../components/AddressForm';
+import { ProductImage } from '../components/ProductImage';
+import { useAddresses } from '../context/AddressContext';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
+import { api } from '../core/api';
+import {
+  errorMessage,
+  formatAddress,
+  formatINR,
+  type PaymentMethod,
+  type PaymentOrderResponse,
+  type SavedAddress,
+} from '../core/models';
+
+export function CheckoutPage() {
+  const { user } = useAuth();
+  const cart = useCart();
+  const addressBook = useAddresses();
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [payment, setPayment] = useState<PaymentMethod>('COD');
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [session, setSession] = useState<PaymentOrderResponse | null>(null);
+  const [verifying, setVerifying] = useState(false);
+
+  useEffect(() => {
+    void cart.refresh();
+  }, [cart.refresh]);
+
+  useEffect(() => {
+    if (!addressBook.loaded) return;
+    if (!selectedId && addressBook.defaultAddress) setSelectedId(addressBook.defaultAddress.id);
+    if (addressBook.addresses.length === 0) setAdding(true);
+  }, [addressBook.loaded, addressBook.defaultAddress, addressBook.addresses.length, selectedId]);
+
+  const selected = addressBook.addresses.find((a) => a.id === selectedId) ?? null;
+  const visibleAddresses = showAll || addressBook.addresses.length <= 3 ? addressBook.addresses : addressBook.addresses.slice(0, 3);
+  const ready = Boolean(selected) && cart.items.length > 0 && !adding;
+
+  async function submitOrder(extra: { paymentMethod: PaymentMethod; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string }) {
+    if (!user || !selected) return;
+    const order = await api.createOrder({
+      userId: user.id,
+      shippingAddress: `${selected.street}, ${selected.city}, ${selected.state} - ${selected.pinCode} (Recipient: ${selected.fullName})`,
+      contactPhone: selected.phone,
+      ...extra,
+    });
+    setSession(null);
+    cart.reset();
+    navigate(`/orders/${order.id}?placed=1`, { replace: true });
+  }
+
+  async function placeOrder() {
+    if (!user || !selected || cart.items.length === 0) return;
+    setError(null);
+    setPlacing(true);
+    try {
+      if (payment === 'COD') {
+        await submitOrder({ paymentMethod: 'COD' });
+        return;
+      }
+      const orderSession = await api.createPaymentOrder({ amount: cart.subtotal, currency: 'INR', userId: user.id });
+      setSession(orderSession);
+    } catch (err) {
+      setError(errorMessage(err, 'Could not place order. Please try again.'));
+    } finally {
+      setPlacing(false);
+    }
+  }
+
+  async function simulatePayment(succeed: boolean) {
+    if (!session) return;
+    setVerifying(true);
+    setError(null);
+    try {
+      const paymentId = succeed ? `pay_test_success_${Date.now()}` : `pay_test_fail_${Date.now()}`;
+      const signature = succeed ? `simulated_valid_signature_${Date.now()}` : 'invalid_sig';
+      const verified = await api.verifyPayment({
+        razorpayOrderId: session.razorpayOrderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature,
+      });
+      if (!verified.verified) {
+        setSession(null);
+        setError('Payment was declined. You can try again or choose Cash on Delivery.');
+        return;
+      }
+      await submitOrder({
+        paymentMethod: 'RAZORPAY',
+        razorpayOrderId: session.razorpayOrderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature,
+      });
+    } catch (err) {
+      setError(errorMessage(err, 'Payment verification failed.'));
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  if (!cart.loaded) {
+    return (
+      <div className="container page">
+        <div className="skeleton" style={{ height: 320 }} />
+      </div>
+    );
+  }
+
+  if (cart.items.length === 0) {
+    return (
+      <div className="container page">
+        <div className="card empty">
+          <h2>Your cart is empty</h2>
+          <p>Add some products before checking out.</p>
+          <Link to="/products" className="btn btn-accent btn-lg">Browse products</Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container page">
+      <div className="page-head">
+        <div>
+          <h1>Checkout</h1>
+          <p><i className="fas fa-lock" style={{ color: 'var(--success)' }} /> Secure checkout · {cart.count} item{cart.count === 1 ? '' : 's'}</p>
+        </div>
+        <Link to="/cart" className="btn btn-ghost"><i className="fas fa-arrow-left" /> Back to cart</Link>
+      </div>
+
+      <div className="layout-summary">
+        <div className="stack">
+          {error && <div className="alert error" role="alert"><i className="fas fa-circle-exclamation" /> {error}</div>}
+
+          <section className="card">
+            <div className="card-head">
+              <h2>1. Delivery address</h2>
+              {addressBook.addresses.length > 0 && (
+                <Link to="/account#addresses" className="btn btn-ghost btn-sm">Manage addresses</Link>
+              )}
+            </div>
+            {!addressBook.loaded ? (
+              <div className="card-body"><div className="skeleton" style={{ height: 90 }} /></div>
+            ) : (
+              <div className="card-body stack">
+                {visibleAddresses.map((a: SavedAddress) => (
+                  <label
+                    key={a.id}
+                    className="row"
+                    style={{
+                      alignItems: 'flex-start',
+                      padding: 14,
+                      border: `1px solid ${selectedId === a.id ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                      background: selectedId === a.id ? 'var(--blue-50)' : undefined,
+                      borderRadius: 'var(--radius)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input type="radio" name="address" checked={selectedId === a.id} onChange={() => setSelectedId(a.id)} />
+                    <div className="grow">
+                      <div className="row wrap">
+                        <strong>{a.fullName}</strong>
+                        {a.defaultAddress && <span className="badge info">Default</span>}
+                        <span className="muted">{a.phone}</span>
+                      </div>
+                      <div className="muted" style={{ fontSize: '0.92rem', marginTop: 4 }}>{formatAddress(a)}</div>
+                    </div>
+                  </label>
+                ))}
+                {addressBook.addresses.length > visibleAddresses.length && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAll(true)}>
+                    Show all {addressBook.addresses.length} addresses
+                  </button>
+                )}
+                {adding ? (
+                  <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                    <AddressForm
+                      submitLabel="Save and deliver here"
+                      cancellable={addressBook.addresses.length > 0}
+                      onSaved={(saved) => {
+                        setSelectedId(saved.id);
+                        setAdding(false);
+                        toast.success('Address saved and selected');
+                      }}
+                      onCancel={() => setAdding(false)}
+                    />
+                  </div>
+                ) : (
+                  addressBook.canAdd && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setAdding(true)}>
+                      <i className="fas fa-plus" /> Add a new address
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>2. Review items</h2>
+              <Link to="/cart" className="btn btn-ghost btn-sm">Edit cart</Link>
+            </div>
+            {cart.items.map((item) => (
+              <div key={item.id} className="row" style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)', gap: 14 }}>
+                <div className="img-frame thumb-sm">
+                  <ProductImage src={item.products.imageUrl} alt={item.products.name} />
+                </div>
+                <div className="grow">
+                  <div className="strong">{item.products.name}</div>
+                  <div className="subtle">Qty {item.quantity} × {formatINR(item.products.price)}</div>
+                </div>
+                <div className="price">{formatINR(item.products.price * item.quantity)}</div>
+              </div>
+            ))}
+            <div className="card-body" style={{ color: 'var(--success)', fontSize: '0.88rem' }}>
+              <i className="fas fa-truck-fast" /> Free delivery · usually arrives in 2–3 working days
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head"><h2>3. Payment method</h2></div>
+            <div className="card-body stack">
+              <label
+                className="row"
+                style={{
+                  padding: 14,
+                  border: `1px solid ${payment === 'COD' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                  background: payment === 'COD' ? 'var(--blue-50)' : undefined,
+                  borderRadius: 'var(--radius)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input type="radio" name="payment" checked={payment === 'COD'} onChange={() => setPayment('COD')} />
+                <i className="fas fa-money-bill-wave" />
+                <div className="grow">
+                  <div className="strong">Cash on Delivery</div>
+                  <div className="subtle">Pay with cash or UPI when your order arrives</div>
+                </div>
+              </label>
+
+              <label
+                className="row"
+                style={{
+                  padding: 14,
+                  border: `1px solid ${payment === 'RAZORPAY' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                  background: payment === 'RAZORPAY' ? 'var(--blue-50)' : undefined,
+                  borderRadius: 'var(--radius)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input type="radio" name="payment" checked={payment === 'RAZORPAY'} onChange={() => setPayment('RAZORPAY')} />
+                <i className="fas fa-credit-card" />
+                <div className="grow">
+                  <div className="strong">Pay online (Razorpay)</div>
+                  <div className="subtle">UPI, cards and netbanking</div>
+                </div>
+                <span className="badge info">Test mode</span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <aside className="card sticky">
+          <div className="card-head"><h3>Order summary</h3></div>
+          <div className="card-body price-rows">
+            {selected && (
+              <div style={{ paddingBottom: 10, borderBottom: '1px solid var(--border)', fontSize: '0.88rem' }}>
+                <span className="subtle">Delivering to</span>
+                <div className="strong">{selected.fullName}</div>
+                <div className="muted">{formatAddress(selected)}</div>
+              </div>
+            )}
+            <div className="spread"><span className="muted">Items ({cart.count})</span><span>{formatINR(cart.subtotal)}</span></div>
+            <div className="spread"><span className="muted">Delivery</span><span className="free">FREE</span></div>
+            <div className="spread price-total"><span>Total payable</span><span>{formatINR(cart.subtotal)}</span></div>
+            <button type="button" className="btn btn-accent btn-block btn-lg" disabled={!ready || placing} onClick={placeOrder}>
+              {placing && <span className="spinner" />}
+              {payment === 'COD' ? 'Place order' : `Pay ${formatINR(cart.subtotal)}`}
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      {session && (
+        <div className="backdrop" role="dialog" aria-modal="true">
+          <div className="modal">
+            <div className="card-head">
+              <h2>Razorpay Sandbox Checkout</h2>
+              <button type="button" className="icon-btn" onClick={() => setSession(null)} disabled={verifying}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body stack">
+              <p className="muted">Simulating online payment for order <code>{session.razorpayOrderId}</code></p>
+              <div className="price-lg">{formatINR(session.amount / 100)}</div>
+              <div className="row wrap">
+                <button type="button" className="btn btn-accent" disabled={verifying} onClick={() => simulatePayment(true)}>
+                  {verifying && <span className="spinner" />} Simulate Payment Success
+                </button>
+                <button type="button" className="btn btn-danger" disabled={verifying} onClick={() => simulatePayment(false)}>
+                  Simulate Payment Failure
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,213 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ProductRail } from '../components/ProductRail';
+import { api } from '../core/api';
+import { categoryIcon, type Product } from '../core/models';
+
+export function HomePage() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    api
+      .getProducts()
+      .then(setProducts)
+      .catch(() => setError('Could not load products from the server.'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const categories = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of products) {
+      if (!p.category) continue;
+      map.set(p.category, (map.get(p.category) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
+  }, [products]);
+
+  const slides = useMemo(() => {
+    const [first, second] = categories;
+    return [
+      {
+        title: 'Everyday essentials, delivered free',
+        text: 'Groceries, snacks and personal care from brands you trust — straight to your door.',
+        cta: 'Start shopping',
+        link: '/products',
+        theme: 'photo' as const,
+      },
+      {
+        title: first ? `Stock up on ${first.name}` : 'Stock up for the week',
+        text: 'Fill your pantry in a few taps and pay the way you like.',
+        cta: first ? `Shop ${first.name}` : 'Browse products',
+        link: first ? `/products?category=${encodeURIComponent(first.name)}` : '/products',
+        theme: 'orange' as const,
+      },
+      {
+        title: 'Pay on delivery, or online',
+        text: second ? `Try our ${second.name} range — UPI, cards, netbanking or cash.` : 'UPI, cards, netbanking or cash — your choice.',
+        cta: 'Explore deals',
+        link: '/products?sort=price_asc',
+        theme: 'blue' as const,
+      },
+    ];
+  }, [categories]);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = setInterval(() => {
+      setActive((a) => (a + 1) % slides.length);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [paused, slides.length]);
+
+  const bestValue = useMemo(
+    () => [...products].filter((p) => p.price <= 50).sort((a, b) => a.price - b.price).slice(0, 12),
+    [products],
+  );
+
+  const recentlyViewed = useMemo(() => {
+    try {
+      const raw = localStorage.getItem('recently_viewed');
+      return raw ? (JSON.parse(raw) as Product[]) : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const categoryRails = useMemo(
+    () =>
+      categories
+        .filter((c) => c.count >= 2)
+        .slice(0, 4)
+        .map((c) => ({ name: c.name, products: products.filter((p) => p.category === c.name) })),
+    [categories, products],
+  );
+
+  return (
+    <div className="container page sz-home">
+      <section
+        className="sz-hero"
+        aria-roledescription="carousel"
+        aria-label="Featured offers"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+      >
+        {slides.map((s, i) => (
+          <div
+            key={s.title}
+            className={`sz-slide ${s.theme} ${i === active ? 'active' : ''}`}
+            aria-hidden={i !== active}
+          >
+            <div className="sz-slide-copy">
+              <h1>{s.title}</h1>
+              <p>{s.text}</p>
+              <Link className="btn btn-accent btn-lg" to={s.link} tabIndex={i === active ? 0 : -1}>
+                {s.cta} <i className="fas fa-arrow-right" />
+              </Link>
+            </div>
+            {s.theme !== 'photo' && (
+              <i className={`fas sz-art ${s.theme === 'orange' ? 'fa-basket-shopping' : 'fa-wallet'}`} aria-hidden="true" />
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          className="sz-hero-nav prev"
+          onClick={() => setActive((a) => (a - 1 + slides.length) % slides.length)}
+          aria-label="Previous slide"
+        >
+          <i className="fas fa-chevron-left" />
+        </button>
+        <button
+          type="button"
+          className="sz-hero-nav next"
+          onClick={() => setActive((a) => (a + 1) % slides.length)}
+          aria-label="Next slide"
+        >
+          <i className="fas fa-chevron-right" />
+        </button>
+        <div className="sz-dots">
+          {slides.map((s, i) => (
+            <button
+              key={s.title}
+              type="button"
+              className={i === active ? 'on' : ''}
+              onClick={() => setActive(i)}
+              aria-label={`Go to slide ${i + 1}`}
+            />
+          ))}
+        </div>
+      </section>
+
+      {categories.length > 0 && (
+        <section className="card sz-cat-strip" aria-label="Shop by category">
+          {categories.map((c) => (
+            <Link key={c.name} className="sz-cat-tile" to={`/products?category=${encodeURIComponent(c.name)}`}>
+              <span className="sz-cat-icon"><i className={`fas ${categoryIcon(c.name)}`} /></span>
+              <span className="sz-cat-name">{c.name}</span>
+              <span className="subtle">{c.count} item{c.count === 1 ? '' : 's'}</span>
+            </Link>
+          ))}
+        </section>
+      )}
+
+      {error && products.length === 0 ? (
+        <div className="card empty">
+          <div className="empty-icon"><i className="fas fa-plug-circle-exclamation" /></div>
+          <h2>We’re having trouble loading the store</h2>
+          <p>{error}</p>
+        </div>
+      ) : loading ? (
+        <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, padding: 20 }}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <div key={n} className="skeleton" style={{ height: 280 }} />
+          ))}
+        </div>
+      ) : (
+        <>
+          {bestValue.length > 0 && (
+            <ProductRail
+              title="Best value under ₹50"
+              subtitle="Everyday picks that are easy on the wallet"
+              products={bestValue}
+              link="/products?sort=price_asc"
+            />
+          )}
+
+          {recentlyViewed.length > 0 && (
+            <ProductRail
+              title="Recently viewed"
+              subtitle="Pick up where you left off"
+              products={recentlyViewed}
+            />
+          )}
+
+          {categoryRails.map((rail) => (
+            <ProductRail
+              key={rail.name}
+              title={rail.name}
+              products={rail.products}
+              link={`/products?category=${encodeURIComponent(rail.name)}`}
+            />
+          ))}
+        </>
+      )}
+
+      <section className="card sz-promo">
+        <div>
+          <h2>Need help with an order?</h2>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Track deliveries, read our FAQ, or talk to us — we usually reply within a working day.
+          </p>
+        </div>
+        <div className="row">
+          <Link className="btn btn-outline" to="/help">Visit Help Center</Link>
+          <Link className="btn btn-primary" to="/orders">Track my orders</Link>
+        </div>
+      </section>
+    </div>
+  );
+}

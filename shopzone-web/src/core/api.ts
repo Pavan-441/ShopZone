@@ -1,0 +1,140 @@
+import type {
+  AddressInput,
+  CartItem,
+  CheckoutPayload,
+  ContactMessage,
+  Order,
+  PaymentOrderResponse,
+  Product,
+  SavedAddress,
+  UserRecord,
+} from './models';
+
+const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+
+export type AuthRoleScope = 'customer' | 'admin' | 'none';
+
+function getToken(scope: AuthRoleScope): string | null {
+  if (scope === 'customer') return localStorage.getItem('userToken');
+  if (scope === 'admin') return localStorage.getItem('adminToken');
+  return null;
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  scope: AuthRoleScope = 'none',
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const token = getToken(scope);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(`${BASE}${path}`, { ...options, headers });
+  if (res.status === 204) return undefined as T;
+
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = text;
+  }
+
+  if (!res.ok) {
+    const msg =
+      (typeof data === 'object' && data !== null && 'message' in data
+        ? String((data as { message: unknown }).message)
+        : typeof data === 'string' && data
+          ? data
+          : `Request failed (${res.status})`);
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export interface LoginResponse {
+  id: number;
+  userId?: number;
+  name: string;
+  email: string;
+  role: string;
+  cartId?: number;
+  accessToken: string;
+  message?: string;
+}
+
+export const api = {
+  // Auth
+  login: (data: { email: string; password: string }) =>
+    request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
+  register: (data: { name: string; email: string; password: string }) =>
+    request<LoginResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+  loginAdmin: (data: { email: string; password: string }) =>
+    request<LoginResponse>('/auth/admin/login', { method: 'POST', body: JSON.stringify(data) }),
+
+  // Products
+  getProducts: () => request<Product[]>('/products'),
+  getProduct: (id: number) => request<Product>(`/products/${id}`),
+  createProduct: (data: Omit<Product, 'id'>) =>
+    request<Product>('/products', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updateProduct: (id: number, data: Omit<Product, 'id'>) =>
+    request<Product>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  deleteProduct: (id: number) =>
+    request<{ message?: string }>(`/products/${id}`, { method: 'DELETE' }, 'admin'),
+
+  // Users
+  getUsers: () => request<UserRecord[]>('/users', {}, 'admin'),
+  updateUser: (id: number, data: { name: string; email: string; password?: string }) =>
+    request<{ message: string; user: UserRecord }>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'customer'),
+
+  // Cart
+  getCartItems: (userId: number) => request<CartItem[]>(`/cartitems/user/${userId}`, {}, 'customer'),
+  addToCart: (data: { userId: number; productId: number; quantity: number }) =>
+    request<{ message: string; item: CartItem }>('/cartitems', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  updateCartItem: (id: number, quantity: number) =>
+    request<{ message: string; item: CartItem }>(`/cartitem/${id}`, { method: 'PUT', body: JSON.stringify({ quantity }) }, 'customer'),
+  removeCartItem: (id: number) =>
+    request<{ message: string }>(`/cartitem/${id}`, { method: 'DELETE' }, 'customer'),
+
+  // Addresses
+  getAddresses: (userId: number) => request<SavedAddress[]>(`/users/${userId}/addresses`, {}, 'customer'),
+  createAddress: (userId: number, data: AddressInput) =>
+    request<SavedAddress>(`/users/${userId}/addresses`, { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  updateAddress: (id: number, data: AddressInput) =>
+    request<SavedAddress>(`/addresses/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'customer'),
+  setDefaultAddress: (id: number) =>
+    request<SavedAddress>(`/addresses/${id}/default`, { method: 'PUT' }, 'customer'),
+  deleteAddress: (id: number) =>
+    request<void>(`/addresses/${id}`, { method: 'DELETE' }, 'customer'),
+
+  // Orders
+  createOrder: (data: CheckoutPayload) =>
+    request<Order>('/orders', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  getUserOrders: (userId: number) =>
+    request<Order[]>(`/orders/user/${userId}`, {}, 'customer'),
+  getOrder: (orderId: number) =>
+    request<Order>(`/orders/${orderId}`, {}, 'customer'),
+  getAllOrders: () =>
+    request<Order[]>('/orders', {}, 'admin'),
+  cancelOrder: (orderId: number, reason: string) =>
+    request<Order>(`/orders/${orderId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }, 'customer'),
+  updateOrderStatus: (orderId: number, status: string) =>
+    request<Order>(`/orders/${orderId}/status`, { method: 'PUT', body: JSON.stringify({ status }) }, 'admin'),
+
+  // Payments
+  createPaymentOrder: (data: { amount: number; currency: string; userId: number }) =>
+    request<PaymentOrderResponse>('/orders/create-payment', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  verifyPayment: (data: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) =>
+    request<{ verified: boolean; status: string }>('/orders/verify-payment', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+
+  // Contact
+  submitContact: (data: { name: string; email: string; subject: string; message: string }) =>
+    request<{ message?: string }>('/contact', { method: 'POST', body: JSON.stringify(data) }),
+  getContactMessages: () =>
+    request<ContactMessage[]>('/contact', {}, 'admin'),
+};

@@ -1,68 +1,52 @@
 # ShopZone
 
-Full-stack e-commerce app: product catalog, cart, checkout (Razorpay sandbox or Cash on Delivery), order history, and an admin portal.
+Full-stack e-commerce & smart retail/wholesale platform: product catalog, guest/user cart, saved addresses, single-page checkout (Razorpay sandbox or Cash on Delivery), order tracking/cancellation, and an admin portal.
 
-| Layer    | Stack                                   | Folder                 |
-| -------- | --------------------------------------- | ---------------------- |
-| Frontend | Angular 20 (standalone, SSR)            | [`frontend/`](frontend) |
-| Backend  | Spring Boot 3.5, Java 17, Spring Data JPA | [`backend/`](backend)   |
-| Database | MySQL 8                                 | —                      |
+| Layer    | Stack                                        | Folder                         |
+| -------- | -------------------------------------------- | ------------------------------ |
+| Frontend | React 19, Vite, TypeScript                   | [`shopzone-web/`](shopzone-web) |
+| Backend  | NestJS, Prisma ORM, JWT + RBAC               | [`shopzone-api/`](shopzone-api) |
+| Database | MySQL 8 (`shopzone_db`)                      | —                              |
 
 ## Project structure
 
-```
+```text
 .
-├── backend/            Spring Boot REST API
-│   ├── src/            Application code and tests
-│   ├── requests/       .http files for manual API testing
-│   └── .env.example    Environment variable template
-├── frontend/           Angular app
+├── shopzone-api/       NestJS REST API + Prisma schema & tests
+├── shopzone-web/       Vite + React + TypeScript storefront & admin
 └── docs/
-    ├── requirements.md   Order & checkout feature spec
-    ├── test-plan.md      Test inventory and traceability
-    └── pending-tasks.md  Known gaps, bugs, and roadmap
+    ├── low-level-design-plan.md  ERP + Omnichannel LLD & roadmap (M0-M7)
+    ├── requirements.md           Order & checkout feature spec
+    ├── test-plan.md              Test inventory and traceability
+    └── pending-tasks.md          Known gaps, bugs, and roadmap
 ```
-
-## Pages
-
-| Area | Routes |
-| --- | --- |
-| Shopping | `/` home, `/products` search & filters, `/products/:id` details |
-| Checkout | `/cart`, `/checkout`, `/orders`, `/orders/:id` tracking |
-| Account | `/login`, `/signup`, `/account`, `/wishlist` |
-| Info | `/help`, `/contact`, `/about`, `/terms`, `/privacy` |
-| Admin | `/admin/login`, `/admin` dashboard, `/admin/orders`, `/admin/products`, `/admin/customers`, `/admin/messages` |
-
-Frontend code lives in `frontend/src/app/`: `core/` (services, models, guards), `layout/` (header, footer), `shared/` (product card), `pages/` and `admin/`.
 
 ## Getting started
 
 ### Prerequisites
 
-- Java 17+
 - Node.js 20+ and npm
 - MySQL 8 with a database named `shopzone_db`
 
-### Backend
+### Backend (`shopzone-api/`)
 
 ```bash
-cd backend
-cp .env.example .env   # then fill in your DB password, Razorpay test keys, admin credentials
-./mvnw spring-boot:run # Windows: .\mvnw.cmd spring-boot:run
-```
-
-The API runs on `http://localhost:8080`. Run tests with `./mvnw test`.
-
-### Frontend
-
-```bash
-cd frontend
+cd shopzone-api
+cp .env.example .env   # set DATABASE_URL, JWT_SECRET, Razorpay keys, ADMIN_EMAIL/ADMIN_PASSWORD
 npm install
-npm start
+npx prisma db push
+npm run start:dev
 ```
 
-The app runs on `http://localhost:4200`.
+The API runs on `http://localhost:8080`. Run tests with `npm test`.
 
-## Known limitations
+### Frontend (`shopzone-web/`)
 
-Authentication is not yet enforced server-side, and there is no inventory tracking. See [docs/pending-tasks.md](docs/pending-tasks.md) before deploying anywhere public.
+```bash
+cd shopzone-web
+cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8080
+npm install
+npm run dev
+```
+
+The app runs on `http://localhost:5173`. Build with `npm run build`.
