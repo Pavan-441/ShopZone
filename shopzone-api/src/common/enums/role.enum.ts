@@ -1,0 +1,8 @@
+export enum Role {
+  CUSTOMER = 'CUSTOMER',
+  B2B_BUYER = 'B2B_BUYER',
+  CASHIER = 'CASHIER',
+  WAREHOUSE = 'WAREHOUSE',
+  MANAGER = 'MANAGER',
+  ADMIN = 'ADMIN',
+}

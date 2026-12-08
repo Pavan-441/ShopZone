@@ -1,0 +1,103 @@
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuthUser } from '../common/decorators/current-user.decorator';
+import { Role } from '../common/enums/role.enum';
+import { PrismaService } from '../prisma/prisma.service';
+import { CartItemDto } from './dto/cart.dto';
+
+@Injectable()
+export class CartService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async getByUserId(userId: number, caller: AuthUser) {
+    this.assertOwnerOrAdmin(userId, caller);
+    const cart = await this.prisma.cart.findFirst({
+      where: { userId },
+      include: {
+        cartItems: {
+          include: { products: true },
+          orderBy: { id: 'asc' },
+        },
+      },
+    });
+    return cart?.cartItems ?? [];
+  }
+
+  async addItem(dto: CartItemDto, caller: AuthUser) {
+    this.assertOwnerOrAdmin(dto.userId, caller);
+
+    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+    if (!user) throw new NotFoundException(`User not found with id: ${dto.userId}`);
+
+    const product = await this.prisma.product.findFirst({
+      where: { id: dto.productId, active: true },
+    });
+    if (!product) throw new NotFoundException(`Product not found with id: ${dto.productId}`);
+
+    let cart = await this.prisma.cart.findFirst({ where: { userId: dto.userId } });
+    if (!cart) {
+      cart = await this.prisma.cart.create({ data: { userId: dto.userId } });
+    }
+
+    const existing = await this.prisma.cartItem.findFirst({
+      where: { cartId: cart.id, productId: dto.productId },
+    });
+
+    if (existing) {
+      const updated = await this.prisma.cartItem.update({
+        where: { id: existing.id },
+        data: { quantity: existing.quantity + dto.quantity },
+        include: { products: true },
+      });
+      return { message: 'Quantity updated successfully', item: updated };
+    }
+
+    const created = await this.prisma.cartItem.create({
+      data: {
+        cartId: cart.id,
+        productId: dto.productId,
+        quantity: dto.quantity,
+      },
+      include: { products: true },
+    });
+    return { message: 'Product added to cart successfully', item: created };
+  }
+
+  async updateItem(id: number, quantity: number, caller: AuthUser) {
+    const item = await this.prisma.cartItem.findUnique({
+      where: { id },
+      include: { cart: true },
+    });
+    if (!item || !item.cart || item.cart.userId == null) {
+      throw new NotFoundException(`CartItem not found with id: ${id}`);
+    }
+    this.assertOwnerOrAdmin(Number(item.cart.userId), caller);
+
+    const updated = await this.prisma.cartItem.update({
+      where: { id },
+      data: { quantity },
+      include: { products: true },
+    });
+    return { message: 'CartItem quantity updated successfully', item: updated };
+  }
+
+  async removeItem(id: number, caller: AuthUser) {
+    const item = await this.prisma.cartItem.findUnique({
+      where: { id },
+      include: { cart: true },
+    });
+    if (!item || !item.cart || item.cart.userId == null) {
+      throw new NotFoundException(`CartItem not found with id: ${id}`);
+    }
+    this.assertOwnerOrAdmin(Number(item.cart.userId), caller);
+
+    await this.prisma.cartItem.delete({ where: { id } });
+    return { message: 'Deleted Successfully' };
+  }
+
+  private assertOwnerOrAdmin(targetUserId: number, caller: AuthUser): void {
+    const isAdmin = caller.role === Role.ADMIN || caller.role === Role.MANAGER;
+    if (!isAdmin && caller.id !== targetUserId) {
+      throw new ForbiddenException('Access denied: You can only manage your own cart');
+    }
+  }
+}

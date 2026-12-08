@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        BigInt    @id @default(autoincrement())
+  email     String?   @unique(map: "UKob8kqyqqgmefl0aco34akdtpe") @db.VarChar(255)
+  name      String    @db.VarChar(50)
+  password  String?   @db.VarChar(255)
+  role      String    @default("CUSTOMER") @db.VarChar(20)
+  active    Boolean   @default(true)
+  addresses Address[]
+  cart      Cart[]
+  orders    Order[]
+
+  @@map("user")
+}
+
+model Product {
+  id          BigInt      @id @default(autoincrement())
+  category    String?     @db.VarChar(255)
+  description String?     @db.VarChar(255)
+  imageUrl    String?     @map("image_url") @db.VarChar(255)
+  name        String?     @db.VarChar(255)
+  price       Float
+  active      Boolean     @default(true)
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@map("products")
+}
+
+model Cart {
+  id        BigInt     @id @default(autoincrement())
+  userId    BigInt?    @map("user_id")
+  user      User?      @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKl70asp4l4w0jmbm1tqyofho4o")
+  cartItems CartItem[]
+
+  @@index([userId], map: "FKl70asp4l4w0jmbm1tqyofho4o")
+  @@map("cart")
+}
+
+model CartItem {
+  id        BigInt   @id @default(autoincrement())
+  cartId    BigInt?  @map("cart_id")
+  productId BigInt?  @map("product_id")
+  quantity  Int
+  cart      Cart?    @relation(fields: [cartId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK1uobyhgl1wvgt1jpccia8xxs3")
+  products  Product? @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKqkqmvkmbtiaqn2nfqf25ymfs2")
+
+  @@index([cartId], map: "FK1uobyhgl1wvgt1jpccia8xxs3")
+  @@index([productId], map: "FKqkqmvkmbtiaqn2nfqf25ymfs2")
+  @@map("cart_item")
+}
+
+model Address {
+  id             BigInt  @id @default(autoincrement())
+  city           String  @db.VarChar(80)
+  defaultAddress Boolean @default(false) @map("is_default") @db.Bit(1)
+  fullName       String  @map("full_name") @db.VarChar(100)
+  phone          String  @db.VarChar(15)
+  pinCode        String  @map("pin_code") @db.VarChar(10)
+  state          String  @db.VarChar(80)
+  street         String  @db.VarChar(300)
+  userId         BigInt  @map("user_id")
+  user           User    @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKr1tcj8kqft8gecp5kmnarw7cs")
+
+  @@index([userId], map: "FKr1tcj8kqft8gecp5kmnarw7cs")
+  @@map("addresses")
+}
+
+model Order {
+  id                 BigInt      @id @default(autoincrement())
+  contactPhone       String      @map("contact_phone") @db.VarChar(20)
+  orderDate          DateTime    @default(now()) @map("order_date") @db.DateTime(6)
+  orderStatus        String      @default("PENDING") @map("order_status") @db.VarChar(255)
+  paymentId          String?     @map("payment_id") @db.VarChar(255)
+  paymentMethod      String      @map("payment_method") @db.VarChar(255)
+  paymentStatus      String      @default("PENDING") @map("payment_status") @db.VarChar(255)
+  razorpayOrderId    String?     @map("razorpay_order_id") @db.VarChar(255)
+  shippingAddress    String      @map("shipping_address") @db.VarChar(500)
+  totalAmount        Float       @map("total_amount")
+  userId             BigInt      @map("user_id")
+  cancellationReason String?     @map("cancellation_reason") @db.VarChar(300)
+  cancelledAt        DateTime?   @map("cancelled_at") @db.DateTime(6)
+  orderItems         OrderItem[]
+  user               User        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
+
+  @@index([userId], map: "FKel9kyl84ego2otj2accfd8mr7")
+  @@map("orders")
+}
+
+model OrderItem {
+  id              BigInt  @id @default(autoincrement())
+  productImageUrl String? @map("product_image_url") @db.VarChar(255)
+  productName     String  @map("product_name") @db.VarChar(255)
+  productPrice    Float   @map("product_price")
+  quantity        Int
+  subtotal        Float
+  orderId         BigInt  @map("order_id")
+  productId       BigInt  @map("product_id")
+  order           Order   @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKbioxgbv59vetrxe0ejfubep1w")
+  product         Product @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKocimc7dtr037rh4ls4l95nlfi")
+
+  @@index([orderId], map: "FKbioxgbv59vetrxe0ejfubep1w")
+  @@index([productId], map: "FKocimc7dtr037rh4ls4l95nlfi")
+  @@map("order_items")
+}
+
+model Contact {
+  id        BigInt    @id @default(autoincrement())
+  createdAt DateTime? @default(now()) @map("created_at") @db.DateTime(6)
+  email     String    @db.VarChar(255)
+  message   String    @db.Text
+  name      String    @db.VarChar(255)
+  subject   String    @db.VarChar(255)
+
+  @@map("contacts")
+}
