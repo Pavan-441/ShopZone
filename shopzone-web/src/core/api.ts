@@ -3,7 +3,9 @@ import type {
   CartItem,
   CheckoutPayload,
   ContactMessage,
+  Coupon,
   InventoryAlerts,
+  InvoiceVerification,
   Order,
   PartyLedgerEntry,
   PaymentOrderResponse,
@@ -12,7 +14,9 @@ import type {
   PurchaseBill,
   PurchaseOrder,
   SavedAddress,
+  SchemeRule,
   StockMovement,
+  StoreSettings,
   Supplier,
   UserRecord,
 } from './models';
@@ -208,4 +212,20 @@ export const api = {
       gstRate?: number;
     }>;
   }) => request<PurchaseBill>('/purchases/bills', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+
+  // GST, Promos & Settings (M3)
+  getStoreSettings: () => request<StoreSettings>('/settings'),
+  updateStoreSettings: (data: Partial<StoreSettings>) =>
+    request<StoreSettings>('/settings', { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  validateCoupon: (data: { code: string; orderAmount: number; channel?: string }) =>
+    request<{ valid: boolean; coupon: Coupon; discountAmount: number }>('/coupons/validate', { method: 'POST', body: JSON.stringify(data) }),
+  getCoupons: () => request<Coupon[]>('/coupons', {}, 'admin'),
+  createCoupon: (data: Omit<Coupon, 'id' | 'usedCount'>) =>
+    request<Coupon>('/coupons', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  deleteCoupon: (id: number) => request<{ message: string }>(`/coupons/${id}`, { method: 'DELETE' }, 'admin'),
+  getSchemes: () => request<SchemeRule[]>('/schemes', {}, 'admin'),
+  createScheme: (data: Omit<SchemeRule, 'id' | 'product'>) =>
+    request<SchemeRule>('/schemes', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  deleteScheme: (id: number) => request<{ message: string }>(`/schemes/${id}`, { method: 'DELETE' }, 'admin'),
+  verifyInvoice: (hash: string) => request<InvoiceVerification>(`/invoices/verify/${hash}`),
 };

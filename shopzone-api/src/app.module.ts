@@ -11,8 +11,11 @@ import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProductsModule } from './products/products.module';
+import { PromosModule } from './promos/promos.module';
 import { PurchasesModule } from './purchases/purchases.module';
+import { SettingsModule } from './settings/settings.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
+import { TaxModule } from './tax/tax.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -20,6 +23,9 @@ import { UsersModule } from './users/users.module';
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     PaymentsModule,
+    TaxModule,
+    SettingsModule,
+    PromosModule,
     InventoryModule,
     AuthModule,
     UsersModule,

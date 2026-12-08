@@ -10,6 +10,9 @@ import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PromosService } from '../promos/promos.service';
+import { SettingsService } from '../settings/settings.service';
+import { GstCalculatorService } from '../tax/gst-calculator.service';
 import { CreateOrderDto } from './dto/order.dto';
 
 const ORDER_INCLUDE = {
@@ -23,6 +26,9 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly inventory: InventoryService,
+    private readonly gstCalculator: GstCalculatorService,
+    private readonly promos: PromosService,
+    private readonly settings: SettingsService,
   ) {}
 
   async createOrder(dto: CreateOrderDto, caller: AuthUser) {
@@ -81,16 +87,63 @@ export class OrdersService {
           : `COD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     }
 
-    const totalAmount = validItems.reduce(
+    const rawTotalBeforeDiscount = validItems.reduce(
       (sum, item) => sum + (item.products?.price ?? 0) * item.quantity,
       0,
     );
 
+    let couponDiscount = 0;
+    let appliedCouponCode: string | null = null;
+    if (dto.couponCode && dto.couponCode.trim().length > 0) {
+      const validated = await this.promos.validateCoupon({
+        code: dto.couponCode,
+        orderAmount: rawTotalBeforeDiscount,
+        channel: 'B2C',
+      });
+      couponDiscount = validated.discountAmount;
+      appliedCouponCode = validated.coupon.code;
+    }
+
+    const storeSettings = await this.settings.get();
+    const posState = dto.placeOfSupplyStateCode?.trim() || storeSettings.stateCode || '36';
+    const taxSummary = this.gstCalculator.calculateInvoice(
+      validItems.map((item) => ({
+        productId: Number(item.productId!),
+        unitPrice: item.products?.price ?? 0,
+        quantity: item.quantity,
+        gstRate: item.products?.gstRate ?? 0,
+        taxInclusive: item.products?.taxInclusive ?? true,
+      })),
+      storeSettings.stateCode || '36',
+      posState,
+      couponDiscount,
+    );
+
     return this.prisma.$transaction(async (tx) => {
+      const seqRow = await tx.storeSettings.update({
+        where: { id: storeSettings.id },
+        data: { nextInvoiceSeq: { increment: 1 } },
+      });
+      const seqNum = seqRow.nextInvoiceSeq - 1;
+      const orderNumber = `${storeSettings.invoicePrefix || 'ORD'}-${new Date().getFullYear()}-${String(seqNum).padStart(5, '0')}`;
+      const verificationHash = crypto.createHash('sha256').update(`${orderNumber}|${user.id}|${Date.now()}`).digest('hex').slice(0, 24);
+
       const order = await tx.order.create({
         data: {
+          orderNumber,
+          channel: 'B2C',
           userId: user.id,
-          totalAmount,
+          subtotalAmount: taxSummary.subtotalAmount,
+          discountAmount: taxSummary.discountAmount,
+          couponCode: appliedCouponCode,
+          cgstAmount: taxSummary.cgstAmount,
+          sgstAmount: taxSummary.sgstAmount,
+          igstAmount: taxSummary.igstAmount,
+          roundOff: taxSummary.roundOff,
+          totalAmount: taxSummary.totalAmount,
+          buyerGstin: dto.buyerGstin?.trim().toUpperCase() || null,
+          placeOfSupplyStateCode: posState,
+          verificationHash,
           orderStatus,
           shippingAddress: dto.shippingAddress.trim(),
           contactPhone: dto.contactPhone.trim(),
@@ -100,6 +153,13 @@ export class OrdersService {
           razorpayOrderId,
         },
       });
+
+      if (appliedCouponCode) {
+        await tx.coupon.update({
+          where: { code: appliedCouponCode },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
 
       const allocMap = await this.inventory.allocateFefo(
         tx,
@@ -112,7 +172,9 @@ export class OrdersService {
         caller.id,
       );
 
-      for (const item of validItems) {
+      for (let idx = 0; idx < validItems.length; idx++) {
+        const item = validItems[idx];
+        const taxLine = taxSummary.lines[idx];
         const unitPrice = item.products?.price ?? 0;
         const pid = Number(item.productId!);
         const alloc = allocMap.get(pid);
@@ -123,8 +185,13 @@ export class OrdersService {
             productName: item.products?.name ?? 'Unknown Product',
             productPrice: unitPrice,
             productImageUrl: item.products?.imageUrl ?? null,
+            hsnCode: item.products?.hsnCode ?? null,
+            gstRate: item.products?.gstRate ?? 0,
+            taxableAmount: taxLine.taxableAmount,
+            taxAmount: taxLine.taxAmount,
+            discountAmount: taxLine.discountAmount,
             quantity: item.quantity,
-            subtotal: unitPrice * item.quantity,
+            subtotal: taxLine.lineTotal,
             costPriceSnapshot: alloc?.costPriceSnapshot ?? null,
           },
         });
@@ -259,5 +326,31 @@ export class OrdersService {
         include: ORDER_INCLUDE,
       });
     });
+  }
+
+  async verifyInvoiceByHash(hash: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { verificationHash: hash },
+      include: { orderItems: true },
+    });
+    if (!order) throw new NotFoundException('Invoice not found or invalid verification code');
+    const store = await this.settings.get();
+    return {
+      verified: true,
+      orderNumber: order.orderNumber ?? `ORD-${order.id}`,
+      orderDate: order.orderDate,
+      orderStatus: order.orderStatus,
+      paymentStatus: order.paymentStatus,
+      subtotalAmount: order.subtotalAmount,
+      discountAmount: order.discountAmount,
+      cgstAmount: order.cgstAmount,
+      sgstAmount: order.sgstAmount,
+      igstAmount: order.igstAmount,
+      roundOff: order.roundOff,
+      totalAmount: order.totalAmount,
+      storeName: store.legalName,
+      storeGstin: store.gstin,
+      itemCount: order.orderItems.reduce((s, i) => s + i.quantity, 0),
+    };
   }
 }

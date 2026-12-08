@@ -9,7 +9,21 @@ export function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
-  const [form, setForm] = useState({ name: '', description: '', price: '', imageUrl: '', category: '' });
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    price: '',
+    imageUrl: '',
+    category: '',
+    sku: '',
+    barcode: '',
+    unit: 'pcs',
+    hsnCode: '',
+    gstRate: '0',
+    mrp: '',
+    reorderLevel: '5',
+    initialStock: '0',
+  });
   const [saving, setSaving] = useState(false);
 
   async function load() {
@@ -24,7 +38,21 @@ export function AdminProductsPage() {
   function openModal(p: Product | 'new') {
     setEditing(p);
     if (p === 'new') {
-      setForm({ name: '', description: '', price: '', imageUrl: '', category: '' });
+      setForm({
+        name: '',
+        description: '',
+        price: '',
+        imageUrl: '',
+        category: '',
+        sku: '',
+        barcode: '',
+        unit: 'pcs',
+        hsnCode: '',
+        gstRate: '0',
+        mrp: '',
+        reorderLevel: '5',
+        initialStock: '0',
+      });
     } else {
       setForm({
         name: p.name,
@@ -32,6 +60,14 @@ export function AdminProductsPage() {
         price: String(p.price),
         imageUrl: p.imageUrl ?? '',
         category: p.category ?? '',
+        sku: p.sku ?? '',
+        barcode: p.barcode ?? '',
+        unit: p.unit ?? 'pcs',
+        hsnCode: p.hsnCode ?? '',
+        gstRate: String(p.gstRate ?? 0),
+        mrp: p.mrp != null ? String(p.mrp) : '',
+        reorderLevel: String(p.reorderLevel ?? 5),
+        initialStock: String(p.availableStock ?? 0),
       });
     }
   }
@@ -40,7 +76,21 @@ export function AdminProductsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      const payload = { ...form, price: Number(form.price) };
+      const payload = {
+        name: form.name,
+        description: form.description,
+        price: Number(form.price),
+        imageUrl: form.imageUrl,
+        category: form.category,
+        sku: form.sku.trim() || undefined,
+        barcode: form.barcode.trim() || undefined,
+        unit: form.unit.trim() || 'pcs',
+        hsnCode: form.hsnCode.trim() || undefined,
+        gstRate: Number(form.gstRate || 0),
+        mrp: form.mrp ? Number(form.mrp) : undefined,
+        reorderLevel: Number(form.reorderLevel || 0),
+        ...(editing === 'new' && form.initialStock ? { initialStock: Number(form.initialStock) } : {}),
+      };
       if (editing === 'new') {
         await api.createProduct(payload);
         toast.success('Product added');
@@ -139,6 +189,46 @@ export function AdminProductsPage() {
                 <label>Category</label>
                 <input className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
               </div>
+              <div className="field">
+                <label>SKU</label>
+                <input className="input" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Barcode</label>
+                <input className="input" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>HSN Code</label>
+                <input className="input" value={form.hsnCode} onChange={(e) => setForm({ ...form, hsnCode: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>GST Rate (%)</label>
+                <select className="input" value={form.gstRate} onChange={(e) => setForm({ ...form, gstRate: e.target.value })}>
+                  <option value="0">0%</option>
+                  <option value="5">5%</option>
+                  <option value="12">12%</option>
+                  <option value="18">18%</option>
+                  <option value="28">28%</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>MRP (INR)</label>
+                <input className="input" type="number" step="0.01" min="0" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Unit</label>
+                <input className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Reorder Level</label>
+                <input className="input" type="number" min="0" value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} />
+              </div>
+              {editing === 'new' && (
+                <div className="field">
+                  <label>Initial Stock</label>
+                  <input className="input" type="number" min="0" value={form.initialStock} onChange={(e) => setForm({ ...form, initialStock: e.target.value })} />
+                </div>
+              )}
               <div className="field span-2">
                 <label>Image URL</label>
                 <input className="input" value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} />

@@ -43,6 +43,9 @@ export class ProductsService {
         barcode: dto.barcode?.trim() || null,
         unit: dto.unit?.trim() || 'PCS',
         packSize: dto.packSize ?? 1,
+        hsnCode: dto.hsnCode?.trim() || null,
+        gstRate: dto.gstRate ?? 0,
+        taxInclusive: dto.taxInclusive ?? true,
         mrp: dto.mrp ?? dto.price,
         reorderLevel: dto.reorderLevel ?? 10,
         trackExpiry: dto.trackExpiry ?? false,
@@ -93,6 +96,9 @@ export class ProductsService {
         ...(dto.mrp !== undefined ? { mrp: dto.mrp } : {}),
         ...(dto.reorderLevel !== undefined ? { reorderLevel: dto.reorderLevel } : {}),
         ...(dto.trackExpiry !== undefined ? { trackExpiry: dto.trackExpiry } : {}),
+        ...(dto.hsnCode !== undefined ? { hsnCode: dto.hsnCode.trim() || null } : {}),
+        ...(dto.gstRate !== undefined ? { gstRate: dto.gstRate } : {}),
+        ...(dto.taxInclusive !== undefined ? { taxInclusive: dto.taxInclusive } : {}),
       },
     });
 

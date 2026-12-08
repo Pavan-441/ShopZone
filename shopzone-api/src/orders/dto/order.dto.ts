@@ -60,6 +60,18 @@ export class CreateOrderDto {
   @ValidateNested()
   @Type(() => PaymentDetailsDto)
   paymentDetails?: PaymentDetailsDto;
+
+  @IsOptional()
+  @IsString()
+  couponCode?: string;
+
+  @IsOptional()
+  @IsString()
+  buyerGstin?: string;
+
+  @IsOptional()
+  @IsString()
+  placeOfSupplyStateCode?: string;
 }
 
 export class UpdateOrderStatusDto {

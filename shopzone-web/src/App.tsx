@@ -6,6 +6,7 @@ import { AdminLoginPage } from './admin/AdminLoginPage';
 import { AdminOrdersPage } from './admin/AdminOrdersPage';
 import { AdminCustomersPage, AdminMessagesPage } from './admin/AdminPeoplePages';
 import { AdminProductsPage } from './admin/AdminProductsPage';
+import { AdminPromosPage } from './admin/AdminPromosPage';
 import { AdminPurchasesPage } from './admin/AdminPurchasesPage';
 import { Footer } from './components/Footer';
 import { RequireAdmin, RequireAuth, RequireGuest } from './components/Guards';
@@ -21,6 +22,7 @@ import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
 import { ContactPage, HelpPage, NotFoundPage, StaticPage, WishlistPage } from './pages/InfoPages';
+import { InvoiceVerifyPage } from './pages/InvoiceVerifyPage';
 import { OrderDetailPage } from './pages/OrderDetailPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
@@ -65,6 +67,7 @@ export default function App() {
                     <Route path="/terms" element={<StaticPage mode="terms" />} />
                     <Route path="/privacy" element={<StaticPage mode="privacy" />} />
                     <Route path="/admin/login" element={<AdminLoginPage />} />
+                    <Route path="/verify-invoice/:hash" element={<InvoiceVerifyPage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
 
@@ -74,6 +77,7 @@ export default function App() {
                     <Route path="products" element={<AdminProductsPage />} />
                     <Route path="inventory" element={<AdminInventoryPage />} />
                     <Route path="purchases" element={<AdminPurchasesPage />} />
+                    <Route path="promos" element={<AdminPromosPage />} />
                     <Route path="customers" element={<AdminCustomersPage />} />
                     <Route path="messages" element={<AdminMessagesPage />} />
                   </Route>

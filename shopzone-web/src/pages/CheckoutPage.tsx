@@ -31,6 +31,11 @@ export function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<PaymentOrderResponse | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discountAmount: number } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [buyerGstin, setBuyerGstin] = useState('');
 
   useEffect(() => {
     void cart.refresh();
@@ -45,6 +50,26 @@ export function CheckoutPage() {
   const selected = addressBook.addresses.find((a) => a.id === selectedId) ?? null;
   const visibleAddresses = showAll || addressBook.addresses.length <= 3 ? addressBook.addresses : addressBook.addresses.slice(0, 3);
   const ready = Boolean(selected) && cart.items.length > 0 && !adding;
+  const discountAmount = appliedCoupon?.discountAmount ?? 0;
+  const payable = Math.max(0, Number((cart.subtotal - discountAmount).toFixed(2)));
+
+  async function applyCoupon() {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) return;
+    setValidatingCoupon(true);
+    setCouponError(null);
+    try {
+      const res = await api.validateCoupon({ code, orderAmount: cart.subtotal, channel: 'ONLINE' });
+      setAppliedCoupon({ code: res.coupon.code, discountAmount: res.discountAmount });
+      setCouponInput(res.coupon.code);
+      toast.success(`Coupon ${res.coupon.code} applied (-${formatINR(res.discountAmount)})`);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(errorMessage(err, 'Invalid coupon code'));
+    } finally {
+      setValidatingCoupon(false);
+    }
+  }
 
   async function submitOrder(extra: { paymentMethod: PaymentMethod; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string }) {
     if (!user || !selected) return;
@@ -52,6 +77,8 @@ export function CheckoutPage() {
       userId: user.id,
       shippingAddress: `${selected.street}, ${selected.city}, ${selected.state} - ${selected.pinCode} (Recipient: ${selected.fullName})`,
       contactPhone: selected.phone,
+      couponCode: appliedCoupon?.code,
+      buyerGstin: buyerGstin.trim() ? buyerGstin.trim().toUpperCase() : undefined,
       ...extra,
     });
     setSession(null);
@@ -68,7 +95,7 @@ export function CheckoutPage() {
         await submitOrder({ paymentMethod: 'COD' });
         return;
       }
-      const orderSession = await api.createPaymentOrder({ amount: cart.subtotal, currency: 'INR', userId: user.id });
+      const orderSession = await api.createPaymentOrder({ amount: payable, currency: 'INR', userId: user.id });
       setSession(orderSession);
     } catch (err) {
       setError(errorMessage(err, 'Could not place order. Please try again.'));
@@ -281,11 +308,63 @@ export function CheckoutPage() {
               </div>
             )}
             <div className="spread"><span className="muted">Items ({cart.count})</span><span>{formatINR(cart.subtotal)}</span></div>
+            {appliedCoupon && (
+              <div className="spread" style={{ color: 'var(--success)' }}>
+                <span>Discount ({appliedCoupon.code})</span>
+                <span>−{formatINR(discountAmount)}</span>
+              </div>
+            )}
             <div className="spread"><span className="muted">Delivery</span><span className="free">FREE</span></div>
-            <div className="spread price-total"><span>Total payable</span><span>{formatINR(cart.subtotal)}</span></div>
+            <div className="spread price-total"><span>Total payable</span><span>{formatINR(payable)}</span></div>
+
+            <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }} className="stack">
+              <div className="row" style={{ gap: 6 }}>
+                <input
+                  className="input"
+                  placeholder="Coupon code"
+                  value={couponInput}
+                  disabled={Boolean(appliedCoupon)}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  style={{ minHeight: 36 }}
+                />
+                {appliedCoupon ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                      setCouponError(null);
+                    }}
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={!couponInput.trim() || validatingCoupon}
+                    onClick={applyCoupon}
+                  >
+                    {validatingCoupon ? '...' : 'Apply'}
+                  </button>
+                )}
+              </div>
+              {couponError && <span className="subtle" style={{ color: 'var(--danger)' }}>{couponError}</span>}
+
+              <input
+                className="input"
+                placeholder="Buyer GSTIN (optional, 15 chars)"
+                maxLength={15}
+                value={buyerGstin}
+                onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
+                style={{ minHeight: 36, fontSize: '0.85rem' }}
+              />
+            </div>
+
             <button type="button" className="btn btn-accent btn-block btn-lg" disabled={!ready || placing} onClick={placeOrder}>
               {placing && <span className="spinner" />}
-              {payment === 'COD' ? 'Place order' : `Pay ${formatINR(cart.subtotal)}`}
+              {payment === 'COD' ? 'Place order' : `Pay ${formatINR(payable)}`}
             </button>
           </div>
         </aside>

@@ -30,9 +30,12 @@ model Product {
   price          Float
   sku            String?         @unique @db.VarChar(50)
   barcode        String?         @unique @db.VarChar(64)
-  unit           String          @default("PCS") @db.VarChar(20)
-  packSize       Int             @default(1) @map("pack_size")
-  mrp            Float?
+  unit                String          @default("PCS") @db.VarChar(20)
+  packSize            Int             @default(1) @map("pack_size")
+  hsnCode             String?         @map("hsn_code") @db.VarChar(12)
+  gstRate             Float           @default(0) @map("gst_rate")
+  taxInclusive        Boolean         @default(true) @map("tax_inclusive")
+  mrp                 Float?
   reorderLevel        Int             @default(10) @map("reorder_level")
   trackExpiry         Boolean         @default(false) @map("track_expiry")
   preferredSupplierId BigInt?         @map("preferred_supplier_id")
@@ -44,6 +47,7 @@ model Product {
   stockMovements      StockMovement[]
   purchaseOrderItems  PurchaseOrderItem[]
   purchaseBillItems   PurchaseBillItem[]
+  schemeRules         SchemeRule[]
 
   @@index([preferredSupplierId])
   @@map("products")
@@ -113,21 +117,33 @@ model Address {
 }
 
 model Order {
-  id                 BigInt      @id @default(autoincrement())
-  contactPhone       String      @map("contact_phone") @db.VarChar(20)
-  orderDate          DateTime    @default(now()) @map("order_date") @db.DateTime(6)
-  orderStatus        String      @default("PENDING") @map("order_status") @db.VarChar(255)
-  paymentId          String?     @map("payment_id") @db.VarChar(255)
-  paymentMethod      String      @map("payment_method") @db.VarChar(255)
-  paymentStatus      String      @default("PENDING") @map("payment_status") @db.VarChar(255)
-  razorpayOrderId    String?     @map("razorpay_order_id") @db.VarChar(255)
-  shippingAddress    String      @map("shipping_address") @db.VarChar(500)
-  totalAmount        Float       @map("total_amount")
-  userId             BigInt      @map("user_id")
-  cancellationReason String?     @map("cancellation_reason") @db.VarChar(300)
-  cancelledAt        DateTime?   @map("cancelled_at") @db.DateTime(6)
-  orderItems         OrderItem[]
-  user               User        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
+  id                     BigInt      @id @default(autoincrement())
+  orderNumber            String?     @unique @map("order_number") @db.VarChar(30)
+  channel                String      @default("B2C") @db.VarChar(20)
+  contactPhone           String      @map("contact_phone") @db.VarChar(20)
+  orderDate              DateTime    @default(now()) @map("order_date") @db.DateTime(6)
+  subtotalAmount         Float?      @map("subtotal_amount")
+  discountAmount         Float       @default(0) @map("discount_amount")
+  couponCode             String?     @map("coupon_code") @db.VarChar(40)
+  cgstAmount             Float       @default(0) @map("cgst_amount")
+  sgstAmount             Float       @default(0) @map("sgst_amount")
+  igstAmount             Float       @default(0) @map("igst_amount")
+  roundOff               Float       @default(0) @map("round_off")
+  totalAmount            Float       @map("total_amount")
+  buyerGstin             String?     @map("buyer_gstin") @db.VarChar(15)
+  placeOfSupplyStateCode String      @default("36") @map("place_of_supply_state_code") @db.VarChar(2)
+  verificationHash       String?     @unique @map("verification_hash") @db.VarChar(64)
+  orderStatus            String      @default("PENDING") @map("order_status") @db.VarChar(255)
+  paymentId              String?     @map("payment_id") @db.VarChar(255)
+  paymentMethod          String      @map("payment_method") @db.VarChar(255)
+  paymentStatus          String      @default("PENDING") @map("payment_status") @db.VarChar(255)
+  razorpayOrderId        String?     @map("razorpay_order_id") @db.VarChar(255)
+  shippingAddress        String      @map("shipping_address") @db.VarChar(500)
+  userId                 BigInt      @map("user_id")
+  cancellationReason     String?     @map("cancellation_reason") @db.VarChar(300)
+  cancelledAt            DateTime?   @map("cancelled_at") @db.DateTime(6)
+  orderItems             OrderItem[]
+  user                   User        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
 
   @@index([userId], map: "FKel9kyl84ego2otj2accfd8mr7")
   @@map("orders")
@@ -138,6 +154,11 @@ model OrderItem {
   productImageUrl   String?                      @map("product_image_url") @db.VarChar(255)
   productName       String                       @map("product_name") @db.VarChar(255)
   productPrice      Float                        @map("product_price")
+  hsnCode           String?                      @map("hsn_code") @db.VarChar(12)
+  gstRate           Float                        @default(0) @map("gst_rate")
+  taxableAmount     Float?                       @map("taxable_amount")
+  taxAmount         Float                        @default(0) @map("tax_amount")
+  discountAmount    Float                        @default(0) @map("discount_amount")
   quantity          Int
   subtotal          Float
   costPriceSnapshot Float?                       @map("cost_price_snapshot")
@@ -317,4 +338,57 @@ model PartyLedger {
 
   @@index([partyType, partyId, createdAt])
   @@map("party_ledgers")
+}
+
+model StoreSettings {
+  id                    BigInt  @id @default(autoincrement())
+  storeName             String  @default("ShopZone") @map("store_name") @db.VarChar(150)
+  legalName             String  @default("ShopZone Retail Pvt Ltd") @map("legal_name") @db.VarChar(150)
+  gstin                 String? @db.VarChar(15)
+  stateCode             String  @default("36") @map("state_code") @db.VarChar(2)
+  address               String? @db.VarChar(400)
+  phone                 String? @db.VarChar(20)
+  email                 String? @db.VarChar(120)
+  invoicePrefix         String  @default("ORD") @map("invoice_prefix") @db.VarChar(16)
+  posPrefix             String  @default("POS") @map("pos_prefix") @db.VarChar(16)
+  nextInvoiceSeq        Int     @default(1) @map("next_invoice_seq")
+  expiryRescueRulesJson String? @map("expiry_rescue_rules_json") @db.Text
+
+  @@map("store_settings")
+}
+
+model Coupon {
+  id             BigInt    @id @default(autoincrement())
+  code           String    @unique @db.VarChar(40)
+  type           String    @default("PERCENT") @db.VarChar(20)
+  value          Float
+  minOrderAmount Float     @default(0) @map("min_order_amount")
+  maxDiscount    Float?    @map("max_discount")
+  validFrom      DateTime? @map("valid_from") @db.DateTime(6)
+  validTo        DateTime? @map("valid_to") @db.DateTime(6)
+  usageLimit     Int?      @map("usage_limit")
+  usedCount      Int       @default(0) @map("used_count")
+  channel        String    @default("ALL") @db.VarChar(20)
+  active         Boolean   @default(true)
+
+  @@map("coupons")
+}
+
+model SchemeRule {
+  id          BigInt    @id @default(autoincrement())
+  name        String    @db.VarChar(120)
+  productId   BigInt?   @map("product_id")
+  category    String?   @db.VarChar(120)
+  ruleType    String    @default("QTY_SLAB_DISCOUNT") @map("rule_type") @db.VarChar(30)
+  minQty      Int       @default(1) @map("min_qty")
+  freeQty     Int       @default(0) @map("free_qty")
+  discountPct Float     @default(0) @map("discount_pct")
+  channel     String    @default("ALL") @db.VarChar(20)
+  validFrom   DateTime? @map("valid_from") @db.DateTime(6)
+  validTo     DateTime? @map("valid_to") @db.DateTime(6)
+  active      Boolean   @default(true)
+  product     Product?  @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+  @@map("scheme_rules")
 }

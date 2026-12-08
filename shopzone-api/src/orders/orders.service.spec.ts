@@ -3,6 +3,9 @@ import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { PromosService } from '../promos/promos.service';
+import { SettingsService } from '../settings/settings.service';
+import { GstCalculatorService } from '../tax/gst-calculator.service';
 import { OrdersService } from './orders.service';
 
 describe('OrdersService', () => {
@@ -31,7 +34,10 @@ describe('OrdersService', () => {
       allocateFefo: jest.fn().mockResolvedValue(new Map()),
       restoreOrderStock: jest.fn().mockResolvedValue(undefined),
     } as unknown as InventoryService;
-    return { service: new OrdersService(prisma, payments, inventory), prisma, inventory };
+    const gst = new GstCalculatorService();
+    const promos = { validateCoupon: jest.fn() } as unknown as PromosService;
+    const settings = { get: jest.fn().mockResolvedValue({ id: 1n, stateCode: '36', invoicePrefix: 'ORD' }) } as unknown as SettingsService;
+    return { service: new OrdersService(prisma, payments, inventory, gst, promos, settings), prisma, inventory };
   }
 
   it('cancels a pending COD order with trimmed reason', async () => {

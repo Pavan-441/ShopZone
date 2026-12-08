@@ -12,6 +12,9 @@ export interface Product {
   sku?: string;
   barcode?: string;
   unit?: string;
+  hsnCode?: string;
+  gstRate?: number;
+  taxInclusive?: boolean;
   mrp?: number;
   reorderLevel?: number;
   availableStock?: number;
@@ -160,15 +163,30 @@ export interface OrderItem {
   productName?: string;
   productPrice?: number;
   productImageUrl?: string;
+  hsnCode?: string;
+  gstRate?: number;
+  taxableAmount?: number;
+  taxAmount?: number;
+  discountAmount?: number;
   quantity: number;
   subtotal?: number;
 }
 
 export interface Order {
   id: number;
+  orderNumber?: string;
   user?: UserRecord;
   orderDate: string;
+  subtotalAmount?: number;
+  discountAmount?: number;
+  couponCode?: string;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  roundOff?: number;
   totalAmount: number;
+  buyerGstin?: string;
+  verificationHash?: string;
   orderStatus: OrderStatus;
   shippingAddress: string;
   contactPhone: string;
@@ -186,6 +204,9 @@ export interface CheckoutPayload {
   shippingAddress: string;
   contactPhone: string;
   paymentMethod: PaymentMethod;
+  couponCode?: string;
+  buyerGstin?: string;
+  placeOfSupplyStateCode?: string;
   paymentId?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
@@ -232,6 +253,63 @@ export interface AddressInput extends AddressFields {
 export interface SavedAddress extends AddressFields {
   id: number;
   defaultAddress: boolean;
+}
+
+export interface StoreSettings {
+  id: number;
+  storeName: string;
+  legalName: string;
+  gstin?: string;
+  stateCode: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  invoicePrefix: string;
+}
+
+export interface Coupon {
+  id: number;
+  code: string;
+  type: 'PERCENT' | 'FLAT';
+  value: number;
+  minOrderAmount: number;
+  maxDiscount?: number;
+  usageLimit?: number;
+  usedCount: number;
+  channel: string;
+  active: boolean;
+}
+
+export interface SchemeRule {
+  id: number;
+  name: string;
+  productId?: number;
+  category?: string;
+  ruleType: 'QTY_SLAB_DISCOUNT' | 'BUY_X_GET_Y';
+  minQty: number;
+  freeQty: number;
+  discountPct: number;
+  channel: string;
+  active: boolean;
+  product?: { id: number; name: string; sku?: string };
+}
+
+export interface InvoiceVerification {
+  verified: boolean;
+  orderNumber: string;
+  orderDate: string;
+  orderStatus: string;
+  paymentStatus: string;
+  subtotalAmount?: number;
+  discountAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  roundOff?: number;
+  totalAmount: number;
+  storeName: string;
+  storeGstin?: string;
+  itemCount: number;
 }
 
 export const ORDER_STATUSES: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];

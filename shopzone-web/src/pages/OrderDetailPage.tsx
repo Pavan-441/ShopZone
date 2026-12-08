@@ -106,8 +106,8 @@ export function OrderDetailPage() {
       <section className="card">
         <div className="card-head wrap">
           <div>
-            <h1>Order #{order.id}</h1>
-            <span className="subtle">Placed on {new Date(order.orderDate).toLocaleString()}</span>
+            <h1>{order.orderNumber ? `Invoice ${order.orderNumber}` : `Order #${order.id}`}</h1>
+            <span className="subtle">Order #{order.id} · Placed on {new Date(order.orderDate).toLocaleString()}</span>
           </div>
           <div className="row no-print">
             <span className={`badge ${statusTone(order.orderStatus)}`}>
@@ -167,7 +167,11 @@ export function OrderDetailPage() {
               </div>
               <div className="grow">
                 <div className="strong">{orderItemName(item)}</div>
-                <div className="subtle">Qty {item.quantity} × {formatINR(orderItemPrice(item))}</div>
+                <div className="subtle">
+                  Qty {item.quantity} × {formatINR(orderItemPrice(item))}
+                  {item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}
+                  {item.gstRate != null ? ` · GST ${item.gstRate}%` : ''}
+                </div>
               </div>
               <div className="price">{formatINR(item.subtotal ?? orderItemPrice(item) * item.quantity)}</div>
             </div>
@@ -185,14 +189,46 @@ export function OrderDetailPage() {
           </section>
 
           <section className="card">
-            <div className="card-head"><h3>Payment</h3></div>
+            <div className="card-head"><h3>Tax Invoice &amp; Payment</h3></div>
             <div className="card-body price-rows">
               <div className="spread"><span className="muted">Method</span><span>{order.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online (Razorpay)'}</span></div>
               <div className="spread">
                 <span className="muted">Status</span>
                 <span className={`badge ${statusTone(order.paymentStatus)}`}>{PAYMENT_LABEL[order.paymentStatus] || order.paymentStatus}</span>
               </div>
+              {order.buyerGstin && (
+                <div className="spread"><span className="muted">Buyer GSTIN</span><code>{order.buyerGstin}</code></div>
+              )}
+              {order.subtotalAmount != null && (
+                <div className="spread"><span className="muted">Subtotal (incl. tax)</span><span>{formatINR(order.subtotalAmount)}</span></div>
+              )}
+              {order.discountAmount != null && order.discountAmount > 0 && (
+                <div className="spread" style={{ color: 'var(--success)' }}>
+                  <span>Discount{order.couponCode ? ` (${order.couponCode})` : ''}</span>
+                  <span>−{formatINR(order.discountAmount)}</span>
+                </div>
+              )}
+              {order.cgstAmount != null && order.cgstAmount > 0 && (
+                <div className="spread"><span className="muted">CGST</span><span>{formatINR(order.cgstAmount)}</span></div>
+              )}
+              {order.sgstAmount != null && order.sgstAmount > 0 && (
+                <div className="spread"><span className="muted">SGST</span><span>{formatINR(order.sgstAmount)}</span></div>
+              )}
+              {order.igstAmount != null && order.igstAmount > 0 && (
+                <div className="spread"><span className="muted">IGST</span><span>{formatINR(order.igstAmount)}</span></div>
+              )}
+              {order.roundOff != null && order.roundOff !== 0 && (
+                <div className="spread"><span className="muted">Round off</span><span>{order.roundOff > 0 ? `+${order.roundOff}` : order.roundOff}</span></div>
+              )}
               <div className="spread price-total"><span>Total</span><span>{formatINR(order.totalAmount)}</span></div>
+              {order.verificationHash && (
+                <div style={{ paddingTop: 8, borderTop: '1px solid var(--border)' }} className="spread">
+                  <span className="subtle">QR / Verification</span>
+                  <Link to={`/verify-invoice/${order.verificationHash}`} className="btn btn-outline btn-sm no-print">
+                    <i className="fas fa-shield-check" /> Verify Invoice
+                  </Link>
+                </div>
+              )}
             </div>
           </section>
         </div>

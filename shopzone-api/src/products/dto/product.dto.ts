@@ -62,4 +62,18 @@ export class ProductDto {
   @IsInt()
   @Min(0)
   initialStock?: number;
+
+  @IsOptional()
+  @IsString()
+  hsnCode?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  gstRate?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  taxInclusive?: boolean;
 }
