@@ -252,7 +252,18 @@ public class OrderService {
             throw new BadRequestException("Invalid order status: " + newStatus);
         }
 
+        // Delivered and cancelled orders are final.
+        String currentStatus = order.getOrderStatus() == null ? "" : order.getOrderStatus().toUpperCase();
+        if (OrderStatus.DELIVERED.name().equals(currentStatus) || OrderStatus.CANCELLED.name().equals(currentStatus)) {
+            throw new BadRequestException("Order #" + orderId + " is already "
+                    + currentStatus.toLowerCase() + " and can no longer be changed");
+        }
+
         String targetStatus = newStatus.trim().toUpperCase();
+        if (OrderStatus.CANCELLED.name().equals(targetStatus)
+                && !OrderStatus.CANCELLED.name().equalsIgnoreCase(order.getOrderStatus())) {
+            markCancelled(order, "Cancelled by the store");
+        }
         order.setOrderStatus(targetStatus);
 
         // If delivered under COD, mark payment as paid
@@ -264,5 +275,46 @@ public class OrderService {
         Order updated = orderRepository.save(order);
         logger.info("Order {} status updated to {} by admin", orderId, targetStatus);
         return updated;
+    }
+
+    /**
+     * Lets a customer cancel their own order before it ships. Paid orders move to REFUND_PENDING.
+     */
+    public Order cancelOrder(Long orderId, Long callerUserId, String callerRole, String reason) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+
+        boolean isAdmin = callerRole != null && callerRole.equalsIgnoreCase("ADMIN");
+        boolean isOwner = callerUserId != null && order.getUser() != null && callerUserId.equals(order.getUser().getId());
+        if (!isOwner && !isAdmin) {
+            logger.warn("Cancel denied: caller {} does not own order {}", callerUserId, orderId);
+            throw new AccessDeniedException("Access denied: You can only cancel your own orders");
+        }
+
+        String status = order.getOrderStatus() == null ? "" : order.getOrderStatus().toUpperCase();
+        if (OrderStatus.CANCELLED.name().equals(status)) {
+            throw new BadRequestException("This order has already been cancelled");
+        }
+        if (!OrderStatus.PENDING.name().equals(status) && !OrderStatus.PROCESSING.name().equals(status)) {
+            throw new BadRequestException("This order has already shipped and can no longer be cancelled");
+        }
+
+        String cleanReason = (reason == null || reason.isBlank()) ? "Cancelled by customer" : reason.trim();
+        markCancelled(order, cleanReason.length() > 300 ? cleanReason.substring(0, 300) : cleanReason);
+        order.setOrderStatus(OrderStatus.CANCELLED.name());
+
+        Order saved = orderRepository.save(order);
+        logger.info("Order {} cancelled by {} ({})", orderId, isOwner ? "customer" : "admin", saved.getCancellationReason());
+        return saved;
+    }
+
+    private void markCancelled(Order order, String reason) {
+        order.setCancelledAt(LocalDateTime.now());
+        if (order.getCancellationReason() == null) {
+            order.setCancellationReason(reason);
+        }
+        if (PaymentStatus.PAID.name().equalsIgnoreCase(order.getPaymentStatus())) {
+            order.setPaymentStatus(PaymentStatus.REFUND_PENDING.name());
+        }
     }
 }

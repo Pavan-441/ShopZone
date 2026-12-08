@@ -16,10 +16,16 @@ export class ShopActions {
   private router = inject(Router);
 
   async addToCart(product: Product, quantity = 1, quiet = false): Promise<boolean> {
-    if (!this.requireLogin('Log in to add items to your cart')) return false;
     try {
       await this.cart.add(product, quantity);
-      if (!quiet) {
+      if (!quiet && !this.auth.isLoggedIn()) {
+        // Guests stay on the page; the item waits in this browser and moves to their account on login.
+        this.auth.promptLogin();
+        this.toast.success(`${product.name} added to cart. Log in to place your order.`, {
+          label: 'Login',
+          run: () => this.router.navigate(['/login'], { queryParams: { returnUrl: '/cart' } })
+        });
+      } else if (!quiet) {
         this.toast.success(`${product.name} added to cart`, {
           label: 'View cart',
           run: () => this.router.navigate(['/cart'])
@@ -34,6 +40,7 @@ export class ShopActions {
 
   async buyNow(product: Product, quantity = 1): Promise<void> {
     if (!this.cart.itemFor(product.id) && !(await this.addToCart(product, quantity, true))) return;
+    if (!this.auth.isLoggedIn()) this.toast.info('Log in to place your order. Your cart is saved.');
     this.router.navigate(['/checkout']);
   }
 

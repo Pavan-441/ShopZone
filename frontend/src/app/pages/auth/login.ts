@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { CartService } from '../../core/cart.service';
 import { ToastService, errorMessage } from '../../core/toast.service';
 
 // Only follow same-site paths so a crafted ?returnUrl can't send users elsewhere.
@@ -30,6 +31,9 @@ export function safeReturnUrl(url?: string): string {
 
         <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
           <h2>Login to your account</h2>
+          @if (cart.count()) {
+            <div class="alert info"><i class="fas fa-cart-shopping"></i> {{ cart.count() }} item{{ cart.count() === 1 ? '' : 's' }} in your cart will be added to your account.</div>
+          }
           @if (error()) {
             <div class="alert error" role="alert"><i class="fas fa-circle-exclamation"></i> {{ error() }}</div>
           }
@@ -66,6 +70,7 @@ export class Login {
   private fb = inject(FormBuilder);
   private api = inject(ApiService);
   private auth = inject(AuthService);
+  protected cart = inject(CartService);
   private router = inject(Router);
   private toast = inject(ToastService);
 

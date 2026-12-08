@@ -4,12 +4,14 @@ import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { storage } from './storage';
 import {
+  AddressInput,
   CartItem,
   CheckoutPayload,
   ContactMessage,
   Order,
   PaymentOrderResponse,
   Product,
+  SavedAddress,
   UserRecord
 } from './models';
 
@@ -28,12 +30,12 @@ export class ApiService {
   private base = environment.apiBaseUrl;
 
   // The backend trusts these headers for order isolation; see docs/pending-tasks.md SEC-01..03.
-  private identity(role?: 'ADMIN' | 'CUSTOMER', userId?: number): HttpHeaders {
+  // Admin and customer sessions can be open side by side (e.g. in two tabs), so each call names its role.
+  private identity(role: 'ADMIN' | 'CUSTOMER' = 'CUSTOMER', userId?: number): HttpHeaders {
     let headers = new HttpHeaders();
     const id = userId ?? Number(storage.get('userId'));
-    const effectiveRole = role ?? (storage.get('isAdminLoggedIn') === 'true' ? 'ADMIN' : 'CUSTOMER');
-    if (id && !isNaN(id)) headers = headers.set('X-User-Id', String(id));
-    return headers.set('X-User-Role', effectiveRole);
+    if (role === 'CUSTOMER' && id && !isNaN(id)) headers = headers.set('X-User-Id', String(id));
+    return headers.set('X-User-Role', role);
   }
 
   // Auth
@@ -104,15 +106,19 @@ export class ApiService {
   }
 
   getUserOrders(userId: number): Observable<Order[]> {
-    return this.http.get<Order[]>(`${this.base}/orders/user/${userId}`, { headers: this.identity(undefined, userId) });
+    return this.http.get<Order[]>(`${this.base}/orders/user/${userId}`, { headers: this.identity('CUSTOMER', userId) });
   }
 
   getOrder(orderId: number): Observable<Order> {
-    return this.http.get<Order>(`${this.base}/orders/${orderId}`, { headers: this.identity() });
+    return this.http.get<Order>(`${this.base}/orders/${orderId}`, { headers: this.identity('CUSTOMER') });
   }
 
   getAllOrders(): Observable<Order[]> {
     return this.http.get<Order[]>(`${this.base}/orders`, { headers: this.identity('ADMIN') });
+  }
+
+  cancelOrder(orderId: number, reason: string): Observable<Order> {
+    return this.http.post<Order>(`${this.base}/orders/${orderId}/cancel`, { reason }, { headers: this.identity('CUSTOMER') });
   }
 
   updateOrderStatus(orderId: number, status: string): Observable<Order> {
@@ -122,12 +128,33 @@ export class ApiService {
   // Payments
   createPaymentOrder(data: { amount: number; currency: string; userId: number }): Observable<PaymentOrderResponse> {
     return this.http.post<PaymentOrderResponse>(`${this.base}/orders/create-payment`, data, {
-      headers: this.identity(undefined, data.userId)
+      headers: this.identity('CUSTOMER', data.userId)
     });
   }
 
   verifyPayment(data: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }): Observable<{ verified: boolean; status: string }> {
     return this.http.post<{ verified: boolean; status: string }>(`${this.base}/orders/verify-payment`, data);
+  }
+
+  // Addresses
+  getAddresses(userId: number): Observable<SavedAddress[]> {
+    return this.http.get<SavedAddress[]>(`${this.base}/users/${userId}/addresses`, { headers: this.identity('CUSTOMER', userId) });
+  }
+
+  createAddress(userId: number, address: AddressInput): Observable<SavedAddress> {
+    return this.http.post<SavedAddress>(`${this.base}/users/${userId}/addresses`, address, { headers: this.identity('CUSTOMER', userId) });
+  }
+
+  updateAddress(id: number, address: AddressInput): Observable<SavedAddress> {
+    return this.http.put<SavedAddress>(`${this.base}/addresses/${id}`, address, { headers: this.identity('CUSTOMER') });
+  }
+
+  setDefaultAddress(id: number): Observable<SavedAddress> {
+    return this.http.put<SavedAddress>(`${this.base}/addresses/${id}/default`, {}, { headers: this.identity('CUSTOMER') });
+  }
+
+  deleteAddress(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.base}/addresses/${id}`, { headers: this.identity('CUSTOMER') });
   }
 
   // Contact

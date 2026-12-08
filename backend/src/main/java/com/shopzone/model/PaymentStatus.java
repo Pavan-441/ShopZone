@@ -3,7 +3,8 @@ package com.shopzone.model;
 public enum PaymentStatus {
     PENDING,
     PAID,
-    FAILED;
+    FAILED,
+    REFUND_PENDING;
 
     public static boolean isValid(String status) {
         if (status == null) {

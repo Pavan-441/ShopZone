@@ -69,7 +69,14 @@
           }
         </div>
       } @else {
-        <a routerLink="/login" class="login-btn">Login</a>
+        <a routerLink="/login" [queryParams]="{ returnUrl: loginReturnUrl() }" class="login-btn" [class.nudge]="nudge()">Login</a>
+        @if (nudge()) {
+          <div class="nudge-tip card" role="status">
+            <i class="fas fa-cart-shopping"></i>
+            <span>Your cart is saved. <a routerLink="/login" [queryParams]="{ returnUrl: '/cart' }">Log in</a> to place your order.</span>
+            <button type="button" class="close" (click)="nudge.set(false)" aria-label="Dismiss"><i class="fas fa-xmark"></i></button>
+          </div>
+        }
       }
 
       <a routerLink="/wishlist" class="action icon-only-sm" aria-label="Wishlist">

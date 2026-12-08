@@ -1,8 +1,8 @@
 <div class="container page">
   @if (!cart.loaded()) {
     <div class="layout-summary">
-      <div class="stack">@for (n of [1, 2, 3]; track n) { <div class="skeleton" style="height: 90px"></div> }</div>
-      <div class="skeleton" style="height: 240px"></div>
+      <div class="stack">@for (n of [1, 2, 3]; track n) { <div class="skeleton" style="height: 120px"></div> }</div>
+      <div class="skeleton" style="height: 280px"></div>
     </div>
   } @else if (!cart.items().length) {
     <div class="card empty">
@@ -12,151 +12,135 @@
       <div class="row"><a routerLink="/products" class="btn btn-accent btn-lg">Browse products</a></div>
     </div>
   } @else {
+    <div class="page-head">
+      <div>
+        <h1>Checkout</h1>
+        <p><i class="fas fa-lock"></i> Secure checkout · {{ cart.count() }} item{{ cart.count() === 1 ? '' : 's' }}</p>
+      </div>
+      <a routerLink="/cart" class="btn btn-ghost"><i class="fas fa-arrow-left"></i> Back to cart</a>
+    </div>
+
     <div class="layout-summary">
-      <div class="steps">
+      <div class="stack">
         @if (error()) {
           <div class="alert error" role="alert"><i class="fas fa-circle-exclamation"></i> <span>{{ error() }}</span></div>
         }
 
-        <!-- 1. Account -->
-        <section class="card step done">
-          <div class="step-head">
-            <span class="num">1</span>
-            <div class="grow">
-              <h2>Login <i class="fas fa-check check-icon"></i></h2>
-              <p class="summary-line"><strong>{{ auth.user()?.name }}</strong> · {{ auth.user()?.email }}</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- 2. Address -->
-        <section class="card step" [class.open]="step() === 'address'" [class.done]="step() !== 'address' && savedAddress()">
-          <div class="step-head">
-            <span class="num">2</span>
-            <div class="grow">
-              <h2>Delivery address @if (step() !== 'address' && savedAddress()) { <i class="fas fa-check check-icon"></i> }</h2>
-              @if (step() !== 'address' && savedAddress(); as a) {
-                <p class="summary-line"><strong>{{ a.fullName }}</strong> · {{ a.phone }}<br />{{ a.street }}, {{ a.city }}, {{ a.state }} – {{ a.pinCode }}</p>
-              }
-            </div>
-            @if (step() !== 'address') {
-              <button type="button" class="btn btn-outline btn-sm" (click)="editAddress()">Change</button>
+        <!-- Delivery address -->
+        <section class="card" aria-labelledby="addr-title">
+          <div class="card-head">
+            <h2 id="addr-title"><span class="num">1</span> Delivery address</h2>
+            @if (addressBook.addresses().length) {
+              <a routerLink="/account" fragment="addresses" class="btn btn-ghost btn-sm">Manage addresses</a>
             }
           </div>
 
-          @if (step() === 'address') {
-            <form class="step-body form-grid" [formGroup]="form" (ngSubmit)="saveAddress()" novalidate>
-              <div class="field">
-                <label for="fullName">Full name</label>
-                <input id="fullName" class="input" formControlName="fullName" autocomplete="name" [class.invalid]="invalid('fullName')" />
-                @if (invalid('fullName')) { <span class="field-error">Please enter the recipient’s name.</span> }
-              </div>
-              <div class="field">
-                <label for="phone">Mobile number</label>
-                <input id="phone" class="input" formControlName="phone" inputmode="numeric" maxlength="10" autocomplete="tel-national" [class.invalid]="invalid('phone')" />
-                @if (invalid('phone')) { <span class="field-error">Enter a valid 10-digit mobile number.</span> }
-              </div>
-              <div class="field span-2">
-                <label for="street">Address (house no., building, street, area)</label>
-                <textarea id="street" class="textarea" rows="2" formControlName="street" autocomplete="street-address" [class.invalid]="invalid('street')"></textarea>
-                @if (invalid('street')) { <span class="field-error">Please enter your full address.</span> }
-              </div>
-              <div class="field">
-                <label for="city">City / Town</label>
-                <input id="city" class="input" formControlName="city" autocomplete="address-level2" [class.invalid]="invalid('city')" />
-                @if (invalid('city')) { <span class="field-error">City is required.</span> }
-              </div>
-              <div class="field">
-                <label for="state">State</label>
-                <input id="state" class="input" formControlName="state" autocomplete="address-level1" [class.invalid]="invalid('state')" />
-                @if (invalid('state')) { <span class="field-error">State is required.</span> }
-              </div>
-              <div class="field">
-                <label for="pinCode">PIN code</label>
-                <input id="pinCode" class="input" formControlName="pinCode" inputmode="numeric" maxlength="6" autocomplete="postal-code" [class.invalid]="invalid('pinCode')" />
-                @if (invalid('pinCode')) { <span class="field-error">Enter a 6-digit PIN code.</span> }
-              </div>
-              <div class="span-2 row">
-                <button type="submit" class="btn btn-accent btn-lg">Save and deliver here</button>
-                @if (savedAddress()) {
-                  <button type="button" class="btn btn-ghost" (click)="step.set('summary')">Cancel</button>
-                }
-              </div>
-            </form>
-          }
-        </section>
-
-        <!-- 3. Order summary -->
-        <section class="card step" [class.open]="step() === 'summary'" [class.done]="step() === 'payment'">
-          <div class="step-head">
-            <span class="num">3</span>
-            <div class="grow">
-              <h2>Order summary @if (step() === 'payment') { <i class="fas fa-check check-icon"></i> }</h2>
-              @if (step() !== 'summary') {
-                <p class="summary-line">{{ cart.count() }} item{{ cart.count() === 1 ? '' : 's' }}</p>
-              }
-            </div>
-            @if (step() === 'payment') {
-              <button type="button" class="btn btn-outline btn-sm" (click)="step.set('summary')">Change</button>
+          @if (!addressBook.loaded()) {
+            <div class="card-body"><div class="skeleton" style="height: 90px"></div></div>
+          } @else {
+            @if (addressBook.error()) {
+              <div class="card-body"><p class="alert error"><i class="fas fa-circle-exclamation"></i> {{ addressBook.error() }} <button type="button" class="link-btn" (click)="addressBook.load()">Retry</button></p></div>
             }
-          </div>
-          @if (step() === 'summary') {
-            <div class="step-body">
-              @for (item of cart.items(); track item.id) {
-                <div class="item">
-                  <img class="img-frame thumb-sm" [szImg]="item.products.imageUrl" [alt]="item.products.name" />
-                  <div class="grow">
-                    <div class="strong">{{ item.products.name }}</div>
-                    <div class="subtle">Qty {{ item.quantity }} × {{ item.products.price | currency: 'INR' : 'symbol' : '1.0-2' }}</div>
-                  </div>
-                  <div class="price">{{ item.products.price * item.quantity | currency: 'INR' : 'symbol' : '1.0-2' }}</div>
-                </div>
-              }
-              <div class="spread continue-row">
-                <a routerLink="/cart" class="btn btn-ghost"><i class="fas fa-pen"></i> Edit cart</a>
-                <button type="button" class="btn btn-accent btn-lg" (click)="step.set('payment')">Continue</button>
-              </div>
-            </div>
-          }
-        </section>
 
-        <!-- 4. Payment -->
-        <section class="card step" [class.open]="step() === 'payment'">
-          <div class="step-head">
-            <span class="num">4</span>
-            <div class="grow"><h2>Payment options</h2></div>
-          </div>
-          @if (step() === 'payment') {
-            <div class="step-body stack">
-              <label class="pay-opt" [class.on]="payment() === 'COD'">
-                <input type="radio" name="payment" [checked]="payment() === 'COD'" (change)="payment.set('COD')" />
-                <i class="fas fa-money-bill-wave"></i>
-                <span class="grow"><strong>Cash on Delivery</strong><span class="subtle">Pay with cash or UPI when your order arrives</span></span>
-              </label>
-              <label class="pay-opt" [class.on]="payment() === 'RAZORPAY'">
-                <input type="radio" name="payment" [checked]="payment() === 'RAZORPAY'" (change)="payment.set('RAZORPAY')" />
-                <i class="fas fa-credit-card"></i>
-                <span class="grow"><strong>Pay online</strong><span class="subtle">UPI, cards and netbanking via Razorpay</span></span>
-                <span class="badge info">Test mode</span>
-              </label>
-              <button type="button" class="btn btn-accent btn-lg place" (click)="placeOrder()" [disabled]="placing()">
-                @if (placing()) { <span class="spinner"></span> Placing order… }
-                @else if (payment() === 'COD') { Confirm order · {{ total() | currency: 'INR' : 'symbol' : '1.0-2' }} }
-                @else { Pay {{ total() | currency: 'INR' : 'symbol' : '1.0-2' }} }
+            <div class="addr-list" role="radiogroup" aria-label="Choose a delivery address">
+              @for (a of visibleAddresses(); track a.id) {
+                <label class="addr" [class.on]="selectedId() === a.id">
+                  <input type="radio" name="address" [checked]="selectedId() === a.id" (change)="select(a)" />
+                  <span class="grow">
+                    <span class="row wrap">
+                      <strong>{{ a.fullName }}</strong>
+                      @if (a.defaultAddress) { <span class="badge info">Default</span> }
+                      <span class="muted">{{ a.phone }}</span>
+                    </span>
+                    <span class="addr-text">{{ formatAddress(a) }}</span>
+                  </span>
+                </label>
+              }
+            </div>
+
+            @if (addressBook.addresses().length > visibleAddresses().length) {
+              <button type="button" class="btn btn-ghost btn-sm more" (click)="showAllAddresses.set(true)">
+                Show all {{ addressBook.addresses().length }} addresses <i class="fas fa-chevron-down"></i>
               </button>
+            }
+
+            @if (adding()) {
+              <div class="card-body add-box">
+                @if (!addressBook.addresses().length) {
+                  <p class="muted first">Where should we deliver? We’ll save this address to your account for next time.</p>
+                } @else {
+                  <h3 class="sub">Add a new address</h3>
+                }
+                <sz-address-form submitLabel="Save and deliver here" [cancellable]="addressBook.addresses().length > 0" (saved)="addressAdded($event)" (cancelled)="adding.set(false)" />
+              </div>
+            } @else if (addressBook.canAdd()) {
+              <button type="button" class="add-link" (click)="adding.set(true)"><i class="fas fa-plus"></i> Add a new address</button>
+            }
+          }
+        </section>
+
+        <!-- Items -->
+        <section class="card" aria-labelledby="items-title">
+          <div class="card-head">
+            <h2 id="items-title"><span class="num">2</span> Review items</h2>
+            <a routerLink="/cart" class="btn btn-ghost btn-sm"><i class="fas fa-pen"></i> Edit cart</a>
+          </div>
+          @for (item of cart.items(); track item.id) {
+            <div class="item">
+              <img class="img-frame thumb-sm" [szImg]="item.products.imageUrl" [alt]="item.products.name" />
+              <div class="grow">
+                <div class="strong">{{ item.products.name }}</div>
+                <div class="subtle">Qty {{ item.quantity }} × {{ item.products.price | currency: 'INR' : 'symbol' : '1.0-2' }}</div>
+              </div>
+              <div class="price">{{ item.products.price * item.quantity | currency: 'INR' : 'symbol' : '1.0-2' }}</div>
             </div>
           }
+          <p class="delivery-note"><i class="fas fa-truck-fast"></i> Free delivery · usually arrives in 2–3 working days</p>
+        </section>
+
+        <!-- Payment -->
+        <section class="card" aria-labelledby="pay-method-title">
+          <div class="card-head"><h2 id="pay-method-title"><span class="num">3</span> Payment method</h2></div>
+          <div class="card-body stack" role="radiogroup" aria-label="Payment method">
+            <label class="pay-opt" [class.on]="payment() === 'COD'">
+              <input type="radio" name="payment" [checked]="payment() === 'COD'" (change)="payment.set('COD')" />
+              <i class="fas fa-money-bill-wave"></i>
+              <span class="grow"><strong>Cash on Delivery</strong><span class="subtle">Pay with cash or UPI when your order arrives</span></span>
+            </label>
+            <label class="pay-opt" [class.on]="payment() === 'RAZORPAY'">
+              <input type="radio" name="payment" [checked]="payment() === 'RAZORPAY'" (change)="payment.set('RAZORPAY')" />
+              <i class="fas fa-credit-card"></i>
+              <span class="grow"><strong>Pay online</strong><span class="subtle">UPI, cards and netbanking via Razorpay</span></span>
+              <span class="badge info">Test mode</span>
+            </label>
+          </div>
         </section>
       </div>
 
-      <aside class="card sticky" aria-label="Price details">
-        <div class="card-head"><h2 class="muted-h">Price details</h2></div>
-        <div class="card-body price-rows">
-          <div class="spread"><span>Price ({{ cart.count() }} item{{ cart.count() === 1 ? '' : 's' }})</span><span>{{ cart.subtotal() | currency: 'INR' : 'symbol' : '1.0-2' }}</span></div>
-          <div class="spread"><span>Delivery charges</span><span class="free">FREE</span></div>
-          <div class="spread price-total"><span>Amount payable</span><span>{{ total() | currency: 'INR' : 'symbol' : '1.0-2' }}</span></div>
+      <aside class="card sticky summary" aria-label="Order summary">
+        <div class="card-head"><h2 class="muted-h">Order summary</h2></div>
+        <div class="card-body deliver-to">
+          <span class="subtle">Deliver to</span>
+          @if (selected(); as a) {
+            <strong>{{ a.fullName }}, {{ a.pinCode }}</strong>
+            <span class="muted clip">{{ a.street }}, {{ a.city }}</span>
+          } @else {
+            <span class="text-danger">Choose or add a delivery address</span>
+          }
         </div>
-        <p class="secure"><i class="fas fa-shield-halved"></i> Safe and secure payments. 100% authentic products.</p>
+        <div class="card-body price-rows">
+          <div class="spread"><span>Items ({{ cart.count() }})</span><span>{{ cart.subtotal() | currency: 'INR' : 'symbol' : '1.0-2' }}</span></div>
+          <div class="spread"><span>Delivery</span><span class="free">FREE</span></div>
+          <div class="spread price-total"><span>Order total</span><span>{{ total() | currency: 'INR' : 'symbol' : '1.0-2' }}</span></div>
+        </div>
+        <div class="card-body pt0">
+          <button type="button" class="btn btn-accent btn-lg btn-block" (click)="placeOrder()" [disabled]="placing() || !readyToPlace()">
+            @if (placing()) { <span class="spinner"></span> Placing order… }
+            @else if (payment() === 'COD') { Place order }
+            @else { Pay {{ total() | currency: 'INR' : 'symbol' : '1.0-2' }} }
+          </button>
+          <p class="note"><i class="fas fa-rotate-left"></i> Changed your mind? You can cancel from My Orders any time before your order ships.</p>
+        </div>
       </aside>
     </div>
   }

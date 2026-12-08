@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -33,6 +33,8 @@ export class Header {
   protected menuOpen = signal(false);
   protected drawerOpen = signal(false);
   protected readonly categoryIcon = categoryIcon;
+  protected nudge = signal(false);
+  private nudgeTimer: ReturnType<typeof setTimeout> | undefined;
 
   private url = toSignal(
     this.router.events.pipe(
@@ -47,6 +49,9 @@ export class Header {
     return tree.root.children['primary']?.segments[0]?.path === 'products' ? tree.queryParams['category'] ?? null : undefined;
   });
 
+  // Send people back to the page they were on, never to the login or signup page itself.
+  protected loginReturnUrl = computed(() => (/^\/(login|signup)/.test(this.url()) ? '/' : this.url()));
+
   protected suggestions = computed<Product[]>(() => {
     const q = this.query().trim();
     return q.length < 2 ? [] : filterProducts(this.catalog.products(), { q }).slice(0, 6);
@@ -54,6 +59,13 @@ export class Header {
 
   constructor() {
     if (typeof window !== 'undefined') this.catalog.load();
+    // Highlight Login for a few seconds after a guest adds something to the cart.
+    effect(() => {
+      if (!this.auth.loginPrompt()) return;
+      this.nudge.set(true);
+      clearTimeout(this.nudgeTimer);
+      this.nudgeTimer = setTimeout(() => this.nudge.set(false), 6000);
+    });
     // Keep the search box in sync with the current results page and close menus on navigation.
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd)).subscribe(e => {
       const params = this.router.parseUrl(e.urlAfterRedirects).queryParams;

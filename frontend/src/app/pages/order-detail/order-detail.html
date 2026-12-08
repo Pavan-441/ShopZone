@@ -19,7 +19,7 @@
     </div>
   } @else if (order()) {
     @let o = order()!;
-    @if (placed()) {
+    @if (placed() && !cancelled()) {
       <section class="card placed no-print" role="status">
         <div class="tick"><i class="fas fa-check"></i></div>
         <div class="grow">
@@ -43,6 +43,9 @@
         <div class="row no-print">
           <span class="badge" [class]="'badge ' + tone(o.orderStatus)"><span class="dot"></span> {{ label[o.orderStatus] || o.orderStatus }}</span>
           <button type="button" class="btn btn-outline btn-sm" (click)="print()"><i class="fas fa-print"></i> Invoice</button>
+          @if (cancellable()) {
+            <button type="button" class="btn btn-danger btn-sm" (click)="openCancel()"><i class="fas fa-ban"></i> Cancel order</button>
+          }
         </div>
       </div>
       <div class="card-body">
@@ -55,7 +58,20 @@
           }
         </ol>
         @if (cancelled()) {
-          <p class="alert error tl-note"><i class="fas fa-circle-info"></i> This order was cancelled. If you paid online, the refund goes back to your original payment method.</p>
+          <div class="alert error tl-note">
+            <i class="fas fa-circle-info"></i>
+            <div>
+              <strong>Cancelled{{ o.cancelledAt ? ' on ' + (o.cancelledAt | date: 'd MMM y, h:mm a') : '' }}</strong>
+              @if (o.cancellationReason) { <div>Reason: {{ o.cancellationReason }}</div> }
+              @if (o.paymentStatus === 'REFUND_PENDING') {
+                <div>Your refund of {{ o.totalAmount | currency: 'INR' : 'symbol' : '1.0-2' }} will go back to your original payment method, usually within 5–7 working days.</div>
+              } @else if (o.paymentMethod === 'COD') {
+                <div>No payment was collected for this order.</div>
+              }
+            </div>
+          </div>
+        } @else if (cancellable()) {
+          <p class="subtle tl-note"><i class="fas fa-circle-info"></i> You can cancel this order until it ships.</p>
         }
       </div>
     </section>
@@ -98,7 +114,7 @@
           <div class="card-head"><h3>Payment</h3></div>
           <div class="card-body price-rows">
             <div class="spread"><span class="muted">Method</span><span>{{ o.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online (Razorpay)' }}</span></div>
-            <div class="spread"><span class="muted">Status</span><span class="badge" [class]="'badge ' + tone(o.paymentStatus)">{{ o.paymentStatus }}</span></div>
+            <div class="spread"><span class="muted">Status</span><span class="badge" [class]="'badge ' + tone(o.paymentStatus)">{{ paymentLabel[o.paymentStatus] || o.paymentStatus }}</span></div>
             @if (o.paymentId && o.paymentMethod !== 'COD') {
               <div class="spread"><span class="muted">Payment ID</span><code>{{ o.paymentId }}</code></div>
             }
@@ -120,3 +136,40 @@
     </div>
   }
 </div>
+
+@if (cancelOpen() && order(); as o) {
+  <div class="backdrop" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+    <form class="modal" (submit)="$event.preventDefault(); confirmCancel()">
+      <div class="card-head">
+        <h2 id="cancel-title">Cancel order #{{ o.id }}?</h2>
+        <button type="button" class="icon-btn" (click)="cancelOpen.set(false)" [disabled]="cancelling()" aria-label="Close"><i class="fas fa-xmark"></i></button>
+      </div>
+      <div class="card-body stack">
+        @if (cancelError()) { <div class="alert error" role="alert"><i class="fas fa-circle-exclamation"></i> {{ cancelError() }}</div> }
+        <p class="muted">
+          @if (o.paymentStatus === 'PAID') {
+            You paid {{ o.totalAmount | currency: 'INR' : 'symbol' : '1.0-2' }} online. It will be refunded to your original payment method.
+          } @else {
+            You won’t be charged for this order.
+          }
+        </p>
+        <fieldset class="reasons">
+          <legend class="strong">Why are you cancelling?</legend>
+          @for (r of cancelReasons; track r) {
+            <label class="check"><input type="radio" name="reason" [checked]="cancelReason() === r" (change)="cancelReason.set(r)" /> {{ r }}</label>
+          }
+        </fieldset>
+        <div class="field">
+          <label for="cancel-note">Anything else? (optional)</label>
+          <textarea id="cancel-note" class="textarea" rows="2" maxlength="200" [value]="cancelNote()" (input)="cancelNote.set($any($event.target).value)"></textarea>
+        </div>
+        <div class="row end">
+          <button type="button" class="btn btn-ghost" (click)="cancelOpen.set(false)" [disabled]="cancelling()">Keep order</button>
+          <button type="submit" class="btn btn-danger" [disabled]="!cancelReason() || cancelling()">
+            @if (cancelling()) { <span class="spinner"></span> } Cancel order
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+}

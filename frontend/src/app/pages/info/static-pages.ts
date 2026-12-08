@@ -43,7 +43,7 @@ export class About {}
           <h2>Payments</h2>
           <p>Online payments are processed securely by Razorpay. Cash on delivery orders are paid when the order is delivered.</p>
           <h2>Cancellations and returns</h2>
-          <p>Contact us before your order ships to cancel it. Report damaged or incorrect items within 48 hours of delivery.</p>
+          <p>You can cancel an order from My Orders until it ships. Online payments for cancelled orders are refunded to the original payment method. Report damaged or incorrect items within 48 hours of delivery.</p>
           <h2>Contact</h2>
           <p>Questions about these terms? <a routerLink="/contact">Contact us</a>.</p>
         } @else {
@@ -56,7 +56,7 @@ export class About {}
           <h2>Payments</h2>
           <p>Card and UPI details are handled by Razorpay. ShopZone never sees or stores them.</p>
           <h2>Data stored in your browser</h2>
-          <p>Your login session, wishlist, saved address and recently viewed products are kept in your browser’s local storage. Logging out clears your session.</p>
+          <p>Your login session, wishlist and recently viewed products are kept in your browser’s local storage. Logging out clears your session. Saved delivery addresses are stored with your account.</p>
           <h2>Your choices</h2>
           <p>You can update your details in My Account, or <a routerLink="/contact">contact us</a> to ask for your data to be deleted.</p>
         }

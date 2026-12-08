@@ -12,4 +12,9 @@
 .facts dt { color: var(--text-subtle); }
 .facts dd { margin: 0; font-weight: 500; }
 .wrap { flex-wrap: wrap; }
-.addr p { margin-top: 4px; color: var(--text-muted); }
+.addr-row { display: flex; align-items: flex-start; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.addr-row p { margin-top: 4px; }
+.addr-actions { gap: 2px; }
+.del:hover { color: var(--danger); background: var(--danger-bg); }
+.addr-edit { border-top: 1px solid var(--border); background: var(--surface-muted); }
+.sub { font-size: 0.95rem; margin-bottom: 12px; }

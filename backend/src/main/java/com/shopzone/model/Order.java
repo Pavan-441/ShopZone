@@ -58,13 +58,19 @@ public class Order {
     private String paymentMethod; // COD, RAZORPAY, PAYMENT_GATEWAY
 
     @Column(nullable = false)
-    private String paymentStatus; // PENDING, PAID, FAILED
+    private String paymentStatus; // PENDING, PAID, FAILED, REFUND_PENDING
 
     @Column(nullable = true)
     private String paymentId;
 
     @Column(nullable = true)
     private String razorpayOrderId;
+
+    @Column(nullable = true)
+    private LocalDateTime cancelledAt;
+
+    @Column(nullable = true, length = 300)
+    private String cancellationReason;
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @JsonManagedReference(value = "order-orderitem")

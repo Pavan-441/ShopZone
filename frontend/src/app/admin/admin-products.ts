@@ -19,7 +19,7 @@ import { ProductImage } from '../shared/product-image';
         <input class="input search" type="search" placeholder="Search products" aria-label="Search products" [value]="query()" (input)="query.set($any($event.target).value)" />
         <select class="select cat" [value]="category()" (change)="category.set($any($event.target).value)" aria-label="Filter by category">
           <option value="">All categories</option>
-          @for (c of categories(); track c.name) { <option [value]="c.name">{{ c.name }} ({{ c.count }})</option> }
+          @for (c of categories(); track c.name) { <option [value]="c.name" [selected]="c.name === category()">{{ c.name }} ({{ c.count }})</option> }
         </select>
         <span class="grow"></span>
         <button type="button" class="btn btn-accent" (click)="openNew()"><i class="fas fa-plus"></i> Add product</button>
@@ -82,7 +82,7 @@ import { ProductImage } from '../shared/product-image';
             <div class="field">
               <label for="category">Category</label>
               <input id="category" class="input" formControlName="category" list="category-options" />
-              <datalist id="category-options">@for (c of categories(); track c.name) { <option [value]="c.name"></option> }</datalist>
+              <datalist id="category-options">@for (c of categories(); track c.name) { <option [value]="c.name" [selected]="c.name === category()"></option> }</datalist>
             </div>
             <div class="field span-2">
               <label for="image">Image URL</label>

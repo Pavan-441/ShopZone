@@ -11,7 +11,7 @@ const TOPICS: Topic[] = [
     icon: 'fa-box',
     faqs: [
       { q: 'How do I track my order?', a: 'Go to My Orders and open the order. The progress bar shows whether it has been placed, is being processed, has shipped or has been delivered.' },
-      { q: 'Can I change my order after placing it?', a: 'Orders can’t be edited once placed. If something is wrong, contact us straight away with your order number and we’ll help before it ships.' },
+      { q: 'Can I change my order after placing it?', a: 'Orders can’t be edited once placed. Cancel it from My Orders before it ships and place a new one, or contact us and we’ll help.' },
       { q: 'Where can I find my invoice?', a: 'Open the order in My Orders and use the Invoice button to print or save it as a PDF.' }
     ]
   },
@@ -22,7 +22,7 @@ const TOPICS: Topic[] = [
     faqs: [
       { q: 'How much does delivery cost?', a: 'Delivery is free on every order, with no minimum order value.' },
       { q: 'How long does delivery take?', a: 'Most orders arrive within 2–3 working days. You can follow progress in My Orders.' },
-      { q: 'Can I change my delivery address?', a: 'You can enter a new address at checkout. For an order that’s already placed, contact us before it ships.' }
+      { q: 'Can I save more than one address?', a: 'Yes. Add, edit or remove addresses in My Account → Manage addresses, and pick any of them at checkout. Your default address is selected automatically.' }
     ]
   },
   {
@@ -40,7 +40,8 @@ const TOPICS: Topic[] = [
     title: 'Cancellations & returns',
     icon: 'fa-rotate-left',
     faqs: [
-      { q: 'How do I cancel an order?', a: 'Contact us with your order number before the order ships and we’ll cancel it for you.' },
+      { q: 'How do I cancel an order?', a: 'Open the order in My Orders and choose Cancel order. You can cancel any time before it ships, whether you chose Cash on Delivery or paid online.' },
+      { q: 'I cancelled an order I paid for online. When do I get my money back?', a: 'The refund goes back to your original payment method, usually within 5–7 working days. The order shows “Refund pending” until then.' },
       { q: 'What if an item arrives damaged or wrong?', a: 'Contact us within 48 hours of delivery with your order number and a photo, and we’ll arrange a replacement or refund.' },
       { q: 'How long do refunds take?', a: 'Refunds for online payments go back to the original payment method, usually within 5–7 working days.' }
     ]

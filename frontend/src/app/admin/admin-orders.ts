@@ -2,9 +2,12 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../core/api.service';
-import { STATUS_LABEL, itemCount, orderItemName, orderItemPrice, splitAddress, statusTone } from '../core/catalog';
+import { PAYMENT_LABEL, STATUS_LABEL, itemCount, orderItemName, orderItemPrice, splitAddress, statusTone } from '../core/catalog';
 import { ORDER_STATUSES, Order, OrderStatus } from '../core/models';
 import { ToastService, errorMessage } from '../core/toast.service';
+
+const FLOW: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
+const FINAL_STATUSES: OrderStatus[] = ['DELIVERED', 'CANCELLED'];
 
 @Component({
   selector: 'sz-admin-orders',
@@ -43,12 +46,20 @@ import { ToastService, errorMessage } from '../core/toast.service';
                   <td><strong>{{ o.totalAmount | currency: 'INR' : 'symbol' : '1.0-2' }}</strong></td>
                   <td>
                     <div>{{ o.paymentMethod === 'COD' ? 'COD' : 'Online' }}</div>
-                    <span class="badge" [class]="'badge ' + tone(o.paymentStatus)">{{ o.paymentStatus }}</span>
+                    @if (o.orderStatus === 'CANCELLED' && o.paymentStatus === 'PENDING') {
+                      <span class="badge neutral">Not collected</span>
+                    } @else {
+                      <span class="badge" [class]="'badge ' + tone(o.paymentStatus)">{{ paymentLabel[o.paymentStatus] || o.paymentStatus }}</span>
+                    }
                   </td>
                   <td>
-                    <select class="select status" [class]="'select status ' + tone(o.orderStatus)" [value]="o.orderStatus" [disabled]="saving() === o.id" (change)="setStatus(o, $any($event.target))" [attr.aria-label]="'Status for order ' + o.id">
-                      @for (s of statuses; track s) { <option [value]="s">{{ label[s] }}</option> }
-                    </select>
+                    @if (isFinal(o)) {
+                      <span class="badge final" [class]="'badge final ' + tone(o.orderStatus)" title="Delivered and cancelled orders can't be changed"><i class="fas fa-lock"></i> {{ label[o.orderStatus] }}</span>
+                    } @else {
+                      <select class="select status" [class]="'select status ' + tone(o.orderStatus)" [disabled]="saving() === o.id" (change)="setStatus(o, $any($event.target))" [attr.aria-label]="'Status for order ' + o.id">
+                        @for (s of nextStatuses(o); track s) { <option [value]="s" [selected]="s === o.orderStatus">{{ label[s] }}</option> }
+                      </select>
+                    }
                   </td>
                 </tr>
                 @if (expanded() === o.id) {
@@ -73,8 +84,15 @@ import { ToastService, errorMessage } from '../core/toast.service';
                           <h4>Payment</h4>
                           {{ o.paymentMethod === 'COD' ? 'Cash on delivery' : 'Razorpay' }}
                           @if (o.paymentId) { <div class="subtle mono">{{ o.paymentId }}</div> }
-                          @if (o.paymentMethod === 'COD') { <div class="subtle">Marked paid automatically when delivered.</div> }
+                          @if (o.paymentMethod === 'COD' && o.orderStatus !== 'CANCELLED') { <div class="subtle">Marked paid automatically when delivered.</div> }
+                          @if (o.paymentStatus === 'REFUND_PENDING') { <div class="refund">Refund of {{ o.totalAmount | currency: 'INR' : 'symbol' : '1.0-2' }} to be issued</div> }
                         </div>
+                        @if (o.orderStatus === 'CANCELLED') {
+                          <div class="span-all cancel-info">
+                            <i class="fas fa-ban"></i>
+                            Cancelled{{ o.cancelledAt ? ' on ' + (o.cancelledAt | date: 'd MMM y, h:mm a') : '' }}{{ o.cancellationReason ? ' · ' + o.cancellationReason : '' }}
+                          </div>
+                        }
                       </div>
                     </td>
                   </tr>
@@ -93,6 +111,7 @@ import { ToastService, errorMessage } from '../core/toast.service';
     .search { max-width: 300px; min-height: 38px; margin-bottom: 10px; }
     .icon-btn.sm { width: 30px; height: 30px; font-size: 0.75rem; }
     .status { min-height: 34px; padding: 4px 8px; font-size: 0.85rem; font-weight: 600; width: 150px; }
+    .final { gap: 6px; font-size: 0.82rem; padding: 6px 10px; }
     .status.success { color: var(--success); } .status.info { color: var(--info); } .status.warning { color: var(--warning); } .status.danger { color: var(--danger); }
     tr.open td { background: var(--surface-muted); }
     .details td { background: var(--surface-muted); padding-top: 0; }
@@ -100,6 +119,9 @@ import { ToastService, errorMessage } from '../core/toast.service';
     .detail-grid h4 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-subtle); margin-bottom: 6px; }
     .item { padding: 3px 0; }
     .mono { font-family: ui-monospace, monospace; word-break: break-all; }
+    .refund { color: var(--warning); font-weight: 600; margin-top: 4px; }
+    .span-all { grid-column: 1 / -1; }
+    .cancel-info { color: var(--danger); background: var(--danger-bg); padding: 8px 12px; border-radius: var(--radius-sm); }
     .empty { padding: 32px; }
     @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } .search { max-width: none; } }
   `
@@ -118,8 +140,8 @@ export class AdminOrders {
   protected saving = signal<number | null>(null);
 
   protected readonly tabs: ('ALL' | OrderStatus)[] = ['ALL', ...ORDER_STATUSES];
-  protected readonly statuses = ORDER_STATUSES;
   protected readonly label = STATUS_LABEL;
+  protected readonly paymentLabel = PAYMENT_LABEL;
   protected readonly tone = statusTone;
   protected readonly name = orderItemName;
   protected readonly price = orderItemPrice;
@@ -150,6 +172,16 @@ export class AdminOrders {
 
   countFor(t: 'ALL' | OrderStatus): number {
     return t === 'ALL' ? this.orders().length : this.orders().filter(o => o.orderStatus === t).length;
+  }
+
+  isFinal(o: Order): boolean {
+    return FINAL_STATUSES.includes(o.orderStatus);
+  }
+
+  // Orders only move forward (or get cancelled); delivered and cancelled are final.
+  nextStatuses(o: Order): OrderStatus[] {
+    const at = FLOW.indexOf(o.orderStatus);
+    return [...FLOW.slice(Math.max(at, 0)), 'CANCELLED'];
   }
 
   toggle(id: number): void {

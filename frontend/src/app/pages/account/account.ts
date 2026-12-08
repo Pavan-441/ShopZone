@@ -5,10 +5,12 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { CartService } from '../../core/cart.service';
-import { Address } from '../../core/models';
-import { storage } from '../../core/storage';
+import { AddressService } from '../../core/address.service';
+import { formatAddress } from '../../core/catalog';
+import { SavedAddress } from '../../core/models';
 import { ToastService, errorMessage } from '../../core/toast.service';
 import { WishlistService } from '../../core/wishlist.service';
+import { AddressForm } from '../../shared/address-form';
 
 function matchPasswords(group: AbstractControl): ValidationErrors | null {
   return group.get('next')?.value === group.get('confirm')?.value ? null : { mismatch: true };
@@ -16,7 +18,7 @@ function matchPasswords(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'sz-account',
-  imports: [RouterLink, ReactiveFormsModule],
+  imports: [RouterLink, ReactiveFormsModule, AddressForm],
   templateUrl: './account.html',
   styleUrl: './account.css'
 })
@@ -33,7 +35,10 @@ export class Account {
   protected savingProfile = signal(false);
   protected savingPassword = signal(false);
   protected passwordError = signal<string | null>(null);
-  protected address = signal<Address | null>(null);
+  protected addressBook = inject(AddressService);
+  protected editingAddress = signal<SavedAddress | 'new' | null>(null);
+  protected deleting = signal<number | null>(null);
+  protected readonly formatAddress = formatAddress;
 
   protected profile = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(3), Validators.maxLength(50)]],
@@ -53,7 +58,6 @@ export class Account {
     const user = this.auth.user();
     if (user) {
       this.profile.setValue({ name: user.name, email: user.email });
-      this.address.set(storage.getJson<Address | null>(`address_${user.id}`, null));
     }
   }
 
@@ -113,12 +117,30 @@ export class Account {
     }
   }
 
-  removeAddress(): void {
-    const user = this.auth.user();
-    if (!user) return;
-    storage.remove(`address_${user.id}`);
-    this.address.set(null);
-    this.toast.info('Saved address removed');
+  async makeDefault(a: SavedAddress): Promise<void> {
+    try {
+      await this.addressBook.makeDefault(a.id);
+      this.toast.success('Default address updated');
+    } catch (e) {
+      this.toast.error(errorMessage(e, 'Could not change your default address.'));
+    }
+  }
+
+  async removeAddress(a: SavedAddress): Promise<void> {
+    this.deleting.set(a.id);
+    try {
+      await this.addressBook.remove(a.id);
+      this.toast.info('Address removed');
+    } catch (e) {
+      this.toast.error(errorMessage(e, 'Could not remove this address.'));
+    } finally {
+      this.deleting.set(null);
+    }
+  }
+
+  addressSaved(): void {
+    this.toast.success(this.editingAddress() === 'new' ? 'Address added' : 'Address updated');
+    this.editingAddress.set(null);
   }
 
   logout(): void {

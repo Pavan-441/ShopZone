@@ -327,6 +327,19 @@ sz-header .see-all { border-top: 1px solid var(--border); color: var(--blue-600)
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
+/* Header login nudge: shown when a guest adds to cart (kept here; the header stylesheet is at its size budget). */
+sz-header .login-btn.nudge { animation: login-pulse 1.2s ease-in-out 3; box-shadow: 0 0 0 3px var(--orange-500); }
+@keyframes login-pulse { 50% { box-shadow: 0 0 0 7px rgba(240, 122, 26, 0.35); transform: scale(1.06); } }
+sz-header .nudge-tip {
+  position: absolute; right: 0; top: calc(100% + 10px); width: 280px; z-index: 20; padding: 12px 14px;
+  display: flex; gap: 10px; align-items: flex-start; font-size: 0.88rem; color: var(--text); box-shadow: var(--shadow-lg);
+}
+sz-header .nudge-tip::before { content: ''; position: absolute; top: -6px; right: 120px; width: 12px; height: 12px; background: var(--surface); transform: rotate(45deg); }
+sz-header .nudge-tip > i { color: var(--orange-500); margin-top: 3px; }
+sz-header .nudge-tip .close { background: none; border: 0; color: var(--text-subtle); cursor: pointer; padding: 0 2px; }
+@media (max-width: 600px) { sz-header .nudge-tip { width: min(280px, calc(100vw - 32px)); } sz-header .nudge-tip::before { right: 90px; } }
+@media (prefers-reduced-motion: reduce) { sz-header .login-btn.nudge { animation: none; } }
+
 @media print {
   sz-header, sz-footer, sz-toasts, .skip-link { display: none !important; }
   body { background: #fff; }

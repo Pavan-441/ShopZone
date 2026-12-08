@@ -21,6 +21,15 @@ Bugs fixed along the way:
 - Checkout showed and charged a ₹40 delivery fee under ₹500 that the backend never added to the order total. Delivery is now free everywhere, matching what is stored.
 - The payment dialog showed the backend's paise amount as rupees (₹3,500 for a ₹35 order).
 
+### ✅ Resolved in the December 2026 checkout and orders update
+
+- **Order cancellation:** customers can cancel from the order page until it ships (COD or paid online), with a reason. Paid orders move to *Refund pending*. Admins see the date and reason.
+- **Address book:** addresses are stored on the server (`addresses` table, up to 10 per account, one default). Checkout preselects the default, and customers can add a new one there or manage them in My Account.
+- **Checkout:** a single page with no Login step: address, items, payment, and a sticky summary.
+- **Guest cart:** shoppers can add to cart without logging in. The cart is kept in the browser, the header Login button is highlighted, and the items move to the account on login or signup.
+- **Sessions:** logging in as a customer no longer signs the admin out (and vice versa), which looked like “refresh logs me out” when both were open in two tabs. Logins and logouts now sync across tabs.
+- **Admin orders:** the status dropdown showed “Order placed” for every order (the `<select>` value was bound before its options rendered). Delivered and cancelled orders are now final, locked in the UI and rejected by `PUT /orders/{id}/status`.
+
 ### 🆕 New items found during the redesign
 
 | ID | Issue / Gap | Severity | Description |
@@ -30,7 +39,8 @@ Bugs fixed along the way:
 | **BIZ-06** | **Products in past orders can’t be deleted** | 🟡 Medium | `order_items.product_id` is a required foreign key, so deleting an ordered product fails. Consider an `active` flag (soft delete) instead. |
 | **CNT-01** | **Policy and FAQ text is placeholder** | 🟡 Medium | Help Center answers, Terms and Privacy pages describe sensible defaults (e.g. 48-hour damage reports, 5–7 day refunds). Confirm or replace them with your real policies. |
 | **DATA-01** | **“Diary Products” category typo** | 🟢 Low | The category is stored as “Diary Products”; fix it to “Dairy Products” in Admin → Products. |
-| **UX-06** | **Wishlist and saved address are per browser** | 🟢 Low | No backend tables yet, so they don’t follow the user across devices. |
+| **UX-06** | **Wishlist is per browser** | 🟢 Low | Saved addresses are now on the server; the wishlist still has no backend table, so it doesn’t follow the user across devices. |
+| **PAY-04** | **Refunds aren’t issued automatically** | 🟠 High | Cancelling a paid order marks it *Refund pending* but doesn’t call the Razorpay refund API. Issue refunds from the Razorpay dashboard until this is automated. |
 
 ---
 

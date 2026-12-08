@@ -10,6 +10,7 @@
       </div>
       <nav class="side-nav">
         <a routerLink="/orders"><i class="fas fa-box"></i> My Orders <i class="fas fa-chevron-right end"></i></a>
+        <a routerLink="/account" fragment="addresses"><i class="fas fa-location-dot"></i> Addresses <span class="end subtle">{{ addressBook.addresses().length }}</span></a>
         <a routerLink="/wishlist"><i class="far fa-heart"></i> Wishlist <span class="end subtle">{{ wishlist.count() }}</span></a>
         <a routerLink="/cart"><i class="fas fa-cart-shopping"></i> Cart <span class="end subtle">{{ cart.count() }}</span></a>
         <a routerLink="/help"><i class="far fa-circle-question"></i> Help Center <i class="fas fa-chevron-right end"></i></a>
@@ -50,21 +51,52 @@
         }
       </section>
 
-      <section class="card">
-        <div class="card-head"><h2 class="h">Saved address</h2></div>
-        <div class="card-body">
-          @if (address(); as a) {
-            <div class="spread wrap">
-              <div class="addr">
-                <strong>{{ a.fullName }}</strong> <span class="muted">· {{ a.phone }}</span>
-                <p>{{ a.street }}, {{ a.city }}, {{ a.state }} – {{ a.pinCode }}</p>
-              </div>
-              <button type="button" class="btn btn-danger btn-sm" (click)="removeAddress()">Remove</button>
-            </div>
-          } @else {
-            <p class="muted">No saved address yet. We’ll remember the one you use at checkout.</p>
+      <section class="card" id="addresses">
+        <div class="card-head">
+          <h2 class="h">Manage addresses</h2>
+          @if (editingAddress() === null && addressBook.canAdd()) {
+            <button type="button" class="btn btn-ghost btn-sm" (click)="editingAddress.set('new')"><i class="fas fa-plus"></i> Add a new address</button>
           }
         </div>
+        @if (editingAddress() === 'new') {
+          <div class="card-body addr-edit">
+            <h3 class="sub">Add a new address</h3>
+            <sz-address-form submitLabel="Save address" (saved)="addressSaved()" (cancelled)="editingAddress.set(null)" />
+          </div>
+        }
+        @if (!addressBook.loaded()) {
+          <div class="card-body"><div class="skeleton" style="height: 80px"></div></div>
+        } @else if (addressBook.error()) {
+          <div class="card-body"><p class="alert error"><i class="fas fa-circle-exclamation"></i> {{ addressBook.error() }} <button type="button" class="link-btn" (click)="addressBook.load()">Retry</button></p></div>
+        } @else if (!addressBook.addresses().length && editingAddress() !== 'new') {
+          <div class="card-body"><p class="muted">You haven’t saved any addresses yet. Add one to check out faster.</p></div>
+        }
+        @for (a of addressBook.addresses(); track a.id) {
+          @if (editingAddress() !== null && editingAddress() !== 'new' && $any(editingAddress()).id === a.id) {
+            <div class="card-body addr-edit">
+              <h3 class="sub">Edit address</h3>
+              <sz-address-form [value]="a" submitLabel="Save changes" (saved)="addressSaved()" (cancelled)="editingAddress.set(null)" />
+            </div>
+          } @else {
+            <div class="addr-row">
+              <div class="grow">
+                <div class="row wrap">
+                  <strong>{{ a.fullName }}</strong>
+                  @if (a.defaultAddress) { <span class="badge info">Default</span> }
+                  <span class="muted">{{ a.phone }}</span>
+                </div>
+                <p class="muted">{{ formatAddress(a) }}</p>
+              </div>
+              <div class="row addr-actions">
+                @if (!a.defaultAddress) {
+                  <button type="button" class="btn btn-ghost btn-sm" (click)="makeDefault(a)">Set as default</button>
+                }
+                <button type="button" class="btn btn-ghost btn-sm" (click)="editingAddress.set(a)">Edit</button>
+                <button type="button" class="btn btn-ghost btn-sm del" (click)="removeAddress(a)" [disabled]="deleting() === a.id">Delete</button>
+              </div>
+            </div>
+          }
+        }
       </section>
 
       <section class="card">

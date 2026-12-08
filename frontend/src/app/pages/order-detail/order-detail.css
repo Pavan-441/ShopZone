@@ -5,6 +5,10 @@
 .wrap { flex-wrap: wrap; }
 .timeline { list-style: none; margin: 8px 0; padding: 0; }
 .tl-note { margin-top: 16px; }
+.alert.tl-note div { display: flex; flex-direction: column; gap: 2px; }
+.reasons { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.reasons legend { margin-bottom: 4px; }
+.end { justify-content: flex-end; }
 .line { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
 .line:last-child { border-bottom: 0; }
 .line a { color: var(--text); }

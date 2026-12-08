@@ -26,6 +26,13 @@
           <span class="subtle"><i class="fas fa-truck-fast"></i> Free delivery on this order</span>
         </div>
 
+        @if (cart.isGuest()) {
+          <div class="alert info guest-note">
+            <i class="fas fa-circle-info"></i>
+            <span>You’re not logged in. Your cart is saved on this device — <a routerLink="/login" [queryParams]="{ returnUrl: '/cart' }">log in</a> or <a routerLink="/signup" [queryParams]="{ returnUrl: '/cart' }">create an account</a> to place your order.</span>
+          </div>
+        }
+
         @for (item of cart.items(); track item.id) {
           <article class="line" [class.busy]="busyId() === item.id">
             <a class="img-frame thumb" [routerLink]="['/products', item.products.id]">
@@ -46,7 +53,9 @@
                   <span aria-live="polite">{{ item.quantity }}</span>
                   <button type="button" (click)="setQty(item, item.quantity + 1)" [disabled]="item.quantity >= max || busyId() === item.id" aria-label="Increase quantity">+</button>
                 </div>
-                <button type="button" class="btn btn-ghost btn-sm" (click)="saveForLater(item)" [disabled]="busyId() === item.id">Save for later</button>
+                @if (!cart.isGuest()) {
+                  <button type="button" class="btn btn-ghost btn-sm" (click)="saveForLater(item)" [disabled]="busyId() === item.id">Save for later</button>
+                }
                 <button type="button" class="btn btn-ghost btn-sm remove" (click)="remove(item)" [disabled]="busyId() === item.id">Remove</button>
               </div>
             </div>
@@ -55,7 +64,7 @@
 
         <div class="place-bar">
           <a routerLink="/products" class="btn btn-outline"><i class="fas fa-arrow-left"></i> Continue shopping</a>
-          <a routerLink="/checkout" class="btn btn-accent btn-lg">Place order</a>
+          <a routerLink="/checkout" class="btn btn-accent btn-lg">{{ cart.isGuest() ? 'Login to place order' : 'Place order' }}</a>
         </div>
       </section>
 
@@ -67,7 +76,7 @@
           <div class="spread price-total"><span>Total amount</span><span>{{ cart.subtotal() | currency: 'INR' : 'symbol' : '1.0-2' }}</span></div>
         </div>
         <div class="card-body pt0">
-          <a routerLink="/checkout" class="btn btn-accent btn-block btn-lg">Proceed to checkout</a>
+          <a routerLink="/checkout" class="btn btn-accent btn-block btn-lg">{{ cart.isGuest() ? 'Login to checkout' : 'Proceed to checkout' }}</a>
           <p class="secure"><i class="fas fa-shield-halved"></i> Safe and secure payments. Cash on delivery available.</p>
         </div>
       </aside>

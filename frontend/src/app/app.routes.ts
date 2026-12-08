@@ -10,7 +10,7 @@ export const routes: Routes = [
   { path: 'products', title: t('Shop all products'), loadComponent: () => import('./pages/product-list/product-list').then(m => m.ProductList) },
   { path: 'products/:id', title: t('Product details'), loadComponent: () => import('./pages/product-detail/product-detail').then(m => m.ProductDetail) },
 
-  { path: 'cart', title: t('Your cart'), canActivate: [authGuard], loadComponent: () => import('./pages/cart/cart').then(m => m.Cart) },
+  { path: 'cart', title: t('Your cart'), loadComponent: () => import('./pages/cart/cart').then(m => m.Cart) },
   { path: 'checkout', title: t('Checkout'), canActivate: [authGuard], loadComponent: () => import('./pages/checkout/checkout').then(m => m.Checkout) },
   { path: 'orders', title: t('My orders'), canActivate: [authGuard], loadComponent: () => import('./pages/orders/orders').then(m => m.Orders) },
   { path: 'orders/:id', title: t('Order details'), canActivate: [authGuard], loadComponent: () => import('./pages/order-detail/order-detail').then(m => m.OrderDetail) },

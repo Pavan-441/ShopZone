@@ -1,5 +1,5 @@
 export type OrderStatus = 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUND_PENDING';
 export type PaymentMethod = 'RAZORPAY' | 'COD';
 
 export interface Product {
@@ -52,6 +52,8 @@ export interface Order {
   paymentStatus: PaymentStatus;
   paymentId?: string;
   razorpayOrderId?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
   orderItems?: OrderItem[];
 }
 
@@ -91,13 +93,22 @@ export interface ContactMessage {
   createdAt?: string;
 }
 
-export interface Address {
+export interface AddressFields {
   fullName: string;
   phone: string;
   street: string;
   city: string;
   state: string;
   pinCode: string;
+}
+
+export interface AddressInput extends AddressFields {
+  makeDefault?: boolean;
+}
+
+export interface SavedAddress extends AddressFields {
+  id: number;
+  defaultAddress: boolean;
 }
 
 export const ORDER_STATUSES: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];

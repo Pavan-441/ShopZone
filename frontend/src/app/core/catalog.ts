@@ -1,4 +1,4 @@
-import { CartItem, Order, OrderItem, Product } from './models';
+import { AddressFields, CartItem, Order, OrderItem, Product } from './models';
 
 export type SortKey = 'relevance' | 'price_asc' | 'price_desc' | 'newest' | 'name';
 
@@ -134,6 +134,23 @@ export const STATUS_LABEL: Record<string, string> = {
   CANCELLED: 'Cancelled'
 };
 
+export const PAYMENT_LABEL: Record<string, string> = {
+  PENDING: 'Pending',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+  REFUND_PENDING: 'Refund pending'
+};
+
+export const CANCELLABLE_STATUSES = ['PENDING', 'PROCESSING'];
+
+export function canCancel(o: Order): boolean {
+  return CANCELLABLE_STATUSES.includes(o.orderStatus?.toUpperCase());
+}
+
+export function formatAddress(a: AddressFields): string {
+  return `${a.street}, ${a.city}, ${a.state} – ${a.pinCode}`;
+}
+
 export function statusTone(status?: string): 'success' | 'info' | 'warning' | 'danger' | 'neutral' {
   switch (status?.toUpperCase()) {
     case 'DELIVERED':
@@ -143,6 +160,7 @@ export function statusTone(status?: string): 'success' | 'info' | 'warning' | 'd
     case 'PROCESSING':
       return 'info';
     case 'PENDING':
+    case 'REFUND_PENDING':
       return 'warning';
     case 'CANCELLED':
     case 'FAILED':

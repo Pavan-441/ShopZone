@@ -177,6 +177,19 @@ public class OrderController {
     }
 
     /**
+     * POST /orders/{orderId}/cancel: Customer cancels their own order before it ships.
+     */
+    @PostMapping("/orders/{orderId}/cancel")
+    public ResponseEntity<Order> cancelOrder(
+            @PathVariable Long orderId,
+            @RequestHeader(value = "X-User-Id", required = false) Long callerUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String callerRole,
+            @RequestBody(required = false) Map<String, String> body) {
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(orderService.cancelOrder(orderId, callerUserId, callerRole, reason));
+    }
+
+    /**
      * POST /orders/create-payment (and alias /payments/create-order):
      * Generates a payment order token for checkout.
      */

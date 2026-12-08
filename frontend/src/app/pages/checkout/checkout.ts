@@ -1,91 +1,81 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { AddressService } from '../../core/address.service';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { CartService } from '../../core/cart.service';
-import { Address, CheckoutPayload, Order, PaymentMethod, PaymentOrderResponse } from '../../core/models';
-import { storage } from '../../core/storage';
+import { formatAddress } from '../../core/catalog';
+import { CheckoutPayload, Order, PaymentMethod, PaymentOrderResponse, SavedAddress } from '../../core/models';
 import { ToastService, errorMessage } from '../../core/toast.service';
+import { AddressForm } from '../../shared/address-form';
 import { ProductImage } from '../../shared/product-image';
-
-type Step = 'address' | 'summary' | 'payment';
 
 @Component({
   selector: 'sz-checkout',
-  imports: [RouterLink, ReactiveFormsModule, CurrencyPipe, ProductImage],
+  imports: [RouterLink, CurrencyPipe, ProductImage, AddressForm],
   templateUrl: './checkout.html',
   styleUrl: './checkout.css'
 })
 export class Checkout {
-  private fb = inject(FormBuilder);
   private api = inject(ApiService);
   private router = inject(Router);
   private toast = inject(ToastService);
-  protected auth = inject(AuthService);
+  private auth = inject(AuthService);
   protected cart = inject(CartService);
+  protected addressBook = inject(AddressService);
 
-  protected step = signal<Step>('address');
-  protected savedAddress = signal<Address | null>(null);
+  protected selectedId = signal<number | null>(null);
+  protected adding = signal(false);
+  protected showAllAddresses = signal(false);
   protected payment = signal<PaymentMethod>('COD');
   protected placing = signal(false);
   protected error = signal<string | null>(null);
   protected session = signal<PaymentOrderResponse | null>(null);
   protected verifying = signal(false);
+  protected readonly formatAddress = formatAddress;
 
   // Delivery is free: the backend's order total is the item subtotal.
   protected total = computed(() => this.cart.subtotal());
-
-  protected form = this.fb.nonNullable.group({
-    fullName: ['', [Validators.required, Validators.minLength(2)]],
-    phone: ['', [Validators.required, Validators.pattern(/^[6-9]\d{9}$/)]],
-    street: ['', [Validators.required, Validators.minLength(5)]],
-    city: ['', [Validators.required, Validators.minLength(2)]],
-    state: ['', [Validators.required, Validators.minLength(2)]],
-    pinCode: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]]
+  protected selected = computed(() => this.addressBook.addresses().find(a => a.id === this.selectedId()) ?? null);
+  protected visibleAddresses = computed(() => {
+    const list = this.addressBook.addresses();
+    if (this.showAllAddresses() || list.length <= 3) return list;
+    const top = list.slice(0, 3);
+    const sel = this.selected();
+    return sel && !top.includes(sel) ? [...top.slice(0, 2), sel] : top;
   });
+  protected readyToPlace = computed(() => !!this.selected() && this.cart.items().length > 0 && !this.adding());
 
   constructor() {
     this.cart.refresh();
-    const user = this.auth.user();
-    const saved = user ? storage.getJson<Address | null>(this.addressKey(user.id), null) : null;
-    if (saved) {
-      this.form.setValue(saved);
-      this.savedAddress.set(saved);
-      this.step.set('summary');
-    } else if (user) {
-      this.form.patchValue({ fullName: user.name });
-    }
+    // Pre-select the default address, and open the form when there is none yet.
+    effect(() => {
+      const loaded = this.addressBook.loaded();
+      const def = this.addressBook.defaultAddress();
+      untracked(() => {
+        if (!loaded) return;
+        if (!this.selected() && def) this.selectedId.set(def.id);
+        if (!this.addressBook.addresses().length) this.adding.set(true);
+      });
+    });
   }
 
-  invalid(name: keyof Address): boolean {
-    const c = this.form.controls[name];
-    return c.invalid && c.touched;
+  select(a: SavedAddress): void {
+    this.selectedId.set(a.id);
   }
 
-  saveAddress(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-    const address = this.form.getRawValue();
-    const user = this.auth.user();
-    if (user) storage.setJson(this.addressKey(user.id), address);
-    this.savedAddress.set(address);
-    this.step.set('summary');
-  }
-
-  editAddress(): void {
-    this.step.set('address');
+  addressAdded(a: SavedAddress): void {
+    this.selectedId.set(a.id);
+    this.adding.set(false);
+    this.toast.success('Address saved and selected');
   }
 
   async placeOrder(): Promise<void> {
     const user = this.auth.user();
-    const address = this.savedAddress();
-    if (!user || !address || !this.cart.items().length) return;
+    if (!user || !this.selected() || !this.cart.items().length) return;
     this.error.set(null);
     this.placing.set(true);
     try {
@@ -123,7 +113,7 @@ export class Checkout {
   private openGateway(session: PaymentOrderResponse): void {
     const Razorpay = typeof window !== 'undefined' ? (window as unknown as { Razorpay?: new (o: object) => { open(): void } }).Razorpay : undefined;
     if (!Razorpay) return;
-    const address = this.savedAddress();
+    const address = this.selected();
     try {
       new Razorpay({
         key: session.keyId || environment.razorpayKeyId,
@@ -173,21 +163,17 @@ export class Checkout {
 
   private async submitOrder(payment: Partial<CheckoutPayload> & { paymentMethod: PaymentMethod }): Promise<void> {
     const user = this.auth.user()!;
-    const a = this.savedAddress()!;
+    const a = this.selected()!;
     const order: Order = await firstValueFrom(
       this.api.createOrder({
         userId: user.id,
-        shippingAddress: `${a.street.trim()}, ${a.city.trim()}, ${a.state.trim()} - ${a.pinCode.trim()} (Recipient: ${a.fullName.trim()})`,
-        contactPhone: a.phone.trim(),
+        shippingAddress: `${a.street}, ${a.city}, ${a.state} - ${a.pinCode} (Recipient: ${a.fullName})`,
+        contactPhone: a.phone,
         ...payment
       })
     );
     this.session.set(null);
     this.cart.reset();
     this.router.navigate(['/orders', order.id], { queryParams: { placed: 1 }, replaceUrl: true });
-  }
-
-  private addressKey(userId: number): string {
-    return `address_${userId}`;
   }
 }

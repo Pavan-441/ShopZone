@@ -4,7 +4,7 @@ import { ApplicationRef, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../environments/environment';
 import { AuthService } from './auth.service';
-import { CartService } from './cart.service';
+import { CartService, GUEST_CART_KEY } from './cart.service';
 import { CartItem } from './models';
 
 const base = environment.apiBaseUrl;
@@ -97,7 +97,44 @@ describe('CartService', () => {
     expect(cart.items()).toEqual([]);
   });
 
-  it('refuses to add when logged out', async () => {
-    await expectAsync(cart.add(tea)).toBeRejectedWithError('NOT_LOGGED_IN');
+  it('keeps a guest cart in this browser without calling the API', async () => {
+    flushEffects();
+    await cart.add(tea, 2);
+    await cart.add(tea, 1);
+    await cart.add(milk);
+
+    expect(cart.count()).toBe(4);
+    expect(cart.itemFor(7)?.quantity).toBe(3);
+    expect(JSON.parse(localStorage.getItem(GUEST_CART_KEY)!).length).toBe(2);
+
+    await cart.remove(cart.itemFor(2)!);
+    expect(cart.count()).toBe(3);
+    http.expectNone(`${base}/cartitems`);
+  });
+
+  it('moves the guest cart into the account on login, capped at the item limit', async () => {
+    flushEffects();
+    await cart.add(tea, 8);
+    await cart.add(milk, 1);
+
+    login();
+    http.expectOne(`${base}/cartitems/user/17`).flush([{ id: 1, quantity: 5, products: tea }] satisfies CartItem[]);
+    await nextTurn();
+    const teaPost = http.expectOne(`${base}/cartitems`);
+    expect(teaPost.request.body).toEqual({ userId: 17, productId: 7, quantity: 5 });
+    teaPost.flush('Item added');
+    await nextTurn();
+    const milkPost = http.expectOne(`${base}/cartitems`);
+    expect(milkPost.request.body).toEqual({ userId: 17, productId: 2, quantity: 1 });
+    milkPost.flush('Item added');
+    await nextTurn();
+    http.expectOne(`${base}/cartitems/user/17`).flush([
+      { id: 1, quantity: 10, products: tea },
+      { id: 2, quantity: 1, products: milk }
+    ] satisfies CartItem[]);
+    await nextTurn();
+
+    expect(cart.count()).toBe(11);
+    expect(localStorage.getItem(GUEST_CART_KEY)).toBeNull();
   });
 });
