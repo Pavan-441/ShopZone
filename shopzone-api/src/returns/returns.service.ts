@@ -35,6 +35,13 @@ export class ReturnsService {
       throw new BadRequestException('Returns can only be requested for DELIVERED orders');
     }
 
+    // A batch named in the request must be a batch of that product in this store.
+    for (const item of dto.items) {
+      if (!item.batchId) continue;
+      const known = await this.prisma.productBatch.count({ where: { id: BigInt(item.batchId), productId: BigInt(item.productId) } });
+      if (known === 0) throw new NotFoundException(`Batch #${item.batchId} not found for product #${item.productId}`);
+    }
+
     const orderItemMap = new Map(order.orderItems.map((oi) => [Number(oi.productId), oi]));
     let refundAmount = 0;
 
@@ -165,6 +172,15 @@ export class ReturnsService {
           order: { select: { id: true, orderNumber: true } },
         },
       });
+    }
+
+    // Every condition override must name one of this return's own items.
+    for (const override of dto.items ?? []) {
+      const known = existing.items.some(
+        (item) =>
+          (override.id && BigInt(override.id) === item.id) || (override.productId && BigInt(override.productId) === item.productId),
+      );
+      if (!known) throw new BadRequestException(`Item ${override.id ?? override.productId ?? ''} is not part of return #${existing.id}`);
     }
 
     const resolution = (dto.resolution || existing.resolution || 'REFUND_KHATA').toUpperCase();

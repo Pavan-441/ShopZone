@@ -92,14 +92,14 @@ export class SuppliersService {
         const bill = await tx.purchaseBill.findFirst({
           where: { id: dto.purchaseBillId, supplierId: supplier.id },
         });
-        if (bill) {
-          const nextPaid = Math.round((bill.paidAmount + dto.amount) * 100) / 100;
-          const paymentStatus = nextPaid >= bill.totalAmount ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
-          await tx.purchaseBill.update({
-            where: { id: bill.id },
-            data: { paidAmount: nextPaid, paymentStatus },
-          });
-        }
+        // Naming a bill that is not this supplier's (or not this store's) is an error, not something to skip.
+        if (!bill) throw new NotFoundException('Purchase bill not found for this supplier');
+        const nextPaid = Math.round((bill.paidAmount + dto.amount) * 100) / 100;
+        const paymentStatus = nextPaid >= bill.totalAmount ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
+        await tx.purchaseBill.update({
+          where: { id: bill.id },
+          data: { paidAmount: nextPaid, paymentStatus },
+        });
       }
 
       const ledgerEntry = await tx.partyLedger.create({

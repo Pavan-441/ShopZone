@@ -152,7 +152,7 @@ Content-Type: application/json
 
 ### B4a. Quote the cart (staff of another store)
 # Description: A manager of a different store prices the cart of this customer
-# Expected: 403 Forbidden "Access denied: user belongs to another store"
+# Expected: 404 Not Found (a store only sees its own customers, so the customer is simply not found)
 # Dependencies: Valid otherStoreManagerToken
 POST {{baseUrl}}/orders/quote
 Authorization: Bearer {{otherStoreManagerToken}}
@@ -278,7 +278,7 @@ Content-Type: application/json
 
 ### C0. Place Order (staff of another store for this customer)
 # Description: A manager of a different store places an order for this customer
-# Expected: 403 Forbidden "Access denied: user belongs to another store"
+# Expected: 404 Not Found (a store only sees its own customers, so the customer is simply not found)
 # Dependencies: Valid otherStoreManagerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
 POST {{baseUrl}}/orders
 Authorization: Bearer {{otherStoreManagerToken}}
@@ -657,7 +657,7 @@ Content-Type: application/json
 
 ### E1. Review UPI Payment (manager of another store)
 # Description: A manager from a different store tries to confirm
-# Expected: 403 Forbidden "Access denied: order belongs to another store"
+# Expected: 404 Not Found (a store only sees its own orders, so the order is simply not found)
 # Dependencies: Valid otherStoreManagerToken; D1 done
 POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
 Authorization: Bearer {{otherStoreManagerToken}}

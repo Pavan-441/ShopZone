@@ -40,6 +40,8 @@ import type {
   UserRecord,
 } from './models';
 
+import { getStorefrontStoreId, storefrontHeaders } from './storefront';
+
 const BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 export type AuthRoleScope = 'customer' | 'admin' | 'none';
@@ -65,8 +67,12 @@ async function request<T>(
   }
   const adminStoreId = localStorage.getItem('adminStoreId');
   const userStoreId = localStorage.getItem('userStoreId');
-  const activeStoreId = scope === 'admin' ? adminStoreId : scope === 'customer' ? userStoreId : adminStoreId || userStoreId;
-  if (activeStoreId) {
+  // Signed-in requests use the store of the account; everything else (browsing, login, sign-up) uses the store this
+  // storefront belongs to. A header the caller set itself (login and sign-up do) is kept.
+  const activeStoreId =
+    (scope === 'admin' ? adminStoreId : scope === 'customer' ? userStoreId : adminStoreId || userStoreId) ||
+    getStorefrontStoreId();
+  if (activeStoreId && !headers.has('x-store-id')) {
     headers.set('x-store-id', activeStoreId);
   }
 
@@ -110,10 +116,11 @@ export interface LoginResponse {
 
 export const api = {
   // Auth
+  // A customer signs in to, or joins, the store this storefront belongs to, whatever was signed in here before.
   login: (data: { email: string; password: string }) =>
-    request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
+    request<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify(data), headers: storefrontHeaders() }),
   register: (data: { name: string; email: string; password: string }) =>
-    request<LoginResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+    request<LoginResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data), headers: storefrontHeaders() }),
   loginAdmin: (data: { email: string; password: string }) =>
     request<LoginResponse>('/auth/admin/login', { method: 'POST', body: JSON.stringify(data) }),
   loginSuperAdmin: (data: { email: string; password: string }) =>
@@ -274,7 +281,10 @@ export const api = {
   }) => request<PurchaseBill>('/purchases/bills', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
 
   // GST, Promos & Settings (M3)
+  /** Public: store name, contact details and UPI id only. */
   getStoreSettings: () => request<StoreSettings>('/settings'),
+  /** Signed-in staff: also the module switches (and, for an ADMIN, the plan and invoice counter). */
+  getManagedSettings: () => request<StoreSettings>('/settings/manage', {}, 'admin'),
   updateStoreSettings: (data: Partial<StoreSettings>) =>
     request<StoreSettings>('/settings', { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
   validateCoupon: (data: { code: string; orderAmount: number; channel?: string }) =>

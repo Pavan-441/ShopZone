@@ -50,7 +50,7 @@ export class UsersService {
     if (!existing) throw new NotFoundException(`User not found with ID ${id}`);
 
     const email = dto.email.trim().toLowerCase();
-    const conflict = await this.prisma.user.findUnique({ where: { email } });
+    const conflict = await this.prisma.user.findFirst({ where: { email } });
     if (conflict && Number(conflict.id) !== id) {
       throw new ConflictException('Email already in use by another account');
     }
@@ -181,7 +181,7 @@ export class UsersService {
     }
 
     const email = dto.email.trim().toLowerCase();
-    const conflict = await this.prisma.user.findUnique({ where: { email } });
+    const conflict = await this.prisma.user.findFirst({ where: { email } });
     if (conflict) {
       throw new ConflictException('Email already in use by another account');
     }

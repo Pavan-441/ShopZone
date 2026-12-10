@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { assertRecordsInStore } from '../common/store-refs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePurchaseBillDto, CreatePurchaseOrderDto } from './dto/purchase.dto';
 
@@ -21,6 +22,11 @@ export class PurchasesService {
   async createOrder(dto: CreatePurchaseOrderDto, userId?: number) {
     const supplier = await this.prisma.supplier.findFirst({ where: { id: dto.supplierId, active: true } });
     if (!supplier) throw new NotFoundException(`Supplier not found with ID ${dto.supplierId}`);
+
+    // The products on the order must be this store's own.
+    await assertRecordsInStore('Product', dto.items.map((i) => i.productId), (ids) =>
+      this.prisma.product.count({ where: { id: { in: ids } } }),
+    );
 
     const totalEstimated = dto.items.reduce((s, i) => s + i.orderedQty * i.expectedRate, 0);
     const poNumber = `PO-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;

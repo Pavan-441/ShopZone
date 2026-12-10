@@ -10,7 +10,7 @@ datasource db {
 model User {
   id        BigInt    @id @default(autoincrement())
   storeId   BigInt    @default(1) @map("store_id")
-  email     String?   @unique(map: "UKob8kqyqqgmefl0aco34akdtpe") @db.VarChar(255)
+  email     String?   @db.VarChar(255)
   name      String    @db.VarChar(50)
   password  String?   @db.VarChar(255)
   role           String          @default("CUSTOMER") @db.VarChar(20)
@@ -32,6 +32,8 @@ model User {
   returnRequests ReturnRequest[]
   wishlistItems  WishlistItem[]
 
+  // The same email can hold a separate account in every store; nothing is shared between stores.
+  @@unique([storeId, email])
   @@map("user")
 }
 
@@ -59,8 +61,8 @@ model Product {
   price          Float
   wholesalePrice Float?          @map("wholesale_price")
   minB2bQty      Int             @default(1) @map("min_b2b_qty")
-  sku            String?         @unique @db.VarChar(50)
-  barcode        String?         @unique @db.VarChar(64)
+  sku            String?         @db.VarChar(50)
+  barcode        String?         @db.VarChar(64)
   unit                String          @default("PCS") @db.VarChar(20)
   secondaryUnit       String?         @map("secondary_unit") @db.VarChar(20)
   conversionFactor    Int             @default(1) @map("conversion_factor")
@@ -85,6 +87,8 @@ model Product {
   returnItems         ReturnItem[]
   wishlistItems       WishlistItem[]
 
+  @@unique([storeId, sku])
+  @@unique([storeId, barcode])
   @@index([preferredSupplierId])
   @@map("products")
 }
@@ -160,7 +164,7 @@ model Address {
 model Order {
   id                     BigInt      @id @default(autoincrement())
   storeId                BigInt      @default(1) @map("store_id")
-  orderNumber            String?     @unique @map("order_number") @db.VarChar(30)
+  orderNumber            String?     @map("order_number") @db.VarChar(30)
   channel                String      @default("B2C") @db.VarChar(20)
   contactPhone           String      @map("contact_phone") @db.VarChar(20)
   orderDate              DateTime    @default(now()) @map("order_date") @db.DateTime(6)
@@ -195,6 +199,7 @@ model Order {
   returnRequests         ReturnRequest[]
   user                   User        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
 
+  @@unique([storeId, orderNumber])
   @@index([userId], map: "FKel9kyl84ego2otj2accfd8mr7")
   @@map("orders")
 }
@@ -239,6 +244,7 @@ model OrderItemBatchAllocation {
 
 model StockMovement {
   id            BigInt        @id @default(autoincrement())
+  storeId       BigInt        @default(1) @map("store_id")
   productId     BigInt        @map("product_id")
   batchId       BigInt?       @map("batch_id")
   movementType  String        @map("movement_type") @db.VarChar(30)
@@ -252,6 +258,7 @@ model StockMovement {
   product       Product       @relation(fields: [productId], references: [id])
   batch         ProductBatch? @relation(fields: [batchId], references: [id])
 
+  @@index([storeId])
   @@index([productId, createdAt])
   @@map("stock_movements")
 }
@@ -291,7 +298,8 @@ model Supplier {
 
 model PurchaseOrder {
   id             BigInt              @id @default(autoincrement())
-  poNumber       String              @unique @map("po_number") @db.VarChar(30)
+  storeId        BigInt              @default(1) @map("store_id")
+  poNumber       String              @map("po_number") @db.VarChar(30)
   supplierId     BigInt              @map("supplier_id")
   status         String              @default("DRAFT") @db.VarChar(20)
   expectedDate   DateTime?           @map("expected_date") @db.Date
@@ -303,6 +311,8 @@ model PurchaseOrder {
   items          PurchaseOrderItem[]
   purchaseBills  PurchaseBill[]
 
+  @@unique([storeId, poNumber])
+  @@index([storeId])
   @@index([supplierId])
   @@map("purchase_orders")
 }
@@ -324,7 +334,8 @@ model PurchaseOrderItem {
 
 model PurchaseBill {
   id              BigInt             @id @default(autoincrement())
-  billNumber      String             @unique @map("bill_number") @db.VarChar(30)
+  storeId         BigInt             @default(1) @map("store_id")
+  billNumber      String             @map("bill_number") @db.VarChar(30)
   supplierBillNo  String             @map("supplier_bill_no") @db.VarChar(50)
   supplierId      BigInt             @map("supplier_id")
   purchaseOrderId BigInt?            @map("purchase_order_id")
@@ -344,6 +355,8 @@ model PurchaseBill {
   purchaseOrder   PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id])
   items           PurchaseBillItem[]
 
+  @@unique([storeId, billNumber])
+  @@index([storeId])
   @@index([supplierId])
   @@index([purchaseOrderId])
   @@map("purchase_bills")
@@ -423,7 +436,7 @@ model StoreSettings {
 model Coupon {
   id             BigInt    @id @default(autoincrement())
   storeId        BigInt    @default(1) @map("store_id")
-  code           String    @unique @db.VarChar(40)
+  code           String    @db.VarChar(40)
   type           String    @default("PERCENT") @db.VarChar(20)
   value          Float
   minOrderAmount Float     @default(0) @map("min_order_amount")
@@ -435,6 +448,7 @@ model Coupon {
   channel        String    @default("ALL") @db.VarChar(20)
   active         Boolean   @default(true)
 
+  @@unique([storeId, code])
   @@map("coupons")
 }
 
@@ -480,7 +494,7 @@ model PosShift {
 model PosBill {
   id                     BigInt        @id @default(autoincrement())
   storeId                BigInt        @default(1) @map("store_id")
-  billNumber             String        @unique @map("bill_number") @db.VarChar(30)
+  billNumber             String        @map("bill_number") @db.VarChar(30)
   shiftId                BigInt        @map("shift_id")
   customerId             BigInt?       @map("customer_id")
   customerName           String?       @map("customer_name") @db.VarChar(120)
@@ -513,6 +527,7 @@ model PosBill {
   payments               PosPayment[]
   returnRequests         ReturnRequest[]
 
+  @@unique([storeId, billNumber])
   @@index([shiftId, status])
   @@index([customerId])
   @@map("pos_bills")
@@ -559,7 +574,7 @@ model PosPayment {
 model ReturnRequest {
   id           BigInt       @id @default(autoincrement())
   storeId      BigInt       @default(1) @map("store_id")
-  returnNumber String       @unique @map("return_number") @db.VarChar(30)
+  returnNumber String       @map("return_number") @db.VarChar(30)
   orderId      BigInt?      @map("order_id")
   posBillId    BigInt?      @map("pos_bill_id")
   userId       BigInt       @map("user_id")
@@ -576,6 +591,7 @@ model ReturnRequest {
   user         User         @relation(fields: [userId], references: [id])
   items        ReturnItem[]
 
+  @@unique([storeId, returnNumber])
   @@index([userId])
   @@index([orderId])
   @@index([posBillId])

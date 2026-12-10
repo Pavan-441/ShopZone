@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { AddressesModule } from './addresses/addresses.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -6,6 +7,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { StoreContextInterceptor } from './common/store-context.interceptor';
 import { CartModule } from './cart/cart.module';
 import { ContactModule } from './contact/contact.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -52,6 +54,6 @@ import { WishlistModule } from './wishlist/wishlist.module';
     WishlistModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_INTERCEPTOR, useClass: StoreContextInterceptor }],
 })
 export class AppModule {}

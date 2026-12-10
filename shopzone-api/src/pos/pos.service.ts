@@ -9,6 +9,7 @@ import {
 import * as crypto from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { assertRecordsInStore } from '../common/store-refs';
 import { PrismaService } from '../prisma/prisma.service';
 import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
@@ -173,7 +174,7 @@ export class PosService {
 
     const email = dto.email?.trim().toLowerCase() || null;
     if (email) {
-      const existingEmail = await this.prisma.user.findUnique({ where: { email } });
+      const existingEmail = await this.prisma.user.findFirst({ where: { email } });
       if (existingEmail) {
         throw new ConflictException(`A profile with email ${email} already exists`);
       }
@@ -437,6 +438,10 @@ export class PosService {
       couponDiscount,
     );
 
+    // The customer on a bill (whose credit account may be charged) must be one of this store's own.
+    if (dto.customerId) {
+      await assertRecordsInStore('Customer', [dto.customerId], (ids) => this.prisma.user.count({ where: { id: { in: ids } } }));
+    }
     const isHold = Boolean(dto.hold);
     const rawPayments = dto.payments ?? [];
     const immediatePaid = r2(

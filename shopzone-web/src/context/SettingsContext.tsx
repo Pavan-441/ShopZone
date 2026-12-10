@@ -70,15 +70,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const { admin, user } = useAuth();
   const activeStoreId = admin?.storeId ?? user?.storeId ?? null;
+  const isStaff = admin !== null;
 
   const refreshSettings = useCallback(async () => {
+    // Visitors and customers only get the public subset; the module switches and the plan are for signed-in staff.
+    const load = isStaff ? api.getManagedSettings : api.getStoreSettings;
     try {
-      const s = await api.getStoreSettings();
-      setSettings(s);
+      setSettings(await load());
     } catch {
       // keep default flags if backend is unreachable during initial render
     }
-  }, []);
+  }, [isStaff]);
 
   useEffect(() => {
     void refreshSettings();

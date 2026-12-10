@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProductImage } from '../components/ProductImage';
+import { ThermalPrintPortal, ThermalReceipt } from './ThermalReceipt';
 import { useLang } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
@@ -1246,7 +1247,7 @@ export function AdminPosPage() {
       {/* Printable 80mm Thermal / A4 Receipt Modal */}
       {receiptBill && (
         <div className="backdrop" role="dialog" aria-modal="true">
-          <div className={`modal ${receiptMode === 'thermal' ? 'thermal-sheet' : 'a4-sheet'}`} style={{ maxWidth: receiptMode === 'thermal' ? 340 : 720 }}>
+          <div className={`modal ${receiptMode === 'thermal' ? '' : 'a4-sheet'}`} style={{ maxWidth: receiptMode === 'thermal' ? 380 : 720 }}>
             <div className="card-head no-print wrap">
               <h3>{receiptMode === 'thermal' ? '80mm Thermal Receipt' : 'A4 Tax Invoice'}</h3>
               <div className="row" style={{ gap: 6 }}>
@@ -1283,60 +1284,12 @@ export function AdminPosPage() {
             </div>
 
             {receiptMode === 'thermal' ? (
-              <div className="card-body stack" style={{ fontFamily: 'monospace', fontSize: '0.82rem', gap: 6 }}>
-                <div style={{ textAlign: 'center' }}>
-                  <strong style={{ fontSize: '1rem' }}>{settings?.storeName || 'SHOPZONE'}</strong>
-                  {settings?.tagline && <div>{settings.tagline}</div>}
-                  {settings?.address && <div>{settings.address}</div>}
-                  {settings?.phone && <div>Ph: {settings.phone}</div>}
-                  {settings?.gstin && <div>GSTIN: {settings.gstin}</div>}
-                  <div style={{ marginTop: 4 }}>--------------------------------</div>
-                  <strong>TAX INVOICE: {receiptBill.billNumber}</strong>
-                  <div>{new Date(receiptBill.createdAt).toLocaleString()}</div>
-                  {receiptBill.customerName && <div>To: {receiptBill.customerName}</div>}
-                  {receiptBill.customerPhone && <div>Ph: {receiptBill.customerPhone}</div>}
-                  {receiptBill.buyerGstin && <div>Buyer GSTIN: {receiptBill.buyerGstin}</div>}
+              <>
+                <div className="tr-stage">
+                  <ThermalReceipt bill={receiptBill} store={settings} />
                 </div>
-                <div>--------------------------------</div>
-                {receiptBill.items.map((item) => (
-                  <div key={item.id}>
-                    <div className="spread">
-                      <span>{item.productName}</span>
-                      <span>{formatINR(item.lineTotal)}</span>
-                    </div>
-                    <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>
-                      {item.qty} × {formatINR(item.unitPrice)}
-                      {item.hsnCode ? ` · HSN ${item.hsnCode}` : ''}
-                      {item.gstRate > 0 ? ` · GST ${item.gstRate}%` : ''}
-                    </div>
-                  </div>
-                ))}
-                <div>--------------------------------</div>
-                <div className="spread"><span>Taxable</span><span>{formatINR(receiptBill.subtotal)}</span></div>
-                {receiptBill.discountAmount > 0 && (
-                  <div className="spread"><span>Discount</span><span>−{formatINR(receiptBill.discountAmount)}</span></div>
-                )}
-                {receiptBill.cgstAmount > 0 && <div className="spread"><span>CGST</span><span>{formatINR(receiptBill.cgstAmount)}</span></div>}
-                {receiptBill.sgstAmount > 0 && <div className="spread"><span>SGST</span><span>{formatINR(receiptBill.sgstAmount)}</span></div>}
-                {receiptBill.igstAmount > 0 && <div className="spread"><span>IGST</span><span>{formatINR(receiptBill.igstAmount)}</span></div>}
-                <div className="spread" style={{ fontSize: '0.95rem' }}>
-                  <strong>TOTAL</strong><strong>{formatINR(receiptBill.totalAmount)}</strong>
-                </div>
-                <div>--------------------------------</div>
-                {receiptBill.payments.map((p) => (
-                  <div key={p.id} className="spread">
-                    <span>{p.method === 'KHATA_CREDIT' ? 'Baaki (Khata)' : `Paid (${p.method})`}</span>
-                    <span>{formatINR(p.amount)}</span>
-                  </div>
-                ))}
-                {(receiptBill.dueAmount ?? 0) > 0 && (
-                  <div className="spread"><strong>BAAKI DUE</strong><strong>{formatINR(receiptBill.dueAmount ?? 0)}</strong></div>
-                )}
-                {settings?.upiId && <div style={{ textAlign: 'center', marginTop: 4 }}>UPI: {settings.upiId}</div>}
-                {settings?.footerNote && (
-                  <div style={{ textAlign: 'center', marginTop: 4, fontSize: '0.75rem' }}>{settings.footerNote}</div>
-                )}
-              </div>
+                <ThermalPrintPortal bill={receiptBill} store={settings} />
+              </>
             ) : (
               <div className="card-body stack" style={{ gap: 12 }}>
                 <div className="spread" style={{ borderBottom: '2px solid var(--border-strong)', paddingBottom: 10 }}>

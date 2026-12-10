@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
+import { DEFAULT_STORE_ID, currentStoreId } from '../common/store-context';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -11,10 +12,21 @@ import { SettingsService, UpdateStoreSettingsDto } from './settings.service';
 export class SettingsController {
   constructor(private readonly settingsService: SettingsService) {}
 
+  /** Public: only the fields a storefront and a receipt need. The full row is `GET /settings/manage`. */
   @Get()
-  get(@Headers('x-store-id') storeHeader?: string) {
-    const storeId = storeHeader && Number(storeHeader) > 0 ? Number(storeHeader) : 1;
-    return this.settingsService.get(storeId);
+  get() {
+    const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
+    return this.settingsService.getPublic(storeId);
+  }
+
+  @Get('manage')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  manage(@CurrentUser() caller: AuthUser) {
+    return this.settingsService.getForStaff(
+      caller.storeId ?? DEFAULT_STORE_ID,
+      caller.role,
+    );
   }
 
   @Put()

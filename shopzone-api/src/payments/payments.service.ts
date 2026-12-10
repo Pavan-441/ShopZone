@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import {
   DEFAULT_PAYMENT_MODE,
   PaymentMode,
@@ -90,7 +90,9 @@ export class PaymentsService {
 
   constructor(
     config: ConfigService,
-    private readonly prisma: PrismaService,
+    // Payment ids and Razorpay order ids are unique across all stores, and the webhook has no store, so the
+    // replay checks look at every store's orders.
+    private readonly prisma: PlatformPrismaService,
   ) {
     this.mode =
       parsePaymentMode(config.get<string>('PAYMENT_MODE')) ??

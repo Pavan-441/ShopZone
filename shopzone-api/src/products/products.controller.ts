@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  Headers,
   Param,
   ParseIntPipe,
   Post,
@@ -20,14 +19,15 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { ProductDto } from './dto/product.dto';
 import { ProductsService } from './products.service';
+import { DEFAULT_STORE_ID, currentStoreId } from '../common/store-context';
 
 @Controller('products')
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Get()
-  findAll(@Headers('x-store-id') storeHeader?: string) {
-    const storeId = storeHeader && Number(storeHeader) > 0 ? Number(storeHeader) : 1;
+  findAll() {
+    const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
     return this.productsService.findAll(storeId);
   }
 
@@ -60,7 +60,10 @@ export class ProductsController {
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
-  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() caller: AuthUser) {
+  remove(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() caller: AuthUser,
+  ) {
     return this.productsService.remove(id, caller);
   }
 }

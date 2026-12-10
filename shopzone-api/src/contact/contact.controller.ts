@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { DEFAULT_STORE_ID, currentStoreId } from '../common/store-context';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -13,8 +14,8 @@ export class ContactController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Post()
-  async submit(@Body() dto: ContactDto, @Headers('x-store-id') storeHeader?: string) {
-    const storeId = storeHeader && /^\d+$/.test(storeHeader) ? Number(storeHeader) : 1;
+  async submit(@Body() dto: ContactDto) {
+    const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
     await this.prisma.contact.create({
       data: {
         storeId: BigInt(storeId),

@@ -7,7 +7,10 @@ export interface AuthUser {
   email: string;
   name: string;
   role: Role;
+  /** The store this request works in. */
   storeId?: number;
+  /** The store the account itself belongs to. Differs from `storeId` only when the platform owner is helping another store. */
+  homeStoreId?: number;
   customRoleId?: number | null;
   customRoleName?: string | null;
   customRolePermissions?: Partial<StaffModuleFlags> | null;

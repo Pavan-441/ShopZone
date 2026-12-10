@@ -1,18 +1,18 @@
 import {
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { Role } from '../common/enums/role.enum';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { DEFAULT_FEATURE_FLAGS, FeatureFlags, PLAN_PRESETS } from '../settings/settings.service';
 import { CreateTenantDto, UpdateTenantDto } from './dto/tenants.dto';
 
 @Injectable()
 export class TenantsService {
-  constructor(private readonly prisma: PrismaService) {}
+  // Creating and managing stores is the one job that is about every store, so it uses the platform client.
+  constructor(private readonly prisma: PlatformPrismaService) {}
 
   private assertSuperAdmin(callerStoreId = 1, callerRole?: string) {
     if (callerRole !== Role.ADMIN || callerStoreId !== 1) {
@@ -54,11 +54,9 @@ export class TenantsService {
   async createTenant(dto: CreateTenantDto, callerStoreId = 1, callerRole?: string) {
     this.assertSuperAdmin(callerStoreId, callerRole);
 
+    // A new store starts with no accounts, and the same email may hold an account in several stores, so there is
+    // nothing to clash with.
     const email = dto.adminEmail.trim().toLowerCase();
-    const existing = await this.prisma.user.findUnique({ where: { email } });
-    if (existing) {
-      throw new ConflictException(`Email ${email} is already registered`);
-    }
 
     const planUpper = (dto.subscriptionPlan ?? 'GOLD').trim().toUpperCase();
     const plan =

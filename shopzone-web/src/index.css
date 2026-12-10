@@ -125,11 +125,6 @@ code {
     max-height: none !important;
     width: 100% !important;
   }
-  .thermal-sheet {
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-  }
   .a4-sheet {
     width: 100% !important;
     max-width: 100% !important;

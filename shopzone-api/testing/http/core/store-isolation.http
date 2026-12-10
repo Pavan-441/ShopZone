@@ -1,0 +1,947 @@
+### ============================================================
+### STORE ISOLATION (several stores, one database)
+### ============================================================
+### Every store's data lives in the same database, tagged with its `store_id`. A signed-in person only ever works
+### inside the store of their own account; the browser cannot change that. These cases prove it.
+### Rules covered: separate accounts per store, other stores' ids are "not found", lists never mix, the public
+### storefront follows the store header, and the platform owner (an ADMIN of store 1) can open any store for support.
+### ============================================================
+
+@baseUrl = http://localhost:8080
+
+# Two stores that already exist (store 2 is created by the platform owner with POST /tenants), each with:
+#   - an ADMIN account (store 1's admin is the platform owner),
+#   - one customer account, and
+#   - at least one product, one order and one supplier, so there is something to try to reach.
+@store1AdminToken = replace-with-store-1-admin-jwt
+@store2AdminToken = replace-with-store-2-admin-jwt
+@store1CustomerToken = replace-with-store-1-customer-jwt
+@store2CustomerToken = replace-with-store-2-customer-jwt
+
+# Ids that belong to STORE 2 (read them from store 2's own lists, section A). Cases in sections C and D use them with
+# STORE 1's logins and must be refused. Do the same the other way round by swapping the tokens and using store 1 ids.
+@store2ProductId = replace-with-a-store-2-product-id
+@store2OrderId = replace-with-a-store-2-order-id
+@store2CustomerId = replace-with-a-store-2-customer-id
+@store2SupplierId = replace-with-a-store-2-supplier-id
+@store2CouponId = replace-with-a-store-2-coupon-id
+@store2AddressId = replace-with-a-store-2-address-id
+@store2BillId = replace-with-a-store-2-purchase-bill-id
+@store2RoleId = replace-with-a-store-2-custom-role-id
+
+# For section H (a new store): the id H1 returns, and the tokens H2 and H5 return.
+@newStoreId = replace-with-the-new-store-id
+@newStoreAdminToken = replace-with-new-store-admin-jwt
+@newShopperToken = replace-with-new-shopper-jwt
+
+# Run the sections top to bottom. Section F registers accounts: use a fresh email each run.
+# Nothing here changes data except F (new accounts) and the "refused" attempts, which must change nothing.
+
+### ============================================================
+### A. EACH STORE SEES ONLY ITS OWN DATA
+### Read the ids the later sections need from these lists.
+### ============================================================
+
+### A1. Store 1 staff list products
+# Description: Store 1 lists its products
+# Expected: 200 OK; every product has storeId 1 and none belongs to store 2
+# Dependencies: Valid store1AdminToken
+GET {{baseUrl}}/products
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### A2. Store 2 staff list products
+# Description: Store 2 lists its products
+# Expected: 200 OK; every product has storeId 2 and none belongs to store 1; note an id for @store2ProductId
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/products
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### A3. Store 2 staff list orders
+# Description: Store 2 lists its orders
+# Expected: 200 OK; every order has storeId 2; note an id for @store2OrderId
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/orders
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### A4. Store 2 staff list suppliers
+# Description: Store 2 lists its suppliers
+# Expected: 200 OK; every supplier has storeId 2; note an id for @store2SupplierId
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/suppliers
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### A5. Store 1 staff list orders
+# Description: Store 1 lists its orders
+# Expected: 200 OK; no order of store 2 appears (compare with A3)
+# Dependencies: Valid store1AdminToken
+GET {{baseUrl}}/orders
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### A6. Store 1 staff list customers
+# Description: Store 1 lists its users
+# Expected: 200 OK; no account of store 2 appears
+# Dependencies: Valid store1AdminToken
+GET {{baseUrl}}/users
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### ============================================================
+### B. THE PUBLIC STOREFRONT FOLLOWS THE STORE HEADER
+### Nobody is signed in; `x-store-id` picks which store is browsed (the first store when it is missing).
+### ============================================================
+
+### B1. Browse store 1
+# Description: Public product list for store 1
+# Expected: 200 OK with store 1 products only
+# Dependencies: None
+GET {{baseUrl}}/products
+x-store-id: 1
+Content-Type: application/json
+
+###
+
+### B2. Browse store 2
+# Description: Public product list for store 2
+# Expected: 200 OK with store 2 products only
+# Dependencies: None
+GET {{baseUrl}}/products
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### B3. Store 2 product on store 1's storefront
+# Description: Ask store 1's storefront for a store-2 product id
+# Expected: 404 Not Found
+# Dependencies: @store2ProductId set
+GET {{baseUrl}}/products/{{store2ProductId}}
+x-store-id: 1
+Content-Type: application/json
+
+###
+
+### B4. Store 2 product on its own storefront
+# Description: Ask store 2's storefront for its own product
+# Expected: 200 OK with the product
+# Dependencies: @store2ProductId set
+GET {{baseUrl}}/products/{{store2ProductId}}
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### B5. Settings of each store
+# Description: Public store settings for store 2
+# Expected: 200 OK with store 2's own public fields (id 2: name, contact details, UPI id). No plan, rent, feature flags or role permissions
+# Dependencies: None
+GET {{baseUrl}}/settings
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### B5b. Staff settings of each store
+# Description: Store 2's admin opens the full settings view
+# Expected: 200 OK with id 2 and featureFlags/rolePermissions. Store 1's token with no header returns id 1
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/settings/manage
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### ============================================================
+### C. STORE 1'S LOGIN CANNOT REACH STORE 2'S RECORDS (staff)
+### Each attempt must be refused: the record is simply not found in store 1. Nothing may change in store 2.
+### ============================================================
+
+### C1. Read an order (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+GET {{baseUrl}}/orders/{{store2OrderId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C2. Change an order status (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+PUT {{baseUrl}}/orders/{{store2OrderId}}/status
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "status": "PROCESSING"
+}
+
+###
+
+### C3. Cancel an order (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+POST {{baseUrl}}/orders/{{store2OrderId}}/cancel
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "reason": "isolation probe"
+}
+
+###
+
+### C4. Read a product (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+GET {{baseUrl}}/products/{{store2ProductId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C5. Change a product (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+PUT {{baseUrl}}/products/{{store2ProductId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "name": "HACKED",
+  "price": 1,
+  "category": "x"
+}
+
+###
+
+### C6. Delete a product (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+DELETE {{baseUrl}}/products/{{store2ProductId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C7. Read a supplier ledger (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+GET {{baseUrl}}/suppliers/{{store2SupplierId}}/ledger
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C8. Change a supplier (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+PUT {{baseUrl}}/suppliers/{{store2SupplierId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "name": "HACKED",
+  "phone": "9999999999"
+}
+
+###
+
+### C9. Delete a coupon (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+DELETE {{baseUrl}}/coupons/{{store2CouponId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C10. Read a customer (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+GET {{baseUrl}}/users/{{store2CustomerId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C11. Deactivate a customer (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+PUT {{baseUrl}}/users/{{store2CustomerId}}/status
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "active": false
+}
+
+###
+
+### C12. Open a customer's credit account (store 1 staff, store 2 record)
+# Description: Try it with store 1's staff login
+# Expected: 404 Not Found; the store-2 record is unchanged
+# Dependencies: Valid store1AdminToken; the store-2 id from section A
+GET {{baseUrl}}/admin/khata/{{store2CustomerId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### C13. Stock adjustment with a store-2 batch id
+# Description: Put a store-2 batch id in the body
+# Expected: 404 Not Found; store 2's stock is unchanged
+# Dependencies: Valid store1AdminToken; a store-2 batch id
+POST {{baseUrl}}/inventory/adjust
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "batchId": 0,
+  "qtyDelta": 1,
+  "notes": "isolation probe (replace 0 with a store-2 batch id)"
+}
+
+###
+
+### C14. Purchase order for a store-2 supplier
+# Description: Put a store-2 supplier and product in the body
+# Expected: 404 Not Found; no purchase order is created
+# Dependencies: Valid store1AdminToken
+POST {{baseUrl}}/purchases/orders
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": {{store2SupplierId}},
+  "items": [{ "productId": {{store2ProductId}}, "orderedQty": 1, "expectedRate": 1 }]
+}
+
+###
+
+### C15. Staff with a list of a store-2 customer
+# Description: Ask for a store-2 customer's orders
+# Expected: 200 OK with an empty list []; no order of store 2 is shown
+# Dependencies: Valid store1AdminToken
+GET {{baseUrl}}/orders/user/{{store2CustomerId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### ============================================================
+### D. STORE 1'S CUSTOMER CANNOT REACH STORE 2'S RECORDS
+### ============================================================
+
+### D1. Read an order (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 404 Not Found; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+GET {{baseUrl}}/orders/{{store2OrderId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+###
+
+### D2. Cancel an order (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 404 Not Found; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+POST {{baseUrl}}/orders/{{store2OrderId}}/cancel
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+{
+  "reason": "isolation probe"
+}
+
+###
+
+### D3. Read another customer (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 403 Forbidden; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+GET {{baseUrl}}/users/{{store2CustomerId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+###
+
+### D4. Change another customer's address (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 404 Not Found; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+PUT {{baseUrl}}/addresses/{{store2AddressId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+{
+  "fullName": "HACKED",
+  "phone": "9999999999",
+  "street": "x street",
+  "city": "x",
+  "state": "x",
+  "pinCode": "500001"
+}
+
+###
+
+### D5. Delete another customer's address (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 404 Not Found; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+DELETE {{baseUrl}}/addresses/{{store2AddressId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+###
+
+### D6. Read another customer's cart (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 403 Forbidden; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+GET {{baseUrl}}/cartitems/user/{{store2CustomerId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+###
+
+### D7. Save a store-2 product to the wishlist (store 1 customer, store 2 record)
+# Description: Try it with a store-1 customer login
+# Expected: 404 Not Found; nothing of store 2 is returned or changed
+# Dependencies: Valid store1CustomerToken; the store-2 id from section A
+POST {{baseUrl}}/wishlist/{{store2ProductId}}
+Authorization: Bearer {{store1CustomerToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### D8. Browse another store with a header while signed in
+# Description: A signed-in store-1 customer sends x-store-id 2
+# Expected: 200 OK, but the products are store 1's: the header cannot move a signed-in person to another store
+# Dependencies: Valid store1CustomerToken
+GET {{baseUrl}}/products
+Authorization: Bearer {{store1CustomerToken}}
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### D9. Staff of store 2 send the store 1 header
+# Description: A store-2 admin sends x-store-id 1
+# Expected: 200 OK, but the orders are store 2's: only the platform owner may name another store
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/orders
+Authorization: Bearer {{store2AdminToken}}
+x-store-id: 1
+Content-Type: application/json
+
+###
+
+### ============================================================
+### E. THE PLATFORM OWNER CAN SUPPORT ANY STORE
+### The platform owner is an ADMIN of store 1. Naming a store with x-store-id works inside that store; changes are logged.
+### ============================================================
+
+### E1. Open store 2 as the platform owner
+# Description: List orders with the platform owner's login and x-store-id 2
+# Expected: 200 OK with store 2's orders only
+# Dependencies: Valid store1AdminToken (platform owner)
+GET {{baseUrl}}/orders
+Authorization: Bearer {{store1AdminToken}}
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### E2. Open a store-2 order as the platform owner
+# Description: Read one store-2 order
+# Expected: 200 OK with the order
+# Dependencies: Valid store1AdminToken; @store2OrderId set
+GET {{baseUrl}}/orders/{{store2OrderId}}
+Authorization: Bearer {{store1AdminToken}}
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### E3. Without the header the platform owner is in store 1
+# Description: Read the same store-2 order with no header
+# Expected: 404 Not Found
+# Dependencies: Valid store1AdminToken; @store2OrderId set
+GET {{baseUrl}}/orders/{{store2OrderId}}
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### E4. A store that does not exist
+# Description: The platform owner names store 999
+# Expected: 404 Not Found "Store 999 not found"
+# Dependencies: Valid store1AdminToken (platform owner)
+GET {{baseUrl}}/products
+Authorization: Bearer {{store1AdminToken}}
+x-store-id: 999
+Content-Type: application/json
+
+###
+
+### E5. The list of stores
+# Description: The platform owner lists every store
+# Expected: 200 OK with all stores
+# Dependencies: Valid store1AdminToken (platform owner)
+GET {{baseUrl}}/tenants
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### E6. A store admin cannot list stores
+# Description: A store-2 admin lists the stores
+# Expected: 403 Forbidden "Only Platform Super Admin can access this resource"
+# Dependencies: Valid store2AdminToken
+GET {{baseUrl}}/tenants
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### ============================================================
+### E2. THE PLATFORM OWNER'S CHANGES ARE RECORDED
+### A change made inside another store is written to that store's audit log before it runs. Reading is not recorded.
+### ============================================================
+
+### E7. Change something inside store 2 as the platform owner
+# Description: Create a coupon in store 2 with the platform owner's login and x-store-id 2
+# Expected: 201 Created
+# Dependencies: Valid store1AdminToken (platform owner)
+POST {{baseUrl}}/coupons
+Authorization: Bearer {{store1AdminToken}}
+x-store-id: 2
+Content-Type: application/json
+
+{
+  "code": "SUPPORT-PROBE",
+  "type": "PERCENT",
+  "value": 3
+}
+
+###
+
+### E8. Store 2 reads its audit log
+# Description: Store 2's own admin lists the audit log
+# Expected: 200 OK; the list contains an entry with action PLATFORM_SUPPORT_CHANGE naming the POST /coupons request
+# Dependencies: E7 done; valid store2AdminToken
+GET {{baseUrl}}/admin/audit
+Authorization: Bearer {{store2AdminToken}}
+Content-Type: application/json
+
+###
+
+### E9. Store 1 does not see it
+# Description: The platform owner lists store 1's audit log (no header)
+# Expected: 200 OK; no PLATFORM_SUPPORT_CHANGE entry for the coupon
+# Dependencies: E7 done; valid store1AdminToken
+GET {{baseUrl}}/admin/audit
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+###
+
+### E10. Tidy up
+# Description: Remove the coupon again (also a recorded change)
+# Expected: 200 OK
+# Dependencies: E7 done; the coupon id from E7
+DELETE {{baseUrl}}/coupons/{{store2CouponId}}
+Authorization: Bearer {{store1AdminToken}}
+x-store-id: 2
+Content-Type: application/json
+
+###
+
+### ============================================================
+### E3. IDS INSIDE A REQUEST BODY MUST BELONG TO THE SAME STORE
+### Store 1's login names a store-2 record in the body of a request. Every one is refused and nothing is stored.
+### ============================================================
+
+### E11. POS bill for another store's customer (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "customerId": {{store2CustomerId}},
+  "items": [{ "productId": 1, "qty": 1 }],
+  "payments": [{ "method": "CASH", "amount": 1 }]
+}
+
+###
+
+### E12. POS bill with another store's product (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "items": [{ "productId": {{store2ProductId}}, "qty": 1 }],
+  "payments": [{ "method": "CASH", "amount": 1 }]
+}
+
+###
+
+### E13. Scheme on another store's product (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/schemes
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "name": "isolation probe",
+  "productId": {{store2ProductId}},
+  "ruleType": "QTY_SLAB_DISCOUNT",
+  "minQty": 2,
+  "discountPct": 5
+}
+
+###
+
+### E14. Purchase order with another store's product (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/purchases/orders
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "items": [{ "productId": {{store2ProductId}}, "orderedQty": 1, "expectedRate": 1 }]
+}
+
+###
+
+### E15. Draft purchase order with another store's product (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/analytics/copilot/draft-po
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "items": [{ "productId": {{store2ProductId}}, "orderedQty": 1, "expectedRate": 1 }]
+}
+
+###
+
+### E16. Supplier payment against another store's purchase bill (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/suppliers/1/payments
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "amount": 1,
+  "paymentMode": "CASH",
+  "purchaseBillId": {{store2BillId}}
+}
+
+###
+
+### E17. Staff member with another store's custom role (store 1 login)
+# Description: Send the store-2 id in the body
+# Expected: 404 Not Found; nothing is created and nothing of store 2 is linked
+# Dependencies: Valid store1AdminToken (supplier 1 and product 1 are store 1's own); the store-2 id from section A
+POST {{baseUrl}}/users/staff
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "name": "Probe Staff",
+  "email": "probe-staff@example.test",
+  "password": "Tmp-Staff-1",
+  "role": "CASHIER",
+  "customRoleId": {{store2RoleId}}
+}
+
+###
+
+### ============================================================
+### H. A NEW STORE, FROM NOTHING
+### What the platform owner does to rent the software to a new shop, and what the shop can then do.
+### ============================================================
+
+### H1. Create the store
+# Description: The platform owner creates a store with its first admin
+# Expected: 201 Created; the response names the new store id (use it for @newStoreId below) and the admin email
+# Dependencies: Valid store1AdminToken (platform owner)
+POST {{baseUrl}}/tenants
+Authorization: Bearer {{store1AdminToken}}
+Content-Type: application/json
+
+{
+  "storeName": "Example Mart",
+  "ownerName": "Example Owner",
+  "adminEmail": "owner@example-mart.test",
+  "adminPassword": "Tmp-Mart-Owner-1",
+  "subscriptionPlan": "GOLD",
+  "validDays": 30
+}
+
+###
+
+### H2. The new store's admin signs in
+# Description: Sign in with the admin created in H1
+# Expected: 200 OK; the token and the response carry the new storeId
+# Dependencies: H1 done
+POST {{baseUrl}}/auth/admin/login
+Content-Type: application/json
+
+{
+  "email": "owner@example-mart.test",
+  "password": "Tmp-Mart-Owner-1"
+}
+
+###
+
+### H3. The new store starts empty
+# Description: List products with the new admin's token (@newStoreAdminToken from H2)
+# Expected: 200 OK with an empty list []; none of store 1's products
+# Dependencies: H2 done
+GET {{baseUrl}}/products
+Authorization: Bearer {{newStoreAdminToken}}
+Content-Type: application/json
+
+###
+
+### H4. Add the first product
+# Description: Create a product with opening stock
+# Expected: 201 Created
+# Dependencies: H2 done
+POST {{baseUrl}}/products
+Authorization: Bearer {{newStoreAdminToken}}
+Content-Type: application/json
+
+{
+  "name": "First Product",
+  "price": 50,
+  "sku": "FIRST-1",
+  "gstRate": 0,
+  "initialStock": 10
+}
+
+###
+
+### H5. A shopper joins the new store
+# Description: Register on the new store's storefront (x-store-id is the new store id)
+# Expected: 201 Created with the new storeId
+# Dependencies: H1 done; @newStoreId set
+POST {{baseUrl}}/auth/register
+x-store-id: {{newStoreId}}
+Content-Type: application/json
+
+{
+  "name": "First Shopper",
+  "email": "shopper@example-mart.test",
+  "password": "Tmp-Shopper-1"
+}
+
+###
+
+### H6. The first order
+# Description: Add the product to the cart (POST /cartitems) and place a COD order with the shopper's token
+# Expected: 201 Created; the order number is ORD-<year>-00001 (every store counts its own orders from 1)
+# Dependencies: H4 and H5 done
+POST {{baseUrl}}/orders
+Authorization: Bearer {{newShopperToken}}
+Content-Type: application/json
+
+{
+  "userId": 0,
+  "shippingAddress": "12 Test Street, Hyderabad, Telangana - 500001",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+###
+
+### ============================================================
+### F. ONE EMAIL, A SEPARATE ACCOUNT IN EACH STORE
+### Use a fresh email for each run (replace shared-1@example.test).
+### ============================================================
+
+### F1. Register in store 1
+# Description: Create the account in store 1
+# Expected: 201 Created with storeId 1
+# Dependencies: The email is not yet used in store 1
+POST {{baseUrl}}/auth/register
+x-store-id: 1
+Content-Type: application/json
+
+{
+  "name": "Shared Person",
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-1"
+}
+
+###
+
+### F2. Register the same email in store 2
+# Description: The same email in another store
+# Expected: 201 Created with storeId 2 and a different userId from F1
+# Dependencies: F1 done
+POST {{baseUrl}}/auth/register
+x-store-id: 2
+Content-Type: application/json
+
+{
+  "name": "Shared Person",
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-2"
+}
+
+###
+
+### F3. Register the same email twice in store 2
+# Description: The same email again in the same store
+# Expected: 409 Conflict "User already exists with email shared-1@example.test"
+# Dependencies: F2 done
+POST {{baseUrl}}/auth/register
+x-store-id: 2
+Content-Type: application/json
+
+{
+  "name": "Shared Person",
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-1"
+}
+
+###
+
+### F4. Log in to store 1
+# Description: Log in with store 1's password and the store 1 header
+# Expected: 200 OK with the store-1 account (userId from F1)
+# Dependencies: F1 done
+POST {{baseUrl}}/auth/login
+x-store-id: 1
+Content-Type: application/json
+
+{
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-1"
+}
+
+###
+
+### F5. Log in to store 2
+# Description: Log in with store 2's password and the store 2 header
+# Expected: 200 OK with the store-2 account (userId from F2)
+# Dependencies: F2 done
+POST {{baseUrl}}/auth/login
+x-store-id: 2
+Content-Type: application/json
+
+{
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-2"
+}
+
+###
+
+### F6. Store 2's password on store 1
+# Description: Use store 2's password with the store 1 header
+# Expected: 401 Unauthorized "Invalid credentials"
+# Dependencies: F2 done
+POST {{baseUrl}}/auth/login
+x-store-id: 1
+Content-Type: application/json
+
+{
+  "email": "shared-1@example.test",
+  "password": "Tmp-Shared-2"
+}
+
+###
+
+### F7. Register in a store that does not exist
+# Description: Register with x-store-id 9999
+# Expected: 400 Bad Request "Unknown store 9999"
+# Dependencies: None
+POST {{baseUrl}}/auth/register
+x-store-id: 9999
+Content-Type: application/json
+
+{
+  "name": "Nowhere",
+  "email": "nowhere-1@example.test",
+  "password": "Tmp-Shared-1"
+}
+
+###
+
+### F8. Register without a header
+# Description: Register with no store header
+# Expected: 201 Created in the first store (store 1)
+# Dependencies: The email is not yet used in store 1
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Default Store",
+  "email": "shared-2@example.test",
+  "password": "Tmp-Shared-1"
+}
+
+###
+
+### ============================================================
+### G. THINGS NO REQUEST CAN SHOW (manual checks)
+### ============================================================
+
+# 1. Start-up refuses a table with no isolation rule: add a model to prisma/schema.prisma without adding it to SCOPE_RULES in
+#    src/prisma/store-scope.ts, run `npm run build && node dist/main`, and expect
+#    "Store isolation: no rule for <Model>. Add it to SCOPE_RULES in prisma/store-scope.ts."
+# 2. A database call made with no store set is refused: nothing in the API does this on purpose, so it can only be seen in
+#    a code change; the message is "No store is set for <Model>.<operation>".
+# 3. Upgrading an old database: run `npx prisma db push`, then prisma/backfill-store-ids.sql (see the README). Afterwards
+#    every row of purchase_orders, purchase_bills and stock_movements has the store of its supplier or product.

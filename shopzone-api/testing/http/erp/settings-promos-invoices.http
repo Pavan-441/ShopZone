@@ -9,11 +9,51 @@
 @customerToken = replace-with-customer-jwt
 @adminToken = replace-with-admin-jwt
 
-### Get Store Settings
-# Description: Retrieve public store settings, GSTIN, and invoice prefix configuration
-# Expected: 200 OK with store settings object
+### Get Store Settings (public)
+# Description: What a visitor may read: store name, contact details, GSTIN, UPI id
+# Expected: 200 OK with exactly: id, storeName, legalName, gstin, stateCode, address, phone, email, tagline, footerNote, upiId.
+#           It must NOT contain invoicePrefix, posPrefix, nextInvoiceSeq, subscriptionPlan, featureFlags(Json), rolePermissions(Json),
+#           ownerName, monthlyRent, planExpiresAt, rentStatus or expiryRescueRulesJson
 # Dependencies: Public
 GET {{baseUrl}}/settings
+
+###
+
+### Get Store Settings (staff, ADMIN)
+# Description: The full panel view for the store's admin
+# Expected: 200 OK with the public fields plus invoicePrefix, posPrefix, featureFlags, rolePermissions, nextInvoiceSeq,
+#           subscriptionPlan, ownerName, monthlyRent, planExpiresAt, rentStatus, expiryRescueRulesJson
+# Dependencies: Valid adminToken (ADMIN)
+GET {{baseUrl}}/settings/manage
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Store Settings (staff, not ADMIN)
+# Description: A MANAGER, CASHIER or WAREHOUSE login gets the module switches but not the plan or billing
+# Expected: 200 OK with the public fields plus invoicePrefix, posPrefix, featureFlags, rolePermissions; NO subscriptionPlan, monthlyRent,
+#           ownerName, planExpiresAt, rentStatus, nextInvoiceSeq or expiryRescueRulesJson
+# Dependencies: Valid staffToken (MANAGER/CASHIER/WAREHOUSE) - set @staffToken below
+@staffToken = replace-with-manager-or-cashier-jwt
+GET {{baseUrl}}/settings/manage
+Authorization: Bearer {{staffToken}}
+
+###
+
+### Get Store Settings (customer is refused)
+# Description: A shopper's token must not open the staff view
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/settings/manage
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Get Store Settings (no login is refused)
+# Description: The staff view needs a login
+# Expected: 401 Unauthorized
+# Dependencies: None
+GET {{baseUrl}}/settings/manage
 
 ###
 

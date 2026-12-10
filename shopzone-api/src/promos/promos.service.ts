@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { assertRecordsInStore } from '../common/store-refs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CouponDto, SchemeRuleDto, ValidateCouponDto } from './dto/promos.dto';
 
@@ -15,7 +16,7 @@ export class PromosService {
 
   async createCoupon(dto: CouponDto, storeId = 1) {
     const code = dto.code.trim().toUpperCase();
-    const existing = await this.prisma.coupon.findUnique({ where: { code } });
+    const existing = await this.prisma.coupon.findFirst({ where: { code } });
     if (existing) throw new ConflictException(`Coupon ${code} already exists`);
 
     return this.prisma.coupon.create({
@@ -61,7 +62,7 @@ export class PromosService {
 
   async validateCoupon(dto: ValidateCouponDto) {
     const code = dto.code.trim().toUpperCase();
-    const coupon = await this.prisma.coupon.findUnique({ where: { code } });
+    const coupon = await this.prisma.coupon.findFirst({ where: { code } });
     if (!coupon || !coupon.active) {
       throw new BadRequestException(`Coupon ${code} is invalid or inactive`);
     }
@@ -103,7 +104,10 @@ export class PromosService {
     });
   }
 
-  createScheme(dto: SchemeRuleDto, storeId = 1) {
+  async createScheme(dto: SchemeRuleDto, storeId = 1) {
+    if (dto.productId) {
+      await assertRecordsInStore('Product', [dto.productId], (ids) => this.prisma.product.count({ where: { id: { in: ids } } }));
+    }
     return this.prisma.schemeRule.create({
       data: {
         storeId: BigInt(storeId),

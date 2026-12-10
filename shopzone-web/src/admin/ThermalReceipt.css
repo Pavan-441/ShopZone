@@ -1,0 +1,181 @@
+/* 80mm thermal receipt. Plain black on white only: no grey, no opacity, no shadows when printing. */
+
+.tr-stage {
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+  max-height: calc(100vh - 150px);
+  padding: 16px;
+  background: #e5e7eb;
+}
+
+.tr-paper {
+  box-sizing: border-box;
+  flex: none;
+  width: 80mm;
+  padding: 4mm 4mm 0;
+  background: #fff;
+  color: #000;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  box-shadow: 0 1px 8px rgb(0 0 0 / 25%);
+}
+
+.tr-paper * {
+  color: #000;
+  opacity: 1;
+}
+
+.tr-center {
+  text-align: center;
+}
+
+.tr-store {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.tr-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.tr-strong {
+  font-weight: 700;
+}
+
+.tr-rule {
+  height: 0;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px dashed #000;
+}
+
+.tr-rule.tr-thin {
+  margin: 2px 0 4px;
+  border-top-style: solid;
+}
+
+.tr-rule.tr-double {
+  margin: 4px 0;
+  border-top: 3px double #000;
+}
+
+.tr-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tr-row > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tr-row > span:last-child {
+  flex: none;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tr-item {
+  margin-bottom: 5px;
+  break-inside: avoid;
+}
+
+.tr-item-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tr-meta {
+  font-size: 10.5px;
+  white-space: pre-wrap;
+}
+
+.tr-total {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.tr-due {
+  margin-top: 2px;
+  padding: 2px 0;
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+}
+
+.tr-gst {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.tr-gst th,
+.tr-gst td {
+  padding: 1px 0;
+  text-align: right;
+  font-weight: 400;
+}
+
+.tr-gst th {
+  border-bottom: 1px solid #000;
+  font-weight: 700;
+}
+
+.tr-gst th:first-child,
+.tr-gst td:first-child {
+  text-align: left;
+}
+
+.tr-thanks {
+  margin-top: 4px;
+}
+
+/* Blank paper after the last line, so the cutter does not slice through the text. */
+.tr-cut {
+  height: 14mm;
+}
+
+/* The print copy stays laid out but out of sight on screen, so its height can be measured for the page size. */
+.tr-print-only {
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+}
+
+/*
+ * An 80mm-wide roll. The height here is only a fallback: the component writes the measured height, because Chrome
+ * rejects `auto` and would print on a full sheet. Named, so printing an A4 invoice is not affected.
+ */
+@page thermal {
+  size: 80mm 297mm;
+  margin: 0;
+}
+
+@media print {
+  body.print-thermal #root {
+    display: none !important;
+  }
+
+  body.print-thermal {
+    margin: 0;
+    background: #fff;
+  }
+
+  body.print-thermal .tr-print-only {
+    position: static;
+    visibility: visible;
+    page: thermal;
+  }
+
+  body.print-thermal .tr-paper {
+    box-shadow: none;
+  }
+}

@@ -7,9 +7,10 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { requireStoreId } from '../common/store-context';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
+import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
 import { AdjustStockDto, CreateBatchDto } from './dto/inventory.dto';
 
 export interface FefoLineRequest {
@@ -37,22 +38,25 @@ export class InventoryService implements OnModuleInit {
 
   constructor(
     private readonly prisma: PrismaService,
+    // Start-up maintenance below runs across every store, outside any request.
+    private readonly platform: PlatformPrismaService,
     @Optional() private readonly audit?: AuditService,
   ) {}
 
   /**
    * Backfills SKU/MRP and seeds an OPENING batch (50 units) for existing products without batches.
+   * Runs once at start-up across all stores, so it uses the platform client.
    */
   async onModuleInit(): Promise<void> {
     try {
-      const products = await this.prisma.product.findMany({
+      const products = await this.platform.product.findMany({
         where: { active: true },
         include: { _count: { select: { batches: true } } },
       });
 
       for (const p of products) {
         if (!p.sku || p.mrp == null) {
-          await this.prisma.product.update({
+          await this.platform.product.update({
             where: { id: p.id },
             data: {
               ...(p.sku ? {} : { sku: `SZ-${p.id}` }),
@@ -62,9 +66,10 @@ export class InventoryService implements OnModuleInit {
         }
         if (p._count.batches === 0) {
           const purchaseRate = Math.round(p.price * 0.75 * 100) / 100;
-          const batch = await this.prisma.productBatch.create({
+          const batch = await this.platform.productBatch.create({
             data: {
               productId: p.id,
+              storeId: p.storeId,
               batchNumber: 'OPENING',
               purchaseRate,
               mrp: p.mrp ?? p.price,
@@ -74,8 +79,9 @@ export class InventoryService implements OnModuleInit {
               status: 'ACTIVE',
             },
           });
-          await this.prisma.stockMovement.create({
+          await this.platform.stockMovement.create({
             data: {
+              storeId: p.storeId,
               productId: p.id,
               batchId: batch.id,
               movementType: 'OPENING',
@@ -124,7 +130,7 @@ export class InventoryService implements OnModuleInit {
    * Allocates stock across active non-expired batches using FEFO + row-level FOR UPDATE locking.
    */
   async allocateFefo(
-    tx: Prisma.TransactionClient,
+    tx: StoreTransaction,
     items: FefoLineRequest[],
     orderId: bigint,
     performedBy?: number,
@@ -133,11 +139,14 @@ export class InventoryService implements OnModuleInit {
     const sorted = [...items].sort((a, b) => a.productId - b.productId);
     const results = new Map<number, FefoAllocationResult>();
 
+    // Raw SQL is not rewritten by the scoped client, so the store filter is written out here.
+    const storeId = requireStoreId('allocateFefo');
     for (const item of sorted) {
       const batches = await tx.$queryRaw<LockedBatchRow[]>`
         SELECT id, batch_number, purchase_rate, available_qty
         FROM product_batches
         WHERE product_id = ${item.productId}
+          AND store_id = ${storeId}
           AND status = 'ACTIVE'
           AND available_qty > 0
           AND (expiry_date IS NULL OR expiry_date > CURDATE())
@@ -209,7 +218,7 @@ export class InventoryService implements OnModuleInit {
    * Restores exact batch quantities when an order is cancelled.
    */
   async restoreOrderStock(
-    tx: Prisma.TransactionClient,
+    tx: StoreTransaction,
     orderId: bigint,
     performedBy?: number,
   ): Promise<void> {

@@ -40,7 +40,7 @@ export function AdminPromosPage() {
       const [c, s, st, p] = await Promise.all([
         api.getCoupons(),
         api.getSchemes(),
-        api.getStoreSettings(),
+        api.getManagedSettings(),
         api.getProducts(),
       ]);
       setCoupons(c);
@@ -132,7 +132,7 @@ export function AdminPromosPage() {
         address: settings.address || undefined,
         phone: settings.phone || undefined,
         email: settings.email || undefined,
-        invoicePrefix: settings.invoicePrefix,
+        invoicePrefix: settings.invoicePrefix ?? 'ORD',
       });
       setSettings(updated);
       toast.success('Store GST & Invoice settings saved');
@@ -324,7 +324,7 @@ export function AdminPromosPage() {
             </div>
             <div className="field">
               <label>Invoice Prefix</label>
-              <input className="input" maxLength={16} required value={settings.invoicePrefix} onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value.toUpperCase() })} />
+              <input className="input" maxLength={16} required value={settings.invoicePrefix ?? ''} onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value.toUpperCase() })} />
             </div>
             <div className="field">
               <label>Phone</label>

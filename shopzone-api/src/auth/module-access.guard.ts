@@ -7,7 +7,8 @@ import {
   SUPER_ADMIN_ONLY_KEY,
 } from '../common/decorators/require-module.decorator';
 import { Role } from '../common/enums/role.enum';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
+import { isPlatformAdmin } from '../common/store-scope';
 import {
   DEFAULT_FEATURE_FLAGS,
   DEFAULT_ROLE_PERMISSIONS,
@@ -21,7 +22,8 @@ import {
 export class ModuleAccessGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly prisma: PrismaService,
+    // Guards run before a request's store is set, and this reads the caller's own store's settings by explicit id.
+    private readonly prisma: PlatformPrismaService,
   ) {}
 
   private parseFlags(raw?: string | null): FeatureFlags {
@@ -61,7 +63,7 @@ export class ModuleAccessGuard implements CanActivate {
     const { user } = context.switchToHttp().getRequest<{ user?: AuthUser }>();
 
     if (superAdminOnly) {
-      if (!user || user.role !== Role.ADMIN || (user.storeId ?? 1) !== 1) {
+      if (!user || !isPlatformAdmin(user)) {
         throw new ForbiddenException('Only Platform Super Admin can access this resource');
       }
       return true;

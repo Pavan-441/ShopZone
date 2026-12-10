@@ -97,6 +97,46 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
 
+## Stores and data isolation
+
+Every store keeps its data in the same database. Each row belongs to one store through a `store_id` column (or, for rows
+like order lines and cart items, through the row that owns them), and one store can never read or change another store's
+rows. Stores are created by the platform owner with `POST /tenants`.
+
+**Which store a request works in**
+- A signed-in person works in the store of their own account. A header cannot change that.
+- The platform owner (an ADMIN of store 1) may name any store with the `x-store-id` header to support it. That store must
+  exist. Every CHANGE made this way is written to that store's audit log (`PLATFORM_SUPPORT_CHANGE`) before it runs, and
+  also to the server log; reading another store's data is not recorded. Note that "platform owner" means any ADMIN account of
+  store 1, so every admin you create in store 1 can open every store.
+- A visitor who is not signed in (the public storefront) names the store with `x-store-id`; without it, store 1.
+- `GET /settings` is public and returns only the store's name, contact details, GSTIN and UPI id (an allow-list in
+  `settings.service.ts`, so a new column stays private until it is listed). `GET /settings/manage` is for signed-in staff:
+  the module switches for every role, and the plan, rent and invoice counter for an ADMIN only. Internal code reads the whole
+  row with `SettingsService.get`, which no route returns.
+- Sign-up and customer login use the same header (the storefront sends it; see the web README). **The same email can have a separate account in every store**, so a
+  customer signs in to the store they are browsing. Staff may sign in from a shared page: their store is found from the
+  email and password.
+
+**How it is enforced** (`src/prisma/`, `src/common/store-*.ts`)
+- `PrismaService` is the database client every service uses. It adds the request's store to every query and refuses any
+  write that names another store. A call made with no store set is refused, so a forgotten filter cannot read every store.
+- `PlatformPrismaService` has no filter. It is used only where work is not tied to one store: logging in and registering,
+  loading the signed-in user, creating and renewing stores (`/tenants`), the public invoice check, payment-id lookups
+  (payment ids are unique across stores), and start-up maintenance. Say why wherever you inject it.
+- Every table must have a rule in `SCOPE_RULES` (`src/prisma/store-scope.ts`). The app refuses to start if one is missing,
+  so a new table cannot be added without deciding how it is isolated.
+- An id that arrives in a request body and is stored on another record (the customer on a POS bill, the product on a
+  purchase order, ...) must be checked against the current store first: use `assertRecordsInStore`
+  (`src/common/store-refs.ts`). The scoped client filters queries and fills in `store_id`, but it does not look inside the
+  data being written.
+- Raw SQL is not rewritten by the scoped client. The only raw query (stock locking in `inventory.service.ts`) filters on
+  `store_id` itself; do the same in any new one.
+- Order, purchase-order, purchase-bill, POS-bill and return numbers, SKUs, barcodes, coupon codes and emails are unique
+  within a store, not across stores. Payment ids and Razorpay order ids stay unique across all stores.
+
+The cases in `testing/http/core/store-isolation.http` check these rules over HTTP.
+
 ## Upgrading an existing database
 
 The schema is applied with `npx prisma db push`. Before pushing a version that adds unique indexes to
@@ -110,3 +150,9 @@ SELECT razorpay_order_id, COUNT(*) AS n FROM orders WHERE razorpay_order_id IS N
 
 Both queries should return no rows. For a duplicate, keep the real payment's id and give each extra order a unique
 one (for example `LEGACY-<order id>`) before pushing. Back up the database first.
+
+**Moving to per-store data isolation.** The same upgrade adds `store_id` to `purchase_orders`, `purchase_bills` and
+`stock_movements` and turns the unique indexes on emails, SKUs, barcodes, coupon codes and document numbers into
+per-store ones. After `npx prisma db push`, run `prisma/backfill-store-ids.sql` once so rows that already belong to stores
+other than the first are not left counted as store 1's (the new column defaults to 1). Its closing queries must all
+return 0.

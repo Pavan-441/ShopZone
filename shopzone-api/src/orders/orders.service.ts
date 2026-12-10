@@ -13,7 +13,9 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
+import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
+import { runInStore } from '../common/store-context';
 import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
 import { GstCalculatorService, InvoiceTaxSummary } from '../tax/gst-calculator.service';
@@ -86,6 +88,8 @@ export class OrdersService {
     private readonly gstCalculator: GstCalculatorService,
     private readonly promos: PromosService,
     private readonly settings: SettingsService,
+    // Only for the public invoice check, which has no signed-in user and so no store until the order is found.
+    private readonly platform: PlatformPrismaService,
     @Optional() private readonly audit?: AuditService,
   ) {}
 
@@ -234,10 +238,8 @@ export class OrdersService {
         data: { nextInvoiceSeq: { increment: 1 } },
       });
       const seqNum = seqRow.nextInvoiceSeq - 1;
-      // Every store counts from 1 and order numbers are unique across all stores, so stores other than the
-      // first carry their id: ORD-2026-00001 (store 1) and ORD-S2-2026-00001 (store 2).
-      const storePart = Number(user.storeId ?? 1) > 1 ? `S${user.storeId}-` : '';
-      const orderNumber = `${storeSettings.invoicePrefix || 'ORD'}-${storePart}${new Date().getFullYear()}-${String(seqNum).padStart(5, '0')}`;
+      // Every store counts its own orders from 1; the order number is unique within a store.
+      const orderNumber = `${storeSettings.invoicePrefix || 'ORD'}-${new Date().getFullYear()}-${String(seqNum).padStart(5, '0')}`;
       const verificationHash = crypto.createHash('sha256').update(`${orderNumber}|${user.id}|${Date.now()}`).digest('hex').slice(0, 24);
 
       const order = await tx.order.create({
@@ -297,7 +299,7 @@ export class OrdersService {
       }
 
       if (appliedCouponCode) {
-        await tx.coupon.update({
+        await tx.coupon.updateMany({
           where: { code: appliedCouponCode },
           data: { usedCount: { increment: 1 } },
         });
@@ -450,7 +452,7 @@ export class OrdersService {
    * 409 instead of overwriting the first change or restoring stock twice.
    */
   private async updateIfUnchanged(
-    tx: Prisma.TransactionClient,
+    tx: StoreTransaction,
     seen: { readonly id: bigint; readonly orderStatus: string; readonly paymentStatus: string },
     data: Prisma.OrderUpdateManyMutationInput,
   ): Promise<void> {
@@ -645,12 +647,15 @@ export class OrdersService {
   }
 
   async verifyInvoiceByHash(hash: string) {
-    const order = await this.prisma.order.findUnique({
+    // Public check: the verification hash is unique across all stores and the caller is not signed in, so the order
+    // is found with the platform client and the seller's details are then read inside that order's own store.
+    const order = await this.platform.order.findUnique({
       where: { verificationHash: hash },
       include: { orderItems: true },
     });
     if (!order) throw new NotFoundException('Invoice not found or invalid verification code');
-    const store = await this.settings.get();
+    const orderStore = Number(order.storeId);
+    const store = await runInStore(orderStore, () => this.settings.get(orderStore));
     return {
       verified: true,
       orderNumber: order.orderNumber ?? `ORD-${order.id}`,

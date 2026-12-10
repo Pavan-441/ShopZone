@@ -1,6 +1,8 @@
-import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { UPI_ID_PATTERN } from '../common/upi-id';
+import type { StoreSettings as StoreSettingsRow } from '@prisma/client';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface FeatureFlags {
@@ -72,6 +74,58 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
     inventory: true,
   },
 };
+
+/**
+ * What anyone on the internet may read about a store (its storefront and receipts need these and nothing else).
+ * An explicit allow-list: a column added to `store_settings` later stays private until it is listed here.
+ */
+export interface PublicStoreSettings {
+  id: bigint;
+  storeName: string;
+  legalName: string;
+  gstin: string | null;
+  stateCode: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  tagline: string | null;
+  footerNote: string | null;
+  upiId: string | null;
+}
+
+export interface StaffStoreSettings extends PublicStoreSettings {
+  invoicePrefix: string;
+  posPrefix: string;
+  featureFlags: FeatureFlags;
+  rolePermissions: RolePermissions;
+}
+
+/** The subscription and billing side of the row: only the store's ADMIN sees it. */
+export interface AdminStoreSettings extends StaffStoreSettings {
+  nextInvoiceSeq: number;
+  expiryRescueRulesJson: string | null;
+  subscriptionPlan: string;
+  ownerName: string | null;
+  monthlyRent: number;
+  planExpiresAt: Date | null;
+  rentStatus: string;
+}
+
+export function toPublicSettings(row: StoreSettingsRow): PublicStoreSettings {
+  return {
+    id: row.id,
+    storeName: row.storeName,
+    legalName: row.legalName,
+    gstin: row.gstin,
+    stateCode: row.stateCode,
+    address: row.address,
+    phone: row.phone,
+    email: row.email,
+    tagline: row.tagline,
+    footerNote: row.footerNote,
+    upiId: row.upiId,
+  };
+}
 
 export const PLAN_PRESETS: Record<'SILVER' | 'GOLD' | 'PREMIUM', FeatureFlags> = {
   SILVER: {
@@ -191,13 +245,17 @@ export class UpdateStoreSettingsDto {
 export class SettingsService implements OnModuleInit {
   private readonly logger = new Logger(SettingsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Seeding the very first store happens at start-up, with no store yet; creating stores is a platform job.
+    private readonly platform: PlatformPrismaService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     try {
-      const count = await this.prisma.storeSettings.count();
+      const count = await this.platform.storeSettings.count();
       if (count === 0) {
-        await this.prisma.storeSettings.create({
+        await this.platform.storeSettings.create({
           data: {
             storeName: 'ShopZone',
             legalName: 'ShopZone Retail Pvt Ltd',
@@ -256,20 +314,66 @@ export class SettingsService implements OnModuleInit {
     }
   }
 
-  async get(storeId = 1) {
+  private async findRow(storeId: number): Promise<StoreSettingsRow> {
     let row = await this.prisma.storeSettings.findUnique({ where: { id: BigInt(storeId) } });
     if (!row && storeId === 1) {
       row = await this.prisma.storeSettings.findFirst();
     }
     if (!row) {
-      row = await this.prisma.storeSettings.create({
-        data: { featureFlagsJson: JSON.stringify(DEFAULT_FEATURE_FLAGS) },
-      });
+      // Never create a store's settings on the fly: a request for a store that does not exist is an error, and a
+      // missing row for the first store is only ever repaired by the start-up seed.
+      throw new NotFoundException(`Store ${storeId} not found`);
     }
+    return row;
+  }
+
+  /** The whole row, for the server's own use (tax, invoice numbers). Never return this from a route. */
+  async get(storeId = 1) {
+    const row = await this.findRow(storeId);
     return {
       ...row,
       featureFlags: this.parseFlags(row.featureFlagsJson),
       rolePermissions: this.parseRolePermissions(row.rolePermissionsJson),
+    };
+  }
+
+  /** `GET /settings`: contact details and the UPI id only. */
+  async getPublic(storeId = 1): Promise<PublicStoreSettings> {
+    return toPublicSettings(await this.findRow(storeId));
+  }
+
+  /**
+   * `GET /settings/manage`: what the signed-in staff member's role may see. Every staff role gets the module switches
+   * the panel needs to decide what to show; only an ADMIN also gets the plan, rent and invoice counter.
+   */
+  async getForStaff(
+    storeId: number,
+    role: string,
+  ): Promise<StaffStoreSettings | AdminStoreSettings> {
+    return this.staffView(await this.findRow(storeId), role);
+  }
+
+  private staffView(
+    row: StoreSettingsRow,
+    role: string,
+  ): StaffStoreSettings | AdminStoreSettings {
+    const staff: StaffStoreSettings = {
+      ...toPublicSettings(row),
+      invoicePrefix: row.invoicePrefix,
+      posPrefix: row.posPrefix,
+      featureFlags: this.parseFlags(row.featureFlagsJson),
+      rolePermissions: this.parseRolePermissions(row.rolePermissionsJson),
+    };
+    if (role !== 'ADMIN') return staff;
+    return {
+      ...staff,
+      nextInvoiceSeq: row.nextInvoiceSeq,
+      expiryRescueRulesJson: row.expiryRescueRulesJson,
+      subscriptionPlan: row.subscriptionPlan,
+      ownerName: row.ownerName,
+      monthlyRent: row.monthlyRent,
+      planExpiresAt: row.planExpiresAt,
+      rentStatus: row.rentStatus,
     };
   }
 
@@ -344,10 +448,6 @@ export class SettingsService implements OnModuleInit {
       },
     });
 
-    return {
-      ...updated,
-      featureFlags: this.parseFlags(updated.featureFlagsJson),
-      rolePermissions: this.parseRolePermissions(updated.rolePermissionsJson),
-    };
+    return this.staffView(updated, callerRole);
   }
 }

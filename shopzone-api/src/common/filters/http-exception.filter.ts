@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 
 /**
@@ -32,7 +33,8 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
         message = body;
       } else if (typeof body === 'object' && body !== null) {
         const resObj = body as Record<string, unknown>;
-        error = typeof resObj.error === 'string' ? resObj.error : exception.name;
+        error =
+          typeof resObj.error === 'string' ? resObj.error : exception.name;
         if (Array.isArray(resObj.message)) {
           fieldErrors = resObj.message.map(String);
           message = fieldErrors[0] ?? 'Validation failed';
@@ -42,8 +44,25 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
           message = exception.message;
         }
       }
+    } else if (
+      exception instanceof Prisma.PrismaClientKnownRequestError &&
+      exception.code === 'P2025'
+    ) {
+      // The row does not exist (or belongs to another store, which looks the same from outside).
+      status = HttpStatus.NOT_FOUND;
+      error = 'Not Found';
+      message = 'The requested record was not found';
+    } else if (
+      exception instanceof Prisma.PrismaClientKnownRequestError &&
+      exception.code === 'P2002'
+    ) {
+      status = HttpStatus.CONFLICT;
+      error = 'Conflict';
+      message = 'A record with the same unique value already exists';
     } else if (exception instanceof Error) {
-      this.logger.error(`Unhandled error on ${request.method} ${request.url}: ${exception.message}`);
+      this.logger.error(
+        `Unhandled error on ${request.method} ${request.url}: ${exception.message}`,
+      );
     }
 
     response.status(status).json({

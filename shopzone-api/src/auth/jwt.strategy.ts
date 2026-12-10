@@ -4,7 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
-import { PrismaService } from '../prisma/prisma.service';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 
 export interface JwtPayload {
   sub: number;
@@ -17,7 +17,8 @@ export interface JwtPayload {
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     config: ConfigService,
-    private readonly prisma: PrismaService,
+    // The signed-in user is loaded before any store is known (the token names it), so this uses the platform client.
+    private readonly prisma: PlatformPrismaService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -70,6 +71,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       name: user.name,
       role: user.role as Role,
       storeId,
+      homeStoreId: storeId,
       customRoleId: user.customRoleId ? Number(user.customRoleId) : null,
       customRoleName: user.customRole?.name ?? null,
       customRolePermissions,

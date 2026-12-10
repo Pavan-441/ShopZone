@@ -341,7 +341,8 @@ export interface StoreSettings {
   address?: string;
   phone?: string;
   email?: string;
-  invoicePrefix: string;
+  /** Staff only: the public `GET /settings` leaves these out. */
+  invoicePrefix?: string;
   posPrefix?: string;
   tagline?: string;
   footerNote?: string;
