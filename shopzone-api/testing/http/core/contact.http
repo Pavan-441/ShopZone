@@ -1,0 +1,35 @@
+### ============================================================
+### CONTACT MESSAGES
+### ============================================================
+### Endpoints for public contact form submission and admin inbox review
+### Controller: contact.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Submit Contact Message
+# Description: Submit a public contact inquiry or bulk order message
+# Expected: 201 Created with saved contact message
+# Dependencies: Public
+POST {{baseUrl}}/contact
+Content-Type: application/json
+
+{
+  "name": "Aarav Sharma",
+  "email": "aarav.sharma@example.com",
+  "subject": "Bulk order inquiry",
+  "message": "Please share wholesale pricing for 50 bags of Organic Basmati Rice."
+}
+
+###
+
+### List All Contact Messages
+# Description: Retrieve all submitted contact messages
+# Expected: 200 OK with array of contact messages
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/contact
+Authorization: Bearer {{adminToken}}
+
+###

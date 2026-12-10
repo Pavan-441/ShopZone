@@ -20,3 +20,7 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated test output
+shopzone-playwright/playwright-report/
+shopzone-playwright/test-results/

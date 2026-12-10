@@ -5,8 +5,10 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdjustStockDto, CreateBatchDto } from './dto/inventory.dto';
 
@@ -33,7 +35,10 @@ interface LockedBatchRow {
 export class InventoryService implements OnModuleInit {
   private readonly logger = new Logger(InventoryService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   /**
    * Backfills SKU/MRP and seeds an OPENING batch (50 units) for existing products without batches.
@@ -123,6 +128,7 @@ export class InventoryService implements OnModuleInit {
     items: FefoLineRequest[],
     orderId: bigint,
     performedBy?: number,
+    context?: { movementType?: string; referenceType?: string },
   ): Promise<Map<number, FefoAllocationResult>> {
     const sorted = [...items].sort((a, b) => a.productId - b.productId);
     const results = new Map<number, FefoAllocationResult>();
@@ -170,10 +176,10 @@ export class InventoryService implements OnModuleInit {
           data: {
             productId: BigInt(item.productId),
             batchId: batch.id,
-            movementType: 'ONLINE_SALE',
+            movementType: context?.movementType ?? 'ONLINE_SALE',
             qtyDelta: -take,
             balanceAfter: nextAvail,
-            referenceType: 'ORDER',
+            referenceType: context?.referenceType ?? 'ORDER',
             referenceId: orderId,
             notes: `FEFO allocation from batch ${batch.batch_number}`,
             performedBy: performedBy ? BigInt(performedBy) : null,
@@ -243,9 +249,10 @@ export class InventoryService implements OnModuleInit {
     }
   }
 
-  listBatches(productId?: number, status?: string) {
+  listBatches(productId?: number, status?: string, storeId = 1) {
     return this.prisma.productBatch.findMany({
       where: {
+        storeId: BigInt(storeId),
         ...(productId ? { productId: BigInt(productId) } : {}),
         ...(status ? { status: status.toUpperCase() } : {}),
       },
@@ -271,6 +278,7 @@ export class InventoryService implements OnModuleInit {
     return this.prisma.$transaction(async (tx) => {
       const batch = await tx.productBatch.create({
         data: {
+          storeId: product.storeId,
           productId: product.id,
           batchNumber,
           mfgDate: dto.mfgDate ? new Date(dto.mfgDate) : null,
@@ -335,13 +343,27 @@ export class InventoryService implements OnModuleInit {
         },
       });
 
-      return updated;
+      const result = updated;
+
+      await this.audit?.log({
+        actorId: performedBy ?? null,
+        action: 'STOCK_ADJUST',
+        entityType: 'PRODUCT_BATCH',
+        entityId: batch.id,
+        before: { availableQty: batch.availableQty, status: batch.status },
+        after: { availableQty: nextAvail, status: updated.status, qtyDelta: dto.qtyDelta, notes: dto.notes.trim() },
+      });
+
+      return result;
     });
   }
 
-  listMovements(productId?: number) {
+  listMovements(productId?: number, storeId = 1) {
     return this.prisma.stockMovement.findMany({
-      where: productId ? { productId: BigInt(productId) } : undefined,
+      where: {
+        product: { storeId: BigInt(storeId) },
+        ...(productId ? { productId: BigInt(productId) } : {}),
+      },
       include: {
         product: { select: { id: true, name: true, sku: true } },
         batch: { select: { id: true, batchNumber: true } },
@@ -351,8 +373,10 @@ export class InventoryService implements OnModuleInit {
     });
   }
 
-  async getAlerts() {
-    const products = await this.prisma.product.findMany({ where: { active: true } });
+  async getAlerts(storeId = 1) {
+    const products = await this.prisma.product.findMany({
+      where: { active: true, storeId: BigInt(storeId) },
+    });
     const stockMap = await this.getAvailableStockMap(products.map((p) => p.id));
 
     const lowStock = products
@@ -370,6 +394,7 @@ export class InventoryService implements OnModuleInit {
 
     const expiringSoon = await this.prisma.productBatch.findMany({
       where: {
+        storeId: BigInt(storeId),
         status: 'ACTIVE',
         availableQty: { gt: 0 },
         expiryDate: { not: null, lte: in30Days },

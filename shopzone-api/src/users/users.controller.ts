@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { CreateStaffDto, CustomRoleDto, UpdateStaffStatusDto } from './dto/staff.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
@@ -24,8 +26,58 @@ export class UsersController {
 
   @Get()
   @Roles(Role.ADMIN, Role.MANAGER)
-  findAll() {
-    return this.usersService.findAll();
+  findAll(@CurrentUser() caller: AuthUser) {
+    return this.usersService.findAll(caller.storeId ?? 1);
+  }
+
+  @Get('roles')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  listRoles(@CurrentUser() caller: AuthUser) {
+    return this.usersService.listRoles(caller.storeId ?? 1);
+  }
+
+  @Post('roles')
+  @Roles(Role.ADMIN)
+  createRole(@Body() dto: CustomRoleDto, @CurrentUser() caller: AuthUser) {
+    return this.usersService.createRole(dto, caller.storeId ?? 1);
+  }
+
+  @Put('roles/:id')
+  @Roles(Role.ADMIN)
+  updateRole(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CustomRoleDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.usersService.updateRole(id, dto, caller.storeId ?? 1);
+  }
+
+  @Delete('roles/:id')
+  @Roles(Role.ADMIN)
+  deleteRole(@Param('id', ParseIntPipe) id: number, @CurrentUser() caller: AuthUser) {
+    return this.usersService.deleteRole(id, caller.storeId ?? 1);
+  }
+
+  @Get('staff')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  findStaff(@CurrentUser() caller: AuthUser) {
+    return this.usersService.findStaff(caller.storeId ?? 1);
+  }
+
+  @Post('staff')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  createStaff(@Body() dto: CreateStaffDto, @CurrentUser() caller: AuthUser) {
+    return this.usersService.createStaff(dto, caller);
+  }
+
+  @Put(':id/status')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  updateStaffStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateStaffStatusDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.usersService.updateStaffStatus(id, dto, caller);
   }
 
   @Get(':id')

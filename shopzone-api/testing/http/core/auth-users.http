@@ -1,0 +1,171 @@
+### ============================================================
+### HEALTH, AUTHENTICATION & USER MANAGEMENT
+### ============================================================
+### Endpoints for service health checks, customer/admin auth, and user CRUD
+### Controller: app.controller.ts, auth.controller.ts, users.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Root Health Check
+# Description: Verify API server root health status
+# Expected: 200 OK with health message
+# Dependencies: Public
+GET {{baseUrl}}/
+
+###
+
+### Connect Check
+# Description: Verify API connectivity check endpoint
+# Expected: 200 OK with connection confirmation
+# Dependencies: Public
+GET {{baseUrl}}/connect
+
+###
+
+### Register Customer (Primary)
+# Description: Register a new customer account via /auth/register
+# Expected: 201 Created with user profile and accessToken
+# Dependencies: Public
+# @name registerCustomer
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "name": "Aarav Sharma",
+  "email": "aarav.sharma@example.com",
+  "password": "Password@123"
+}
+
+###
+
+### Register Customer (Alias)
+# Description: Register a new customer account via /register alias route
+# Expected: 201 Created with user profile and accessToken
+# Dependencies: Public
+POST {{baseUrl}}/register
+Content-Type: application/json
+
+{
+  "name": "Priya Verma",
+  "email": "priya.verma@example.com",
+  "password": "Password@123"
+}
+
+###
+
+### Customer Login (Primary)
+# Description: Authenticate a customer and obtain a JWT accessToken
+# Expected: 200 OK with accessToken and user details
+# Dependencies: Public (registered customer credentials)
+# @name customerLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "aarav.sharma@example.com",
+  "password": "Password@123"
+}
+
+###
+
+@customerToken = {{customerLogin.response.body.accessToken}}
+
+### Customer Login (Alias)
+# Description: Authenticate a customer via /login alias route
+# Expected: 200 OK with accessToken and user details
+# Dependencies: Public (registered customer credentials)
+POST {{baseUrl}}/login
+Content-Type: application/json
+
+{
+  "email": "aarav.sharma@example.com",
+  "password": "Password@123"
+}
+
+###
+
+### Admin / Staff Login (Primary)
+# Description: Authenticate an admin or staff user and obtain a JWT accessToken
+# Expected: 200 OK with accessToken and staff user details
+# Dependencies: Public (registered admin/staff credentials)
+# @name adminLogin
+POST {{baseUrl}}/auth/admin/login
+Content-Type: application/json
+
+{
+  "email": "admin@shopzone.com",
+  "password": "AdminPassword@123"
+}
+
+###
+
+@adminToken = {{adminLogin.response.body.accessToken}}
+
+### Admin / Staff Login (Alias)
+# Description: Authenticate an admin or staff user via /admin alias route
+# Expected: 200 OK with accessToken and staff user details
+# Dependencies: Public (registered admin/staff credentials)
+POST {{baseUrl}}/admin
+Content-Type: application/json
+
+{
+  "email": "admin@shopzone.com",
+  "password": "AdminPassword@123"
+}
+
+###
+
+### Get Current Authenticated User
+# Description: Retrieve the profile of the currently authenticated user
+# Expected: 200 OK with current user profile
+# Dependencies: Valid customerToken or adminToken
+GET {{baseUrl}}/auth/me
+Authorization: Bearer {{customerToken}}
+
+###
+
+### List All Users
+# Description: Retrieve all registered users in the system
+# Expected: 200 OK with array of users
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/users
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get User By ID
+# Description: Retrieve a specific user by ID
+# Expected: 200 OK with user details
+# Dependencies: Valid customerToken (self) or adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/users/1
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Update User By ID
+# Description: Update name, email, or password for a user
+# Expected: 200 OK with updated user details
+# Dependencies: Valid customerToken (self) or adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/users/1
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "name": "Aarav Sharma Updated",
+  "email": "aarav.sharma@example.com",
+  "password": "NewPassword@123"
+}
+
+###
+
+### Delete User By ID
+# Description: Delete a user account by ID
+# Expected: 200 OK with deletion confirmation
+# Dependencies: Valid adminToken (ADMIN only)
+DELETE {{baseUrl}}/users/2
+Authorization: Bearer {{adminToken}}
+
+###

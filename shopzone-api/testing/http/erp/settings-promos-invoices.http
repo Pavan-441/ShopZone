@@ -1,0 +1,167 @@
+### ============================================================
+### STORE SETTINGS, PROMOS & INVOICE VERIFICATION
+### ============================================================
+### Endpoints for store configuration, coupons, schemes, and invoice hash verification
+### Controller: settings.controller.ts, promos.controller.ts, orders.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Get Store Settings
+# Description: Retrieve public store settings, GSTIN, and invoice prefix configuration
+# Expected: 200 OK with store settings object
+# Dependencies: Public
+GET {{baseUrl}}/settings
+
+###
+
+### Update Store Settings
+# Description: Update store profile, GSTIN, invoice prefix, and expiry rescue rules
+# Expected: 200 OK with updated store settings object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "storeName": "ShopZone Supermart",
+  "legalName": "ShopZone Retail Pvt Ltd",
+  "gstin": "36AABCS1429B1ZS",
+  "stateCode": "36",
+  "address": "123 Commerce Street, Hyderabad, Telangana - 500081",
+  "phone": "+91 98765 43210",
+  "email": "info@shopzone.com",
+  "invoicePrefix": "ORD",
+  "expiryRescueRulesJson": "[{\"daysLeft\":30,\"discountPct\":10},{\"daysLeft\":15,\"discountPct\":25},{\"daysLeft\":7,\"discountPct\":40}]"
+}
+
+###
+
+### Validate Coupon
+# Description: Validate a coupon code against order amount and sales channel
+# Expected: 200 OK with coupon validity and calculated discount
+# Dependencies: Public
+POST {{baseUrl}}/coupons/validate
+Content-Type: application/json
+
+{
+  "code": "WELCOME10",
+  "orderAmount": 1200.00,
+  "channel": "B2C"
+}
+
+###
+
+### List Coupons
+# Description: Retrieve all configured discount coupons
+# Expected: 200 OK with array of coupons
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/coupons
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Coupon
+# Description: Create a discount coupon (type: PERCENT | FLAT; channel: ALL | B2C | POS | B2B)
+# Expected: 201 Created with created coupon object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/coupons
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "code": "WELCOME10",
+  "type": "PERCENT",
+  "value": 10,
+  "minOrderAmount": 500,
+  "maxDiscount": 200,
+  "validFrom": "2026-01-01",
+  "validTo": "2026-12-31",
+  "usageLimit": 500,
+  "channel": "ALL",
+  "active": true
+}
+
+###
+
+### Update Coupon
+# Description: Update an existing coupon by coupon ID
+# Expected: 200 OK with updated coupon object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/coupons/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "code": "WELCOME10",
+  "type": "PERCENT",
+  "value": 12,
+  "minOrderAmount": 500,
+  "maxDiscount": 250,
+  "validFrom": "2026-01-01",
+  "validTo": "2026-12-31",
+  "usageLimit": 1000,
+  "channel": "ALL",
+  "active": true
+}
+
+###
+
+### Delete Coupon
+# Description: Delete a coupon by coupon ID
+# Expected: 200 OK with deletion confirmation
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+DELETE {{baseUrl}}/coupons/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Scheme Rules
+# Description: Retrieve all promotional scheme rules
+# Expected: 200 OK with array of scheme rules
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/schemes
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Scheme Rule
+# Description: Create a promotional scheme (ruleType: QTY_SLAB_DISCOUNT | BUY_X_GET_Y; channel: ALL | B2C | POS | B2B)
+# Expected: 201 Created with created scheme rule
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/schemes
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Buy 5 Get 10% Off Rice",
+  "productId": 1,
+  "category": "Groceries",
+  "ruleType": "QTY_SLAB_DISCOUNT",
+  "minQty": 5,
+  "freeQty": 0,
+  "discountPct": 10,
+  "channel": "ALL",
+  "active": true
+}
+
+###
+
+### Delete Scheme Rule
+# Description: Delete a promotional scheme rule by ID
+# Expected: 200 OK with deletion confirmation
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+DELETE {{baseUrl}}/schemes/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Verify Invoice By Hash
+# Description: Verify an invoice's authenticity using its public verification hash
+# Expected: 200 OK with invoice verification details
+# Dependencies: Public
+GET {{baseUrl}}/invoices/verify/sample-invoice-hash-123
+
+###

@@ -1,4 +1,5 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import type { StaffModuleFlags } from '../../settings/settings.service';
 import { Role } from '../enums/role.enum';
 
 export interface AuthUser {
@@ -6,6 +7,10 @@ export interface AuthUser {
   email: string;
   name: string;
   role: Role;
+  storeId?: number;
+  customRoleId?: number | null;
+  customRoleName?: string | null;
+  customRolePermissions?: Partial<StaffModuleFlags> | null;
 }
 
 export const CurrentUser = createParamDecorator(

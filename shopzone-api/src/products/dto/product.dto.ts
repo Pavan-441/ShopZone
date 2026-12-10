@@ -36,6 +36,16 @@ export class ProductDto {
   unit?: string;
 
   @IsOptional()
+  @IsString()
+  secondaryUnit?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  conversionFactor?: number;
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -76,4 +86,16 @@ export class ProductDto {
   @IsOptional()
   @IsBoolean()
   taxInclusive?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  wholesalePrice?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  minB2bQty?: number;
 }

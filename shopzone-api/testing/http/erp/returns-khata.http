@@ -1,0 +1,145 @@
+### ============================================================
+### RETURNS (RMA) & KHATA CUSTOMER CREDIT
+### ============================================================
+### Endpoints for order return requests, admin RMA review, and customer khata ledgers
+### Controller: returns.controller.ts, khata.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Create Return Request for Order
+# Description: Submit a return request (resolution: REFUND_RAZORPAY | REFUND_KHATA | REPLACEMENT; condition: SEALED_RESELLABLE | DAMAGED | EXPIRED)
+# Expected: 201 Created with return request details
+# Dependencies: Valid customerToken or adminToken
+POST {{baseUrl}}/orders/1/returns
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Packaging damaged during transit",
+  "resolution": "REFUND_KHATA",
+  "items": [
+    {
+      "productId": 1,
+      "qty": 1,
+      "batchId": 1,
+      "condition": "DAMAGED"
+    }
+  ]
+}
+
+###
+
+### Get My Return Requests
+# Description: Retrieve all return requests submitted by the authenticated customer
+# Expected: 200 OK with array of customer return requests
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/returns/my
+Authorization: Bearer {{customerToken}}
+
+###
+
+### List All Return Requests
+# Description: Retrieve all customer return requests across orders
+# Expected: 200 OK with array of return requests
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/returns
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Return Requests (Filtered)
+# Description: Retrieve return requests filtered by status
+# Expected: 200 OK with filtered array of return requests
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/returns?status=REQUESTED
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Review Return Request
+# Description: Approve, complete, or reject a return request (status: APPROVED | COMPLETED | REJECTED)
+# Expected: 200 OK with updated return request and refund/stock action
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/returns/1/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "APPROVED",
+  "resolution": "REFUND_KHATA",
+  "items": [
+    {
+      "id": 1,
+      "productId": 1,
+      "condition": "SEALED_RESELLABLE"
+    }
+  ],
+  "notes": "Verified sealed pack, approved for khata credit"
+}
+
+###
+
+### Get My Khata Account & Ledger
+# Description: Retrieve the authenticated customer's khata credit limit, balance, and ledger
+# Expected: 200 OK with khata account and ledger entries
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/khata/my
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Record My Khata Repayment
+# Description: Record a customer self-service repayment towards their khata balance
+# Expected: 201 Created with updated khata account and ledger entry
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/khata/my/pay
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "amount": 500.00,
+  "paymentMode": "UPI",
+  "referenceNo": "UPI-KHATA-12345",
+  "notes": "Monthly khata settlement"
+}
+
+###
+
+### List All Customer Khata Accounts
+# Description: Retrieve all customer khata accounts and balances
+# Expected: 200 OK with array of khata accounts
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/admin/khata
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Customer Khata Detail
+# Description: Retrieve khata account and ledger history for a specific userId
+# Expected: 200 OK with customer khata account and ledger entries
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/admin/khata/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Adjust Customer Khata Limit or Balance
+# Description: Update a customer's credit limit or post a CREDIT / DEBIT ledger adjustment
+# Expected: 201 Created with updated khata account and ledger entry
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/admin/khata/1/adjust
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "creditLimit": 10000.00,
+  "entryType": "CREDIT",
+  "amount": 1000.00,
+  "paymentMode": "CASH",
+  "notes": "Received cash repayment at counter and increased limit"
+}
+
+###

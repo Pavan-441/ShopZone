@@ -6,17 +6,21 @@ import { CouponDto, SchemeRuleDto, ValidateCouponDto } from './dto/promos.dto';
 export class PromosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listCoupons() {
-    return this.prisma.coupon.findMany({ orderBy: { id: 'desc' } });
+  listCoupons(storeId = 1) {
+    return this.prisma.coupon.findMany({
+      where: { storeId: BigInt(storeId) },
+      orderBy: { id: 'desc' },
+    });
   }
 
-  async createCoupon(dto: CouponDto) {
+  async createCoupon(dto: CouponDto, storeId = 1) {
     const code = dto.code.trim().toUpperCase();
     const existing = await this.prisma.coupon.findUnique({ where: { code } });
     if (existing) throw new ConflictException(`Coupon ${code} already exists`);
 
     return this.prisma.coupon.create({
       data: {
+        storeId: BigInt(storeId),
         code,
         type: dto.type,
         value: dto.value,
@@ -91,16 +95,18 @@ export class PromosService {
     return { valid: true, coupon, discountAmount: Math.round(discount * 100) / 100 };
   }
 
-  listSchemes() {
+  listSchemes(storeId = 1) {
     return this.prisma.schemeRule.findMany({
+      where: { storeId: BigInt(storeId) },
       include: { product: { select: { id: true, name: true, sku: true } } },
       orderBy: { id: 'desc' },
     });
   }
 
-  createScheme(dto: SchemeRuleDto) {
+  createScheme(dto: SchemeRuleDto, storeId = 1) {
     return this.prisma.schemeRule.create({
       data: {
+        storeId: BigInt(storeId),
         name: dto.name.trim(),
         productId: dto.productId ? BigInt(dto.productId) : null,
         category: dto.category?.trim() || null,

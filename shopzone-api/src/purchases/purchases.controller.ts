@@ -1,22 +1,25 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { CreatePurchaseBillDto, CreatePurchaseOrderDto, UpdatePoStatusDto } from './dto/purchase.dto';
 import { PurchasesService } from './purchases.service';
 
 @Controller('purchases')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN, Role.MANAGER, Role.WAREHOUSE)
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@Roles(Role.ADMIN, Role.MANAGER, Role.WAREHOUSE, Role.CASHIER)
+@RequireModule('purchases')
 export class PurchasesController {
   constructor(private readonly purchasesService: PurchasesService) {}
 
   @Get('orders')
-  listOrders() {
-    return this.purchasesService.listOrders();
+  listOrders(@CurrentUser() caller: AuthUser) {
+    return this.purchasesService.listOrders(caller.storeId ?? 1);
   }
 
   @Post('orders')
@@ -30,8 +33,8 @@ export class PurchasesController {
   }
 
   @Get('bills')
-  listBills() {
-    return this.purchasesService.listBills();
+  listBills(@CurrentUser() caller: AuthUser) {
+    return this.purchasesService.listBills(caller.storeId ?? 1);
   }
 
   @Post('bills')

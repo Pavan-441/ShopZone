@@ -12,7 +12,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { CouponDto, SchemeRuleDto, ValidateCouponDto } from './dto/promos.dto';
@@ -29,50 +33,57 @@ export class PromosController {
   }
 
   @Get('coupons')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
-  listCoupons() {
-    return this.promosService.listCoupons();
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
+  listCoupons(@CurrentUser() caller: AuthUser) {
+    return this.promosService.listCoupons(caller.storeId ?? 1);
   }
 
   @Post('coupons')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
-  createCoupon(@Body() dto: CouponDto) {
-    return this.promosService.createCoupon(dto);
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
+  createCoupon(@Body() dto: CouponDto, @CurrentUser() caller: AuthUser) {
+    return this.promosService.createCoupon(dto, caller.storeId ?? 1);
   }
 
   @Put('coupons/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
   updateCoupon(@Param('id', ParseIntPipe) id: number, @Body() dto: CouponDto) {
     return this.promosService.updateCoupon(id, dto);
   }
 
   @Delete('coupons/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
   deleteCoupon(@Param('id', ParseIntPipe) id: number) {
     return this.promosService.deleteCoupon(id);
   }
 
   @Get('schemes')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
-  listSchemes() {
-    return this.promosService.listSchemes();
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
+  listSchemes(@CurrentUser() caller: AuthUser) {
+    return this.promosService.listSchemes(caller.storeId ?? 1);
   }
 
   @Post('schemes')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
-  createScheme(@Body() dto: SchemeRuleDto) {
-    return this.promosService.createScheme(dto);
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
+  createScheme(@Body() dto: SchemeRuleDto, @CurrentUser() caller: AuthUser) {
+    return this.promosService.createScheme(dto, caller.storeId ?? 1);
   }
 
   @Delete('schemes/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('promos')
   deleteScheme(@Param('id', ParseIntPipe) id: number) {
     return this.promosService.deleteScheme(id);
   }

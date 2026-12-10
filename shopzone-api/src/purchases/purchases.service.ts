@@ -7,8 +7,9 @@ import { CreatePurchaseBillDto, CreatePurchaseOrderDto } from './dto/purchase.dt
 export class PurchasesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listOrders() {
+  listOrders(storeId = 1) {
     return this.prisma.purchaseOrder.findMany({
+      where: { supplier: { storeId: BigInt(storeId) } },
       include: {
         supplier: { select: { id: true, name: true, phone: true } },
         items: { include: { product: { select: { id: true, name: true, sku: true, unit: true } } } },
@@ -64,8 +65,9 @@ export class PurchasesService {
     });
   }
 
-  listBills() {
+  listBills(storeId = 1) {
     return this.prisma.purchaseBill.findMany({
+      where: { supplier: { storeId: BigInt(storeId) } },
       include: {
         supplier: { select: { id: true, name: true, gstin: true } },
         purchaseOrder: { select: { id: true, poNumber: true } },
@@ -134,8 +136,15 @@ export class PurchasesService {
         const product = await tx.product.findFirst({ where: { id: line.productId, active: true } });
         if (!product) throw new NotFoundException(`Product not found with ID ${line.productId}`);
 
-        const freeQty = line.freeQty ?? 0;
-        const totalUnits = line.qty + freeQty;
+        const cf =
+          line.unitMode === 'SECONDARY' && (product.conversionFactor ?? 1) > 1
+            ? product.conversionFactor
+            : 1;
+        const baseQty = line.qty * cf;
+        const baseFreeQty = (line.freeQty ?? 0) * cf;
+        const totalUnits = baseQty + baseFreeQty;
+        const basePurchaseRate =
+          cf > 1 ? Math.round((line.purchaseRate / cf) * 10000) / 10000 : line.purchaseRate;
         const batchNumber = line.batchNumber.trim().toUpperCase();
 
         const existingBatch = await tx.productBatch.findFirst({
@@ -151,7 +160,7 @@ export class PurchasesService {
             data: {
               initialQty: existingBatch.initialQty + totalUnits,
               availableQty: existingBatch.availableQty + totalUnits,
-              purchaseRate: line.purchaseRate,
+              purchaseRate: basePurchaseRate,
               mrp: line.mrp,
               sellingPrice: line.sellingPrice,
               status: 'ACTIVE',
@@ -166,7 +175,7 @@ export class PurchasesService {
               batchNumber,
               mfgDate: line.mfgDate ? new Date(line.mfgDate) : null,
               expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
-              purchaseRate: line.purchaseRate,
+              purchaseRate: basePurchaseRate,
               mrp: line.mrp,
               sellingPrice: line.sellingPrice,
               initialQty: totalUnits,
@@ -186,9 +195,9 @@ export class PurchasesService {
             batchNumber,
             mfgDate: line.mfgDate ? new Date(line.mfgDate) : null,
             expiryDate: line.expiryDate ? new Date(line.expiryDate) : null,
-            qty: line.qty,
-            freeQty,
-            purchaseRate: line.purchaseRate,
+            qty: baseQty,
+            freeQty: baseFreeQty,
+            purchaseRate: basePurchaseRate,
             mrp: line.mrp,
             sellingPrice: line.sellingPrice,
             gstRate: line.gstRate,
@@ -206,7 +215,7 @@ export class PurchasesService {
             balanceAfter,
             referenceType: 'PURCHASE_BILL',
             referenceId: bill.id,
-            notes: `GRN ${billNumber} (${line.qty}${freeQty > 0 ? `+${freeQty} free` : ''})`,
+            notes: `GRN ${billNumber} (${baseQty}${baseFreeQty > 0 ? `+${baseFreeQty} free` : ''}${cf > 1 ? ` [${line.qty}x${cf}]` : ''})`,
             performedBy: userId ? BigInt(userId) : null,
           },
         });
@@ -218,7 +227,7 @@ export class PurchasesService {
           if (poItem) {
             await tx.purchaseOrderItem.update({
               where: { id: poItem.id },
-              data: { receivedQty: poItem.receivedQty + line.qty },
+              data: { receivedQty: poItem.receivedQty + baseQty },
             });
           }
         }

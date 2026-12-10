@@ -120,6 +120,13 @@ export function ProductDetailPage() {
           </div>
           <h1>{product.name}</h1>
           <div className="price-lg">{formatINR(product.price)}</div>
+          {product.wholesalePrice != null && (product.minB2bQty ?? 1) > 1 && (
+            <div className="row wrap" style={{ gap: 8 }}>
+              <span className="badge info">
+                <i className="fas fa-boxes-stacked" /> B2B Wholesale: {formatINR(product.wholesalePrice)} / {product.unit || 'unit'} (Min {product.minB2bQty} qty)
+              </span>
+            </div>
+          )}
           <p className="muted">{product.description || 'Fresh everyday essential from ShopZone.'}</p>
           {!outOfStock && (
             <div className="row" style={{ gap: 12 }}>

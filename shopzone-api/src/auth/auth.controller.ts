@@ -20,10 +20,22 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  @Post(['auth/super-admin/login'])
+  @HttpCode(HttpStatus.OK)
+  loginSuperAdmin(@Body() dto: LoginDto) {
+    return this.authService.loginSuperAdmin(dto);
+  }
+
   @Post(['auth/admin/login', 'admin'])
   @HttpCode(HttpStatus.OK)
   loginAdmin(@Body() dto: LoginDto) {
     return this.authService.loginAdmin(dto);
+  }
+
+  @Post(['auth/staff/login'])
+  @HttpCode(HttpStatus.OK)
+  loginStaff(@Body() dto: LoginDto) {
+    return this.authService.loginStaff(dto);
   }
 
   @Get('auth/me')

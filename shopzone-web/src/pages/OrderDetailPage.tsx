@@ -40,6 +40,13 @@ export function OrderDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnReason, setReturnReason] = useState('');
+  const [returnResolution, setReturnResolution] = useState<'REFUND_KHATA' | 'REFUND_RAZORPAY' | 'REPLACEMENT'>('REFUND_KHATA');
+  const [returnQtyByProduct, setReturnQtyByProduct] = useState<Record<number, number>>({});
+  const [submittingReturn, setSubmittingReturn] = useState(false);
+  const [returnError, setReturnError] = useState<string | null>(null);
+
   useEffect(() => {
     const oid = Number(id);
     if (!oid) return;
@@ -71,8 +78,54 @@ export function OrderDetailPage() {
 
   const cancelled = order.orderStatus === 'CANCELLED';
   const cancellable = canCancelOrder(order);
+  const delivered = order.orderStatus === 'DELIVERED';
   const flowIdx = FLOW.indexOf(order.orderStatus as (typeof FLOW)[number]);
   const addr = splitAddress(order.shippingAddress);
+
+  function openReturnModal() {
+    if (!order) return;
+    const initial: Record<number, number> = {};
+    for (const item of order.orderItems ?? []) {
+      const pid = item.productId ?? item.product?.id;
+      if (pid) initial[pid] = item.quantity;
+    }
+    setReturnQtyByProduct(initial);
+    setReturnReason('');
+    setReturnResolution('REFUND_KHATA');
+    setReturnError(null);
+    setReturnOpen(true);
+  }
+
+  async function submitReturn(e: React.FormEvent) {
+    e.preventDefault();
+    if (!order) return;
+    const items = Object.entries(returnQtyByProduct)
+      .map(([pid, qty]) => ({ productId: Number(pid), qty: Number(qty) }))
+      .filter((i) => i.productId > 0 && i.qty > 0);
+    if (items.length === 0) {
+      setReturnError('Select at least 1 item quantity to return.');
+      return;
+    }
+    if (!returnReason.trim()) {
+      setReturnError('Please provide a reason for return.');
+      return;
+    }
+    setSubmittingReturn(true);
+    setReturnError(null);
+    try {
+      const rma = await api.createOrderReturn(order.id, {
+        reason: returnReason.trim(),
+        resolution: returnResolution,
+        items,
+      });
+      setReturnOpen(false);
+      toast.success(`Return request ${rma.returnNumber} submitted`);
+    } catch (err) {
+      setReturnError(errorMessage(err, 'Could not submit return request'));
+    } finally {
+      setSubmittingReturn(false);
+    }
+  }
 
   async function confirmCancel(e: React.FormEvent) {
     e.preventDefault();
@@ -128,6 +181,15 @@ export function OrderDetailPage() {
                 }}
               >
                 <i className="fas fa-ban" /> Cancel order
+              </button>
+            )}
+            {delivered && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={openReturnModal}
+              >
+                <i className="fas fa-rotate-left" /> Request Return / Replacement
               </button>
             )}
           </div>
@@ -266,6 +328,86 @@ export function OrderDetailPage() {
                 <button type="button" className="btn btn-ghost" onClick={() => setCancelOpen(false)} disabled={cancelling}>Keep order</button>
                 <button type="submit" className="btn btn-danger" disabled={!cancelReason || cancelling}>
                   {cancelling && <span className="spinner" />} Cancel order
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {returnOpen && (
+        <div className="backdrop" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={submitReturn}>
+            <div className="card-head">
+              <h2>Request Return / Replacement</h2>
+              <button type="button" className="icon-btn" onClick={() => setReturnOpen(false)} disabled={submittingReturn}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body stack">
+              {returnError && <div className="alert error"><i className="fas fa-circle-exclamation" /> {returnError}</div>}
+              <div className="stack" style={{ gap: 8 }}>
+                <span className="strong">Select items &amp; quantities to return</span>
+                {(order.orderItems ?? []).map((item, idx) => {
+                  const pid = item.productId ?? item.product?.id ?? 0;
+                  const val = returnQtyByProduct[pid] ?? 0;
+                  return (
+                    <div key={item.id ?? idx} className="spread" style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
+                      <div>
+                        <div className="strong">{orderItemName(item)}</div>
+                        <div className="subtle">Ordered: {item.quantity} × {formatINR(orderItemPrice(item))}</div>
+                      </div>
+                      <input
+                        type="number"
+                        className="input"
+                        style={{ width: 84 }}
+                        min={0}
+                        max={item.quantity}
+                        value={val}
+                        onChange={(e) =>
+                          setReturnQtyByProduct((prev) => ({
+                            ...prev,
+                            [pid]: Math.max(0, Math.min(item.quantity, Number(e.target.value) || 0)),
+                          }))
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="field">
+                <label>Preferred Resolution</label>
+                <select
+                  className="input"
+                  value={returnResolution}
+                  onChange={(e) => setReturnResolution(e.target.value as 'REFUND_KHATA' | 'REFUND_RAZORPAY' | 'REPLACEMENT')}
+                >
+                  <option value="REFUND_KHATA">Credit to My Khata (Instant Credit Note)</option>
+                  <option value="REFUND_RAZORPAY">Refund to Original Payment (Razorpay)</option>
+                  <option value="REPLACEMENT">Replacement</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label>Reason for return</label>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  maxLength={300}
+                  required
+                  placeholder="Describe the issue (e.g., damaged seal, wrong item, expired)..."
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                />
+              </div>
+
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setReturnOpen(false)} disabled={submittingReturn}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={submittingReturn}>
+                  {submittingReturn && <span className="spinner" />} Submit Return Request
                 </button>
               </div>
             </div>

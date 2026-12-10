@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProductRail } from '../components/ProductRail';
 import { api } from '../core/api';
-import { categoryIcon, type Product } from '../core/models';
+import { categoryIcon, formatINR, type ClearanceDeal, type Product } from '../core/models';
 
 export function HomePage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [clearanceDeals, setClearanceDeals] = useState<ClearanceDeal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -17,6 +18,7 @@ export function HomePage() {
       .then(setProducts)
       .catch(() => setError('Could not load products from the server.'))
       .finally(() => setLoading(false));
+    api.getClearanceDeals().then(setClearanceDeals).catch(() => {});
   }, []);
 
   const categories = useMemo(() => {
@@ -168,6 +170,71 @@ export function HomePage() {
         </div>
       ) : (
         <>
+          {clearanceDeals.length > 0 && (
+            <section className="card card-pad stack" style={{ gap: 14, borderColor: 'var(--orange-500)' }}>
+              <div className="spread">
+                <div>
+                  <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <i className="fas fa-bolt" style={{ color: 'var(--orange-500)' }} />
+                    Fresh Deals (Expiry Rescue)
+                  </h2>
+                  <p className="subtle">Near-expiry essentials at steep markdowns — grab them while stock lasts</p>
+                </div>
+                <span className="badge warning">{clearanceDeals.length} deal{clearanceDeals.length === 1 ? '' : 's'}</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
+                {clearanceDeals.map((d) => (
+                  <Link
+                    key={d.batchId}
+                    to={`/products/${d.productId}`}
+                    className="card card-pad stack"
+                    style={{ gap: 8, color: 'var(--text)', textDecoration: 'none', position: 'relative' }}
+                  >
+                    <span
+                      className="badge danger"
+                      style={{ position: 'absolute', top: 10, right: 10 }}
+                    >
+                      {d.clearanceDiscountPct}% OFF
+                    </span>
+                    {d.imageUrl ? (
+                      <img
+                        src={d.imageUrl}
+                        alt={d.name}
+                        style={{ width: '100%', height: 120, objectFit: 'contain', borderRadius: 'var(--radius-sm)' }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: 120,
+                          display: 'grid',
+                          placeItems: 'center',
+                          background: 'var(--bg)',
+                          borderRadius: 'var(--radius-sm)',
+                        }}
+                      >
+                        <i className="fas fa-tag fa-2x muted" />
+                      </div>
+                    )}
+                    <div className="strong" style={{ lineHeight: 1.3 }}>{d.name}</div>
+                    <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+                      <strong style={{ color: 'var(--orange-600, #ea580c)', fontSize: '1.05rem' }}>
+                        {formatINR(d.clearancePrice)}
+                      </strong>
+                      <span className="subtle" style={{ textDecoration: 'line-through' }}>
+                        {formatINR(d.originalPrice)}
+                      </span>
+                    </div>
+                    <div className="spread subtle" style={{ fontSize: '0.8rem' }}>
+                      <span>{d.expiryDate ? `Exp: ${new Date(d.expiryDate).toLocaleDateString('en-IN')}` : 'Limited batch'}</span>
+                      <span>{d.availableQty} left</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+
           {bestValue.length > 0 && (
             <ProductRail
               title="Best value under ₹50"

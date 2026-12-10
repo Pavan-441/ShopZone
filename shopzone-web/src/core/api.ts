@@ -1,23 +1,41 @@
 import type {
   AddressInput,
+  AuditLogEntry,
+  BalanceSheetReport,
   CartItem,
   CheckoutPayload,
+  ClearanceDeal,
   ContactMessage,
+  CopilotResponse,
   Coupon,
+  CustomRole,
+  ExpiryRescueRunResult,
+  GstReport,
   InventoryAlerts,
   InvoiceVerification,
+  LedgerBookResponse,
   Order,
   PartyLedgerEntry,
   PaymentOrderResponse,
+  PnlReport,
+  PosBill,
+  PosCustomerProfile,
+  PosShift,
   Product,
   ProductBatch,
   PurchaseBill,
   PurchaseOrder,
+  ReturnRequest,
+  CustomerKhataSummary,
+  KhataAccount,
   SavedAddress,
   SchemeRule,
+  StaffMember,
+  StaffRole,
   StockMovement,
   StoreSettings,
   Supplier,
+  TenantStore,
   UserRecord,
 } from './models';
 
@@ -43,6 +61,12 @@ async function request<T>(
   const token = getToken(scope);
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
+  }
+  const adminStoreId = localStorage.getItem('adminStoreId');
+  const userStoreId = localStorage.getItem('userStoreId');
+  const activeStoreId = scope === 'admin' ? adminStoreId : scope === 'customer' ? userStoreId : adminStoreId || userStoreId;
+  if (activeStoreId) {
+    headers.set('x-store-id', activeStoreId);
   }
 
   const res = await fetch(`${BASE}${path}`, { ...options, headers });
@@ -74,6 +98,10 @@ export interface LoginResponse {
   name: string;
   email: string;
   role: string;
+  storeId?: number;
+  customRoleId?: number | null;
+  customRoleName?: string | null;
+  customRolePermissions?: Record<string, boolean> | null;
   cartId?: number;
   accessToken: string;
   message?: string;
@@ -87,6 +115,10 @@ export const api = {
     request<LoginResponse>('/auth/register', { method: 'POST', body: JSON.stringify(data) }),
   loginAdmin: (data: { email: string; password: string }) =>
     request<LoginResponse>('/auth/admin/login', { method: 'POST', body: JSON.stringify(data) }),
+  loginSuperAdmin: (data: { email: string; password: string }) =>
+    request<LoginResponse>('/auth/super-admin/login', { method: 'POST', body: JSON.stringify(data) }),
+  loginStaff: (data: { email: string; password: string }) =>
+    request<LoginResponse>('/auth/staff/login', { method: 'POST', body: JSON.stringify(data) }),
 
   // Products
   getProducts: () => request<Product[]>('/products'),
@@ -98,8 +130,26 @@ export const api = {
   deleteProduct: (id: number) =>
     request<{ message?: string }>(`/products/${id}`, { method: 'DELETE' }, 'admin'),
 
-  // Users
+  // Users & Staff
   getUsers: () => request<UserRecord[]>('/users', {}, 'admin'),
+  getRoles: () => request<CustomRole[]>('/users/roles', {}, 'admin'),
+  createRole: (data: { name: string; description?: string; permissions: Record<string, boolean> }) =>
+    request<CustomRole>('/users/roles', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updateRole: (id: number, data: { name: string; description?: string; permissions: Record<string, boolean> }) =>
+    request<CustomRole>(`/users/roles/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  deleteRole: (id: number) =>
+    request<{ message: string }>(`/users/roles/${id}`, { method: 'DELETE' }, 'admin'),
+  getStaff: () => request<StaffMember[]>('/users/staff', {}, 'admin'),
+  createStaff: (data: {
+    name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    role: StaffRole;
+    customRoleId?: number | null;
+  }) => request<StaffMember>('/users/staff', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updateStaffStatus: (id: number, data: { active?: boolean; role?: StaffRole; customRoleId?: number | null }) =>
+    request<StaffMember>(`/users/${id}/status`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
   updateUser: (id: number, data: { name: string; email: string; password?: string }) =>
     request<{ message: string; user: UserRecord }>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'customer'),
 
@@ -206,6 +256,7 @@ export const api = {
       expiryDate?: string;
       qty: number;
       freeQty?: number;
+      unitMode?: 'BASE' | 'SECONDARY';
       purchaseRate: number;
       mrp: number;
       sellingPrice: number;
@@ -228,4 +279,200 @@ export const api = {
     request<SchemeRule>('/schemes', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
   deleteScheme: (id: number) => request<{ message: string }>(`/schemes/${id}`, { method: 'DELETE' }, 'admin'),
   verifyInvoice: (hash: string) => request<InvoiceVerification>(`/invoices/verify/${hash}`),
+
+  // POS Terminal & Shifts (M4)
+  getCurrentPosShift: () => request<PosShift | null>('/pos/shifts/current', {}, 'admin'),
+  openPosShift: (data: { openingCash: number; notes?: string }) =>
+    request<PosShift>('/pos/shifts/open', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  closePosShift: (shiftId: number, data: { actualCash: number; notes?: string }) =>
+    request<PosShift>(`/pos/shifts/${shiftId}/close`, { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  lookupPosProduct: (code: string) =>
+    request<Product[]>(`/pos/lookup?code=${encodeURIComponent(code)}`, {}, 'admin'),
+  searchPosCustomers: (q = '') =>
+    request<PosCustomerProfile[]>(`/pos/customers?q=${encodeURIComponent(q)}`, {}, 'admin'),
+  createPosCustomer: (data: {
+    name: string;
+    businessName?: string;
+    phone: string;
+    email?: string;
+    gstin?: string;
+    address?: string;
+    stateCode?: string;
+    isWholesale?: boolean;
+    creditLimit?: number;
+  }) => request<PosCustomerProfile>('/pos/customers', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  getPosBills: (status?: string, shiftId?: number) => {
+    const q = new URLSearchParams();
+    if (status) q.set('status', status);
+    if (shiftId) q.set('shiftId', String(shiftId));
+    const qs = q.toString();
+    return request<PosBill[]>(`/pos/bills${qs ? `?${qs}` : ''}`, {}, 'admin');
+  },
+  getPosBill: (id: number) => request<PosBill>(`/pos/bills/${id}`, {}, 'admin'),
+  createPosBill: (data: {
+    hold?: boolean;
+    customerId?: number;
+    customerName?: string;
+    customerPhone?: string;
+    buyerGstin?: string;
+    placeOfSupplyStateCode?: string;
+    couponCode?: string;
+    notes?: string;
+    items: Array<{ productId: number; qty: number; unitPrice?: number; discountAmount?: number; unitMode?: 'BASE' | 'SECONDARY' }>;
+    payments?: Array<{ method: string; amount: number; referenceNo?: string }>;
+  }) => request<PosBill>('/pos/bills', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  completeHeldPosBill: (
+    billId: number,
+    data: {
+      customerId?: number;
+      customerName?: string;
+      customerPhone?: string;
+      buyerGstin?: string;
+      placeOfSupplyStateCode?: string;
+      couponCode?: string;
+      items: Array<{ productId: number; qty: number; unitPrice?: number; discountAmount?: number; unitMode?: 'BASE' | 'SECONDARY' }>;
+      payments: Array<{ method: string; amount: number; referenceNo?: string }>;
+    },
+  ) => request<PosBill>(`/pos/bills/${billId}/complete`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  updatePosBill: (
+    billId: number,
+    data: {
+      hold?: boolean;
+      customerId?: number;
+      customerName?: string;
+      customerPhone?: string;
+      buyerGstin?: string;
+      placeOfSupplyStateCode?: string;
+      couponCode?: string;
+      notes?: string;
+      items: Array<{ productId: number; qty: number; unitPrice?: number; discountAmount?: number }>;
+      payments?: Array<{ method: string; amount: number; referenceNo?: string }>;
+    },
+  ) => request<PosBill>(`/pos/bills/${billId}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  voidPosBill: (billId: number, reason?: string) =>
+    request<PosBill>(`/pos/bills/${billId}/void`, { method: 'POST', body: JSON.stringify({ reason }) }, 'admin'),
+
+  // Returns / RMA (M5)
+  createOrderReturn: (
+    orderId: number,
+    data: {
+      reason: string;
+      resolution?: string;
+      items: Array<{ productId: number; qty: number; batchId?: number; condition?: string }>;
+    },
+  ) => request<ReturnRequest>(`/orders/${orderId}/returns`, { method: 'POST', body: JSON.stringify(data) }),
+  getMyReturns: () => request<ReturnRequest[]>('/returns/my'),
+  getAllReturns: (status?: string) =>
+    request<ReturnRequest[]>(`/returns${status ? `?status=${encodeURIComponent(status)}` : ''}`, {}, 'admin'),
+  reviewReturn: (
+    id: number,
+    data: {
+      status: 'APPROVED' | 'COMPLETED' | 'REJECTED';
+      resolution?: string;
+      notes?: string;
+      items?: Array<{ id?: number; productId?: number; condition: string }>;
+    },
+  ) => request<ReturnRequest>(`/returns/${id}/review`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+
+  // Customer Khata (M5)
+  getMyKhata: () => request<KhataAccount>('/khata/my'),
+  payMyKhata: (data: { amount: number; paymentMode?: string; referenceNo?: string; notes?: string }) =>
+    request<KhataAccount>('/khata/my/pay', { method: 'POST', body: JSON.stringify(data) }),
+  getAdminKhataList: () => request<CustomerKhataSummary[]>('/admin/khata', {}, 'admin'),
+  getAdminCustomerKhata: (userId: number) =>
+    request<{ user: CustomerKhataSummary; entries: KhataAccount['entries'] }>(`/admin/khata/${userId}`, {}, 'admin'),
+  adjustCustomerKhata: (
+    userId: number,
+    data: { creditLimit?: number; entryType?: 'CREDIT' | 'DEBIT'; amount?: number; paymentMode?: string; notes?: string },
+  ) =>
+    request<{ user: CustomerKhataSummary; ledgerEntry: KhataAccount['entries'][number] | null }>(
+      `/admin/khata/${userId}/adjust`,
+      { method: 'POST', body: JSON.stringify(data) },
+      'admin',
+    ),
+
+  // Analytics, Expiry Rescue, Copilot & Reports (M6)
+  getClearanceDeals: () => request<ClearanceDeal[]>('/deals/clearance'),
+  runExpiryRescue: () =>
+    request<ExpiryRescueRunResult>('/analytics/expiry-rescue/run', { method: 'POST' }, 'admin'),
+  getCopilot: () => request<CopilotResponse>('/analytics/copilot', {}, 'admin'),
+  createDraftPoFromCopilot: (data: {
+    supplierId: number;
+    notes?: string;
+    items: Array<{ productId: number; orderedQty: number; expectedRate: number }>;
+  }) => request<PurchaseOrder>('/analytics/copilot/draft-po', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  getPnlReport: () => request<PnlReport>('/analytics/pnl', {}, 'admin'),
+  getGstReport: (month?: string) =>
+    request<GstReport>(`/analytics/gst${month ? `?month=${encodeURIComponent(month)}` : ''}`, {}, 'admin'),
+  getBalanceSheet: () => request<BalanceSheetReport>('/analytics/balance-sheet', {}, 'admin'),
+  getLedgerBook: (params?: { from?: string; to?: string; partyType?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    if (params?.partyType) q.set('partyType', params.partyType);
+    const qs = q.toString();
+    return request<LedgerBookResponse>(`/analytics/ledger-book${qs ? `?${qs}` : ''}`, {}, 'admin');
+  },
+  getEinvoiceJson: (source: 'ORDER' | 'POS', id: number) =>
+    request<Record<string, unknown>>(`/analytics/einvoice/${source}/${id}`, {}, 'admin'),
+  generateEwayBill: (
+    source: 'ORDER' | 'POS',
+    id: number,
+    data?: { vehicleNo?: string; transportDistanceKm?: number },
+  ) =>
+    request<import('./models').EwayIrnResponse>(
+      `/analytics/eway-bill/${source}/${id}`,
+      { method: 'POST', body: JSON.stringify(data ?? {}) },
+      'admin',
+    ),
+  reconcileGstr2a: (data: { month?: string; entries: import('./models').Gstr2aEntry[] }) =>
+    request<import('./models').Gstr2aReconcileResponse>(
+      '/analytics/gstr2a/reconcile',
+      { method: 'POST', body: JSON.stringify(data) },
+      'admin',
+    ),
+
+  // Wishlist & Audit (M7)
+  getWishlist: () => request<Product[]>('/wishlist'),
+  addToWishlist: (productId: number) =>
+    request<{ wishlisted: boolean; productId: number }>(`/wishlist/${productId}`, { method: 'POST' }),
+  removeFromWishlist: (productId: number) =>
+    request<{ wishlisted: boolean; productId: number }>(`/wishlist/${productId}`, { method: 'DELETE' }),
+  getAuditLogs: () => request<AuditLogEntry[]>('/admin/audit', {}, 'admin'),
+
+  // Multi-Tenant SaaS (Super Admin)
+  getTenants: () => request<TenantStore[]>('/tenants', {}, 'admin'),
+  createTenant: (data: {
+    storeName: string;
+    legalName?: string;
+    ownerName: string;
+    adminEmail: string;
+    adminPassword: string;
+    phone?: string;
+    gstin?: string;
+    stateCode?: string;
+    address?: string;
+    subscriptionPlan?: string;
+    monthlyRent?: number;
+    validDays?: number;
+  }) => request<{ store: TenantStore; adminUser: UserRecord }>('/tenants', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
+  updateTenant: (
+    id: number,
+    data: {
+      storeName?: string;
+      legalName?: string;
+      ownerName?: string;
+      phone?: string;
+      gstin?: string;
+      stateCode?: string;
+      address?: string;
+      subscriptionPlan?: string;
+      monthlyRent?: number;
+      rentStatus?: string;
+      featureFlags?: Partial<StoreSettings['featureFlags']>;
+    },
+  ) =>
+    request<TenantStore>(`/tenants/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  renewTenant: (id: number, days = 30) =>
+    request<TenantStore>(`/tenants/${id}/renew`, { method: 'POST', body: JSON.stringify({ days }) }, 'admin'),
 };

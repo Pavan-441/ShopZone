@@ -3,8 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
@@ -14,6 +16,8 @@ import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
 import { GstCalculatorService } from '../tax/gst-calculator.service';
 import { CreateOrderDto } from './dto/order.dto';
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 const ORDER_INCLUDE = {
   user: { select: { id: true, name: true, email: true } },
@@ -29,6 +33,7 @@ export class OrdersService {
     private readonly gstCalculator: GstCalculatorService,
     private readonly promos: PromosService,
     private readonly settings: SettingsService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async createOrder(dto: CreateOrderDto, caller: AuthUser) {
@@ -56,11 +61,13 @@ export class OrdersService {
 
     const rawMethod = dto.paymentMethod.trim().toUpperCase();
     const isGateway = rawMethod === 'RAZORPAY' || rawMethod === 'PAYMENT_GATEWAY';
+    const isKhata = rawMethod === 'KHATA';
 
     let paymentStatus = 'PENDING';
     let orderStatus = 'PENDING';
     let paymentId: string;
     let razorpayOrderId: string | null = null;
+    let resolvedPaymentMethod = 'COD';
 
     if (isGateway) {
       const pId = dto.razorpayPaymentId ?? dto.paymentDetails?.razorpayPaymentId ?? dto.paymentId;
@@ -80,6 +87,12 @@ export class OrdersService {
       orderStatus = 'PROCESSING';
       paymentId = pId!;
       razorpayOrderId = rzOrderId ?? null;
+      resolvedPaymentMethod = 'RAZORPAY';
+    } else if (isKhata) {
+      paymentStatus = 'PAID';
+      orderStatus = 'PROCESSING';
+      paymentId = `KHATA-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      resolvedPaymentMethod = 'KHATA';
     } else {
       paymentId =
         dto.paymentId && dto.paymentId.trim().length > 0
@@ -87,8 +100,24 @@ export class OrdersService {
           : `COD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     }
 
+    const isB2bBuyer = user.role === Role.B2B_BUYER;
+    let hasB2bPricing = false;
+    const itemUnitPrices = validItems.map((item) => {
+      const prod = item.products!;
+      const minQty = prod.minB2bQty ?? 1;
+      if (
+        prod.wholesalePrice != null &&
+        ((isB2bBuyer && item.quantity >= minQty) || (minQty > 1 && item.quantity >= minQty))
+      ) {
+        hasB2bPricing = true;
+        return prod.wholesalePrice;
+      }
+      return prod.price ?? 0;
+    });
+    const orderChannel = hasB2bPricing ? 'B2B' : 'B2C';
+
     const rawTotalBeforeDiscount = validItems.reduce(
-      (sum, item) => sum + (item.products?.price ?? 0) * item.quantity,
+      (sum, item, idx) => sum + itemUnitPrices[idx] * item.quantity,
       0,
     );
 
@@ -98,7 +127,7 @@ export class OrdersService {
       const validated = await this.promos.validateCoupon({
         code: dto.couponCode,
         orderAmount: rawTotalBeforeDiscount,
-        channel: 'B2C',
+        channel: orderChannel,
       });
       couponDiscount = validated.discountAmount;
       appliedCouponCode = validated.coupon.code;
@@ -107,9 +136,9 @@ export class OrdersService {
     const storeSettings = await this.settings.get();
     const posState = dto.placeOfSupplyStateCode?.trim() || storeSettings.stateCode || '36';
     const taxSummary = this.gstCalculator.calculateInvoice(
-      validItems.map((item) => ({
+      validItems.map((item, idx) => ({
         productId: Number(item.productId!),
-        unitPrice: item.products?.price ?? 0,
+        unitPrice: itemUnitPrices[idx],
         quantity: item.quantity,
         gstRate: item.products?.gstRate ?? 0,
         taxInclusive: item.products?.taxInclusive ?? true,
@@ -118,6 +147,15 @@ export class OrdersService {
       posState,
       couponDiscount,
     );
+
+    if (isKhata) {
+      const availableCredit = r2((user.creditLimit ?? 0) - (user.currentBalance ?? 0));
+      if (availableCredit < taxSummary.totalAmount) {
+        throw new BadRequestException(
+          `Insufficient Khata credit (available: ₹${availableCredit.toFixed(2)}, required: ₹${taxSummary.totalAmount.toFixed(2)})`,
+        );
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const seqRow = await tx.storeSettings.update({
@@ -130,8 +168,9 @@ export class OrdersService {
 
       const order = await tx.order.create({
         data: {
+          storeId: user.storeId,
           orderNumber,
-          channel: 'B2C',
+          channel: orderChannel,
           userId: user.id,
           subtotalAmount: taxSummary.subtotalAmount,
           discountAmount: taxSummary.discountAmount,
@@ -147,12 +186,41 @@ export class OrdersService {
           orderStatus,
           shippingAddress: dto.shippingAddress.trim(),
           contactPhone: dto.contactPhone.trim(),
-          paymentMethod: isGateway ? 'RAZORPAY' : 'COD',
+          paymentMethod: resolvedPaymentMethod,
           paymentStatus,
           paymentId,
           razorpayOrderId,
         },
       });
+
+      if (isKhata) {
+        const freshUser = await tx.user.findUnique({ where: { id: user.id } });
+        const currentBal = freshUser?.currentBalance ?? user.currentBalance ?? 0;
+        const creditLim = freshUser?.creditLimit ?? user.creditLimit ?? 0;
+        if (r2(creditLim - currentBal) < taxSummary.totalAmount) {
+          throw new BadRequestException('Insufficient Khata credit');
+        }
+        const nextBalance = r2(currentBal + taxSummary.totalAmount);
+        await tx.user.update({
+          where: { id: user.id },
+          data: { currentBalance: nextBalance },
+        });
+        await tx.partyLedger.create({
+          data: {
+            storeId: user.storeId,
+            partyType: 'CUSTOMER',
+            partyId: user.id,
+            entryType: 'DEBIT',
+            amount: taxSummary.totalAmount,
+            balanceAfter: nextBalance,
+            paymentMode: 'KHATA',
+            referenceType: 'ORDER',
+            referenceId: order.id,
+            notes: `Order ${orderNumber} paid via Khata`,
+            createdBy: BigInt(caller.id),
+          },
+        });
+      }
 
       if (appliedCouponCode) {
         await tx.coupon.update({
@@ -175,7 +243,7 @@ export class OrdersService {
       for (let idx = 0; idx < validItems.length; idx++) {
         const item = validItems[idx];
         const taxLine = taxSummary.lines[idx];
-        const unitPrice = item.products?.price ?? 0;
+        const unitPrice = itemUnitPrices[idx];
         const pid = Number(item.productId!);
         const alloc = allocMap.get(pid);
         const createdItem = await tx.orderItem.create({
@@ -238,19 +306,26 @@ export class OrdersService {
     if (!isAdmin && caller.id !== Number(order.userId)) {
       throw new ForbiddenException('Access denied: You do not have permission to view this order');
     }
+    if (isAdmin && Number(order.storeId ?? 1) !== (caller.storeId ?? 1)) {
+      throw new ForbiddenException('Access denied: order belongs to another store');
+    }
     return order;
   }
 
-  findAll() {
+  findAll(storeId = 1) {
     return this.prisma.order.findMany({
+      where: { storeId: BigInt(storeId) },
       include: ORDER_INCLUDE,
       orderBy: { orderDate: 'desc' },
     });
   }
 
-  async updateStatus(orderId: number, newStatus: string) {
+  async updateStatus(orderId: number, newStatus: string, actor?: AuthUser) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException(`Order not found with id: ${orderId}`);
+    if (actor && Number(order.storeId ?? 1) !== (actor.storeId ?? 1)) {
+      throw new ForbiddenException('Access denied: order belongs to another store');
+    }
 
     const currentStatus = (order.orderStatus ?? '').toUpperCase();
     if (currentStatus === 'DELIVERED' || currentStatus === 'CANCELLED') {
@@ -280,7 +355,7 @@ export class OrdersService {
       if (targetStatus === 'CANCELLED') {
         await this.inventory.restoreOrderStock(tx, order.id);
       }
-      return tx.order.update({
+      const updated = await tx.order.update({
         where: { id: orderId },
         data: {
           orderStatus: targetStatus,
@@ -289,6 +364,18 @@ export class OrdersService {
         },
         include: ORDER_INCLUDE,
       });
+
+      await this.audit?.log({
+        actorId: actor?.id ?? null,
+        actorRole: actor?.role ?? null,
+        action: 'ORDER_STATUS_UPDATE',
+        entityType: 'ORDER',
+        entityId: orderId,
+        before: { orderStatus: order.orderStatus, paymentStatus: order.paymentStatus },
+        after: { orderStatus: updated.orderStatus, paymentStatus: updated.paymentStatus },
+      });
+
+      return updated;
     });
   }
 

@@ -18,9 +18,13 @@ export function AdminProductsPage() {
     sku: '',
     barcode: '',
     unit: 'pcs',
+    secondaryUnit: '',
+    conversionFactor: '1',
     hsnCode: '',
     gstRate: '0',
     mrp: '',
+    wholesalePrice: '',
+    minB2bQty: '1',
     reorderLevel: '5',
     initialStock: '0',
   });
@@ -47,9 +51,13 @@ export function AdminProductsPage() {
         sku: '',
         barcode: '',
         unit: 'pcs',
+        secondaryUnit: '',
+        conversionFactor: '1',
         hsnCode: '',
         gstRate: '0',
         mrp: '',
+        wholesalePrice: '',
+        minB2bQty: '1',
         reorderLevel: '5',
         initialStock: '0',
       });
@@ -63,9 +71,13 @@ export function AdminProductsPage() {
         sku: p.sku ?? '',
         barcode: p.barcode ?? '',
         unit: p.unit ?? 'pcs',
+        secondaryUnit: p.secondaryUnit ?? '',
+        conversionFactor: String(p.conversionFactor ?? 1),
         hsnCode: p.hsnCode ?? '',
         gstRate: String(p.gstRate ?? 0),
         mrp: p.mrp != null ? String(p.mrp) : '',
+        wholesalePrice: p.wholesalePrice != null ? String(p.wholesalePrice) : '',
+        minB2bQty: String(p.minB2bQty ?? 1),
         reorderLevel: String(p.reorderLevel ?? 5),
         initialStock: String(p.availableStock ?? 0),
       });
@@ -85,9 +97,13 @@ export function AdminProductsPage() {
         sku: form.sku.trim() || undefined,
         barcode: form.barcode.trim() || undefined,
         unit: form.unit.trim() || 'pcs',
+        secondaryUnit: form.secondaryUnit.trim() || undefined,
+        conversionFactor: Math.max(1, Number(form.conversionFactor || 1)),
         hsnCode: form.hsnCode.trim() || undefined,
         gstRate: Number(form.gstRate || 0),
         mrp: form.mrp ? Number(form.mrp) : undefined,
+        wholesalePrice: form.wholesalePrice ? Number(form.wholesalePrice) : editing === 'new' ? undefined : null,
+        minB2bQty: form.minB2bQty ? Number(form.minB2bQty) : 1,
         reorderLevel: Number(form.reorderLevel || 0),
         ...(editing === 'new' && form.initialStock ? { initialStock: Number(form.initialStock) } : {}),
       };
@@ -216,8 +232,24 @@ export function AdminProductsPage() {
                 <input className="input" type="number" step="0.01" min="0" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} />
               </div>
               <div className="field">
+                <label>B2B Wholesale Price (INR)</label>
+                <input className="input" type="number" step="0.01" min="0" placeholder="Optional" value={form.wholesalePrice} onChange={(e) => setForm({ ...form, wholesalePrice: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Min B2B Qty</label>
+                <input className="input" type="number" min="1" value={form.minB2bQty} onChange={(e) => setForm({ ...form, minB2bQty: e.target.value })} />
+              </div>
+              <div className="field">
                 <label>Unit</label>
                 <input className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Secondary Unit (e.g. BOX)</label>
+                <input className="input" placeholder="e.g. BOX / CASE" value={form.secondaryUnit} onChange={(e) => setForm({ ...form, secondaryUnit: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Conversion Factor</label>
+                <input className="input" type="number" min="1" value={form.conversionFactor} onChange={(e) => setForm({ ...form, conversionFactor: e.target.value })} />
               </div>
               <div className="field">
                 <label>Reorder Level</label>

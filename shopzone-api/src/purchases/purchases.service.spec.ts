@@ -77,4 +77,74 @@ describe('PurchasesService (GRN & Supplier Ledger)', () => {
       data: { currentPayable: 550 },
     });
   });
+
+  it('converts SECONDARY unit qty, freeQty, and purchaseRate to base units when conversionFactor > 1', async () => {
+    const tx = {
+      purchaseBill: {
+        create: jest.fn().mockResolvedValue({ id: 101n, billNumber: 'BILL-2026-BOX' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 101n, totalAmount: 480, paymentStatus: 'PAID' }),
+      },
+      product: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 1n,
+          name: 'Biscuit Pack',
+          unit: 'PCS',
+          secondaryUnit: 'BOX',
+          conversionFactor: 24,
+          active: true,
+        }),
+      },
+      productBatch: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 21n, availableQty: 72 }),
+      },
+      purchaseBillItem: { create: jest.fn().mockResolvedValue({}) },
+      stockMovement: { create: jest.fn().mockResolvedValue({}) },
+      supplier: { update: jest.fn().mockResolvedValue({}) },
+      partyLedger: { create: jest.fn().mockResolvedValue({}) },
+    };
+
+    const prisma = {
+      supplier: { findFirst: jest.fn().mockResolvedValue({ id: 2n, name: 'Metro Wholesale', currentPayable: 0, active: true }) },
+      $transaction: jest.fn().mockImplementation((cb: (t: typeof tx) => unknown) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const service = new PurchasesService(prisma);
+    await service.createBill(
+      {
+        supplierId: 2,
+        supplierBillNo: 'INV-BOX-1',
+        paidAmount: 480,
+        items: [
+          {
+            productId: 1,
+            batchNumber: 'b-box',
+            qty: 2,
+            freeQty: 1,
+            unitMode: 'SECONDARY',
+            purchaseRate: 240, // Rs 240 per BOX -> Rs 10 per PCS
+            mrp: 15,
+            sellingPrice: 12,
+            gstRate: 0,
+          },
+        ],
+      },
+      1,
+    );
+
+    expect(tx.productBatch.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          initialQty: 72,
+          availableQty: 72,
+          purchaseRate: 10,
+        }),
+      }),
+    );
+    expect(tx.stockMovement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ qtyDelta: 72 }),
+      }),
+    );
+  });
 });

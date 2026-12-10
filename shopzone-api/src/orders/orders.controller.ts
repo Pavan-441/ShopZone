@@ -11,9 +11,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { PaymentsService } from '../payments/payments.service';
@@ -57,20 +59,23 @@ export class OrdersController {
   }
 
   @Get('orders')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
-  getAllOrders() {
-    return this.ordersService.findAll();
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('onlineStore')
+  getAllOrders(@CurrentUser() caller: AuthUser) {
+    return this.ordersService.findAll(caller.storeId ?? 1);
   }
 
   @Put('orders/:orderId/status')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MANAGER)
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('onlineStore')
   updateOrderStatus(
     @Param('orderId', ParseIntPipe) orderId: number,
     @Body() dto: UpdateOrderStatusDto,
+    @CurrentUser() caller: AuthUser,
   ) {
-    return this.ordersService.updateStatus(orderId, dto.status);
+    return this.ordersService.updateStatus(orderId, dto.status, caller);
   }
 
   @Post('orders/:orderId/cancel')

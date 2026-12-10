@@ -1,0 +1,185 @@
+### ============================================================
+### SUPPLIERS & PURCHASING
+### ============================================================
+### Endpoints for supplier CRUD, ledgers, purchase orders, and GRN bills
+### Controller: suppliers.controller.ts, purchases.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### List All Suppliers
+# Description: Retrieve all registered suppliers
+# Expected: 200 OK with array of suppliers
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/suppliers
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Supplier
+# Description: Create a new supplier with GSTIN, contact, and payment terms
+# Expected: 201 Created with created supplier object
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/suppliers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Deccan Agro Distributors",
+  "contactPerson": "Ramesh Gupta",
+  "phone": "9849012345",
+  "email": "orders@deccanagro.in",
+  "gstin": "36AABCD1234E1Z5",
+  "stateCode": "36",
+  "address": "Plot 45, APMC Market Yard, Hyderabad",
+  "paymentTermsDays": 30
+}
+
+###
+
+### Update Supplier
+# Description: Update an existing supplier's details by supplier ID
+# Expected: 200 OK with updated supplier object
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+PUT {{baseUrl}}/suppliers/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Deccan Agro Distributors Pvt Ltd",
+  "contactPerson": "Ramesh Gupta",
+  "phone": "9849012345",
+  "email": "accounts@deccanagro.in",
+  "gstin": "36AABCD1234E1Z5",
+  "stateCode": "36",
+  "address": "Plot 45, APMC Market Yard, Hyderabad",
+  "paymentTermsDays": 45
+}
+
+###
+
+### Delete Supplier
+# Description: Delete a supplier by supplier ID
+# Expected: 200 OK with deletion confirmation
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+DELETE {{baseUrl}}/suppliers/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Supplier Ledger
+# Description: Retrieve payable bills and payment history ledger for a supplier
+# Expected: 200 OK with supplier ledger entries and balance
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/suppliers/1/ledger
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Record Supplier Payment
+# Description: Record a payment settlement against a supplier or purchase bill
+# Expected: 201 Created with supplier payment record
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/suppliers/1/payments
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "amount": 15000.00,
+  "paymentMode": "NEFT",
+  "purchaseBillId": 1,
+  "notes": "Part settlement against invoice INV-2026-001"
+}
+
+###
+
+### List Purchase Orders
+# Description: Retrieve all purchase orders
+# Expected: 200 OK with array of purchase orders
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/purchases/orders
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Purchase Order
+# Description: Create a new purchase order for a supplier
+# Expected: 201 Created with created purchase order
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/purchases/orders
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "expectedDate": "2026-04-20",
+  "notes": "Monthly rice restock",
+  "items": [
+    {
+      "productId": 1,
+      "orderedQty": 50,
+      "expectedRate": 405.00
+    }
+  ]
+}
+
+###
+
+### Update Purchase Order Status
+# Description: Update purchase order status (DRAFT | SENT | CANCELLED)
+# Expected: 200 OK with updated purchase order
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+PUT {{baseUrl}}/purchases/orders/1/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "SENT"
+}
+
+###
+
+### List Purchase Bills
+# Description: Retrieve all purchase bills (GRNs)
+# Expected: 200 OK with array of purchase bills
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/purchases/bills
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Purchase Bill (GRN / Stock Inward)
+# Description: Record a supplier purchase bill and inward stock batches
+# Expected: 201 Created with created purchase bill and generated batches
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/purchases/bills
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "supplierBillNo": "INV-2026-001",
+  "purchaseOrderId": 1,
+  "billDate": "2026-04-12",
+  "dueDate": "2026-05-12",
+  "discountAmount": 500.00,
+  "paidAmount": 5000.00,
+  "items": [
+    {
+      "productId": 1,
+      "batchNumber": "BATCH-2026-04B",
+      "mfgDate": "2026-03-15",
+      "expiryDate": "2027-03-15",
+      "qty": 50,
+      "freeQty": 2,
+      "purchaseRate": 405.00,
+      "mrp": 620.00,
+      "sellingPrice": 549.00,
+      "gstRate": 5
+    }
+  ]
+}
+
+###

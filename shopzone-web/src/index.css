@@ -109,3 +109,29 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .backdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .modal {
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    width: 100% !important;
+  }
+  .thermal-sheet {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+  }
+  .a4-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}

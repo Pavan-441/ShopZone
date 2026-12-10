@@ -1,0 +1,86 @@
+### ============================================================
+### ANALYTICS, REPORTS & AUDIT LOGS
+### ============================================================
+### Endpoints for expiry rescue, reorder copilot, P&L, GST reports, and audit logs
+### Controller: analytics.controller.ts, audit.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Run Expiry Rescue Markdown Engine
+# Description: Evaluate near-expiry batches and apply clearance markdown rules
+# Expected: 200 OK / 201 Created with expired and clearance-tagged batch counts
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/analytics/expiry-rescue/run
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Reorder Copilot Suggestions
+# Description: Retrieve AI/rule-based reorder suggestions for low-stock products
+# Expected: 200 OK with reorder copilot suggestions list
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/analytics/copilot
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Draft Purchase Order from Copilot
+# Description: Generate a draft purchase order from reorder copilot recommendations
+# Expected: 201 Created with created draft purchase order
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/analytics/copilot/draft-po
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": 1,
+  "notes": "Auto-generated draft PO from Reorder Copilot",
+  "items": [
+    {
+      "productId": 1,
+      "orderedQty": 40,
+      "expectedRate": 405.00
+    }
+  ]
+}
+
+###
+
+### Get Profit & Loss (P&L) Report
+# Description: Retrieve store Profit & Loss summary report
+# Expected: 200 OK with P&L metrics
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/analytics/pnl
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get GST Report (Current Month)
+# Description: Retrieve GST summary report for the current month
+# Expected: 200 OK with GST tax breakdown
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/analytics/gst
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get GST Report (Specific Month)
+# Description: Retrieve GST summary report for a specific month (YYYY-MM)
+# Expected: 200 OK with GST tax breakdown for the requested month
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/analytics/gst?month=2026-04
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Recent Audit Logs
+# Description: Retrieve recent system audit logs (up to 200 entries)
+# Expected: 200 OK with array of audit log entries
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/admin/audit
+Authorization: Bearer {{adminToken}}
+
+###

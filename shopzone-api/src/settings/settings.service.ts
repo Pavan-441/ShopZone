@@ -1,6 +1,100 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
+
+export interface FeatureFlags {
+  pos: boolean;
+  onlineStore: boolean;
+  b2bMode: boolean;
+  khata: boolean;
+  purchases: boolean;
+  returns: boolean;
+  promos: boolean;
+  analytics: boolean;
+}
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
+  pos: true,
+  onlineStore: true,
+  b2bMode: true,
+  khata: true,
+  purchases: true,
+  returns: true,
+  promos: true,
+  analytics: true,
+};
+
+export type StaffRoleKey = 'MANAGER' | 'CASHIER' | 'WAREHOUSE';
+
+export interface StaffModuleFlags extends FeatureFlags {
+  products: boolean;
+  inventory: boolean;
+}
+
+export type RolePermissions = Record<StaffRoleKey, StaffModuleFlags>;
+
+export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
+  MANAGER: {
+    pos: true,
+    onlineStore: true,
+    b2bMode: true,
+    khata: true,
+    purchases: true,
+    returns: true,
+    promos: true,
+    analytics: true,
+    products: true,
+    inventory: true,
+  },
+  CASHIER: {
+    pos: true,
+    onlineStore: false,
+    b2bMode: true,
+    khata: true,
+    purchases: false,
+    returns: false,
+    promos: false,
+    analytics: false,
+    products: false,
+    inventory: false,
+  },
+  WAREHOUSE: {
+    pos: false,
+    onlineStore: false,
+    b2bMode: false,
+    khata: false,
+    purchases: true,
+    returns: true,
+    promos: false,
+    analytics: false,
+    products: true,
+    inventory: true,
+  },
+};
+
+export const PLAN_PRESETS: Record<'SILVER' | 'GOLD' | 'PREMIUM', FeatureFlags> = {
+  SILVER: {
+    pos: true,
+    onlineStore: false,
+    b2bMode: false,
+    khata: true,
+    purchases: false,
+    returns: false,
+    promos: false,
+    analytics: false,
+  },
+  GOLD: {
+    pos: true,
+    onlineStore: true,
+    b2bMode: false,
+    khata: true,
+    purchases: true,
+    returns: true,
+    promos: true,
+    analytics: false,
+  },
+  PREMIUM: { ...DEFAULT_FEATURE_FLAGS },
+};
 
 export class UpdateStoreSettingsDto {
   @IsOptional()
@@ -45,6 +139,47 @@ export class UpdateStoreSettingsDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(16)
+  posPrefix?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  tagline?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  footerNote?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  upiId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  subscriptionPlan?: string;
+
+  @IsOptional()
+  @IsObject()
+  featureFlags?: Partial<FeatureFlags>;
+
+  @IsOptional()
+  @IsString()
+  featureFlagsJson?: string;
+
+  @IsOptional()
+  @IsObject()
+  rolePermissions?: Partial<Record<StaffRoleKey, Partial<StaffModuleFlags>>>;
+
+  @IsOptional()
+  @IsString()
+  rolePermissionsJson?: string;
+
+  @IsOptional()
+  @IsString()
   expiryRescueRulesJson?: string;
 }
 
@@ -70,6 +205,10 @@ export class SettingsService implements OnModuleInit {
             invoicePrefix: 'ORD',
             posPrefix: 'POS',
             nextInvoiceSeq: 1,
+            tagline: 'Fresh Groceries & Wholesale Mart',
+            footerNote: 'Thank you for shopping with us! Goods once sold will be exchanged as per store policy.',
+            subscriptionPlan: 'PREMIUM',
+            featureFlagsJson: JSON.stringify(DEFAULT_FEATURE_FLAGS),
             expiryRescueRulesJson: JSON.stringify([
               { daysLeft: 30, discountPct: 10 },
               { daysLeft: 15, discountPct: 25 },
@@ -84,15 +223,102 @@ export class SettingsService implements OnModuleInit {
     }
   }
 
-  async get() {
-    const first = await this.prisma.storeSettings.findFirst();
-    if (first) return first;
-    return this.prisma.storeSettings.create({ data: {} });
+  private parseFlags(raw?: string | null): FeatureFlags {
+    if (!raw) return { ...DEFAULT_FEATURE_FLAGS };
+    try {
+      const parsed = JSON.parse(raw) as Partial<FeatureFlags>;
+      return { ...DEFAULT_FEATURE_FLAGS, ...parsed };
+    } catch {
+      return { ...DEFAULT_FEATURE_FLAGS };
+    }
   }
 
-  async update(dto: UpdateStoreSettingsDto) {
-    const current = await this.get();
-    return this.prisma.storeSettings.update({
+  private parseRolePermissions(raw?: string | null): RolePermissions {
+    const base: RolePermissions = {
+      MANAGER: { ...DEFAULT_ROLE_PERMISSIONS.MANAGER },
+      CASHIER: { ...DEFAULT_ROLE_PERMISSIONS.CASHIER },
+      WAREHOUSE: { ...DEFAULT_ROLE_PERMISSIONS.WAREHOUSE },
+    };
+    if (!raw) return base;
+    try {
+      const parsed = JSON.parse(raw) as Partial<Record<StaffRoleKey, Partial<StaffModuleFlags>>>;
+      return {
+        MANAGER: { ...base.MANAGER, ...(parsed.MANAGER ?? {}) },
+        CASHIER: { ...base.CASHIER, ...(parsed.CASHIER ?? {}) },
+        WAREHOUSE: { ...base.WAREHOUSE, ...(parsed.WAREHOUSE ?? {}) },
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  async get(storeId = 1) {
+    let row = await this.prisma.storeSettings.findUnique({ where: { id: BigInt(storeId) } });
+    if (!row && storeId === 1) {
+      row = await this.prisma.storeSettings.findFirst();
+    }
+    if (!row) {
+      row = await this.prisma.storeSettings.create({
+        data: { featureFlagsJson: JSON.stringify(DEFAULT_FEATURE_FLAGS) },
+      });
+    }
+    return {
+      ...row,
+      featureFlags: this.parseFlags(row.featureFlagsJson),
+      rolePermissions: this.parseRolePermissions(row.rolePermissionsJson),
+    };
+  }
+
+  async update(dto: UpdateStoreSettingsDto, callerRole = 'ADMIN', storeId = 1) {
+    const wantsPlanOrFlags =
+      dto.subscriptionPlan !== undefined ||
+      dto.featureFlags !== undefined ||
+      dto.featureFlagsJson !== undefined;
+    if (wantsPlanOrFlags && (callerRole !== 'ADMIN' || storeId !== 1)) {
+      throw new ForbiddenException('Only Platform Super Admin can update subscription plan or store module toggles');
+    }
+
+    const wantsRolePerms =
+      dto.rolePermissions !== undefined ||
+      dto.rolePermissionsJson !== undefined;
+    if (wantsRolePerms && callerRole !== 'ADMIN') {
+      throw new ForbiddenException('Only Store Admin can update staff module permissions');
+    }
+
+    const current = await this.get(storeId);
+    let nextPlan = current.subscriptionPlan;
+    let nextFlags = current.featureFlags;
+    let nextRolePerms = current.rolePermissions;
+
+    if (dto.subscriptionPlan !== undefined) {
+      const upper = dto.subscriptionPlan.trim().toUpperCase();
+      if (upper === 'SILVER' || upper === 'GOLD' || upper === 'PREMIUM') {
+        nextPlan = upper;
+        if (!dto.featureFlags && !dto.featureFlagsJson) {
+          nextFlags = { ...PLAN_PRESETS[upper] };
+        }
+      } else {
+        nextPlan = upper || current.subscriptionPlan;
+      }
+    }
+
+    if (dto.featureFlags !== undefined) {
+      nextFlags = { ...nextFlags, ...dto.featureFlags };
+    } else if (dto.featureFlagsJson !== undefined) {
+      nextFlags = this.parseFlags(dto.featureFlagsJson);
+    }
+
+    if (dto.rolePermissions !== undefined) {
+      nextRolePerms = {
+        MANAGER: { ...nextRolePerms.MANAGER, ...(dto.rolePermissions.MANAGER ?? {}) },
+        CASHIER: { ...nextRolePerms.CASHIER, ...(dto.rolePermissions.CASHIER ?? {}) },
+        WAREHOUSE: { ...nextRolePerms.WAREHOUSE, ...(dto.rolePermissions.WAREHOUSE ?? {}) },
+      };
+    } else if (dto.rolePermissionsJson !== undefined) {
+      nextRolePerms = this.parseRolePermissions(dto.rolePermissionsJson);
+    }
+
+    const updated = await this.prisma.storeSettings.update({
       where: { id: current.id },
       data: {
         ...(dto.storeName !== undefined ? { storeName: dto.storeName.trim() } : {}),
@@ -103,8 +329,21 @@ export class SettingsService implements OnModuleInit {
         ...(dto.phone !== undefined ? { phone: dto.phone.trim() || null } : {}),
         ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
         ...(dto.invoicePrefix !== undefined ? { invoicePrefix: dto.invoicePrefix.trim().toUpperCase() || 'ORD' } : {}),
+        ...(dto.posPrefix !== undefined ? { posPrefix: dto.posPrefix.trim().toUpperCase() || 'POS' } : {}),
+        ...(dto.tagline !== undefined ? { tagline: dto.tagline.trim() || null } : {}),
+        ...(dto.footerNote !== undefined ? { footerNote: dto.footerNote.trim() || null } : {}),
+        ...(dto.upiId !== undefined ? { upiId: dto.upiId.trim() || null } : {}),
         ...(dto.expiryRescueRulesJson !== undefined ? { expiryRescueRulesJson: dto.expiryRescueRulesJson } : {}),
+        subscriptionPlan: nextPlan,
+        featureFlagsJson: JSON.stringify(nextFlags),
+        rolePermissionsJson: JSON.stringify(nextRolePerms),
       },
     });
+
+    return {
+      ...updated,
+      featureFlags: this.parseFlags(updated.featureFlagsJson),
+      rolePermissions: this.parseRolePermissions(updated.rolePermissionsJson),
+    };
   }
 }

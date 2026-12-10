@@ -6,16 +6,17 @@ import { SupplierDto, SupplierPaymentDto } from './dto/supplier.dto';
 export class SuppliersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll() {
+  findAll(storeId = 1) {
     return this.prisma.supplier.findMany({
-      where: { active: true },
+      where: { active: true, storeId: BigInt(storeId) },
       orderBy: { name: 'asc' },
     });
   }
 
-  create(dto: SupplierDto) {
+  create(dto: SupplierDto, storeId = 1) {
     return this.prisma.supplier.create({
       data: {
+        storeId: BigInt(storeId),
         name: dto.name.trim(),
         contactPerson: dto.contactPerson?.trim() || null,
         phone: dto.phone.trim(),
@@ -29,8 +30,10 @@ export class SuppliersService {
     });
   }
 
-  async update(id: number, dto: SupplierDto) {
-    const existing = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+  async update(id: number, dto: SupplierDto, storeId = 1) {
+    const existing = await this.prisma.supplier.findFirst({
+      where: { id, active: true, storeId: BigInt(storeId) },
+    });
     if (!existing) throw new NotFoundException(`Supplier not found with ID ${id}`);
 
     return this.prisma.supplier.update({
@@ -48,16 +51,20 @@ export class SuppliersService {
     });
   }
 
-  async remove(id: number) {
-    const existing = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+  async remove(id: number, storeId = 1) {
+    const existing = await this.prisma.supplier.findFirst({
+      where: { id, active: true, storeId: BigInt(storeId) },
+    });
     if (!existing) throw new NotFoundException(`Supplier not found with ID ${id}`);
 
     await this.prisma.supplier.update({ where: { id }, data: { active: false } });
     return { message: 'Supplier deactivated' };
   }
 
-  async getLedger(id: number) {
-    const supplier = await this.prisma.supplier.findFirst({ where: { id, active: true } });
+  async getLedger(id: number, storeId = 1) {
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id, active: true, storeId: BigInt(storeId) },
+    });
     if (!supplier) throw new NotFoundException(`Supplier not found with ID ${id}`);
 
     const entries = await this.prisma.partyLedger.findMany({
@@ -67,8 +74,10 @@ export class SuppliersService {
     return { supplier, entries };
   }
 
-  async recordPayment(supplierId: number, dto: SupplierPaymentDto, performedBy?: number) {
-    const supplier = await this.prisma.supplier.findFirst({ where: { id: supplierId, active: true } });
+  async recordPayment(supplierId: number, dto: SupplierPaymentDto, performedBy?: number, storeId = 1) {
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, active: true, storeId: BigInt(storeId) },
+    });
     if (!supplier) throw new NotFoundException(`Supplier not found with ID ${supplierId}`);
 
     return this.prisma.$transaction(async (tx) => {
@@ -95,6 +104,7 @@ export class SuppliersService {
 
       const ledgerEntry = await tx.partyLedger.create({
         data: {
+          storeId: supplier.storeId,
           partyType: 'SUPPLIER',
           partyId: supplier.id,
           entryType: 'DEBIT',

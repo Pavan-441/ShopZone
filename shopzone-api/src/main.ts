@@ -1,16 +1,32 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { GlobalHttpExceptionFilter } from './common/filters/http-exception.filter';
+import {
+  assertBootConfig,
+  authRateLimitMiddleware,
+  securityHeadersMiddleware,
+} from './common/security/boot-security';
 
 (BigInt.prototype as unknown as { toJSON: () => number }).toJSON = function () {
   return Number(this);
 };
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  assertBootConfig(process.env);
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', Number(config.get<string>('TRUST_PROXY_HOPS', '0')));
+  app.use(securityHeadersMiddleware);
+  app.use(authRateLimitMiddleware);
+  app.use(json({ limit: '5mb' }));
+  app.use(urlencoded({ extended: true, limit: '5mb' }));
 
   const origins = config
     .get<string>('FRONTEND_ORIGIN', 'http://localhost:5173,http://localhost:4200')
@@ -22,7 +38,7 @@ async function bootstrap() {
     origin: origins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-User-Role'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-User-Role', 'x-store-id', 'X-Store-Id'],
   });
 
   app.useGlobalPipes(
@@ -33,6 +49,7 @@ async function bootstrap() {
   );
 
   app.useGlobalFilters(new GlobalHttpExceptionFilter());
+  app.enableShutdownHooks();
 
   const port = Number(config.get<string>('PORT', '8080'));
   await app.listen(port);

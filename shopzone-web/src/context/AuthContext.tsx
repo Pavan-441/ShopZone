@@ -2,8 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { LoginResponse } from '../core/api';
 import type { AdminSession, SessionUser } from '../core/models';
 
-const USER_KEYS = ['isLoggedIn', 'userId', 'userName', 'userEmail', 'userRole', 'cartId', 'userToken'];
-const ADMIN_KEYS = ['isAdminLoggedIn', 'adminEmail', 'adminRole', 'adminToken'];
+const USER_KEYS = ['isLoggedIn', 'userId', 'userName', 'userEmail', 'userRole', 'userStoreId', 'cartId', 'userToken'];
+const ADMIN_KEYS = [
+  'isAdminLoggedIn',
+  'adminEmail',
+  'adminRole',
+  'adminStoreId',
+  'adminCustomRoleId',
+  'adminCustomRoleName',
+  'adminCustomRolePerms',
+  'adminToken',
+];
 
 function readUser(): SessionUser | null {
   const token = localStorage.getItem('userToken');
@@ -26,9 +35,24 @@ function readAdmin(): AdminSession | null {
   const token = localStorage.getItem('adminToken');
   const email = localStorage.getItem('adminEmail');
   if (localStorage.getItem('isAdminLoggedIn') !== 'true' || !token || !email) return null;
+  const storeId = Number(localStorage.getItem('adminStoreId')) || 1;
+  const rawPerms = localStorage.getItem('adminCustomRolePerms');
+  let customRolePermissions: AdminSession['customRolePermissions'] = null;
+  if (rawPerms) {
+    try {
+      customRolePermissions = JSON.parse(rawPerms);
+    } catch {
+      customRolePermissions = null;
+    }
+  }
+  const rawCrId = localStorage.getItem('adminCustomRoleId');
   return {
     email,
     role: localStorage.getItem('adminRole') || 'ADMIN',
+    storeId,
+    customRoleId: rawCrId ? Number(rawCrId) : null,
+    customRoleName: localStorage.getItem('adminCustomRoleName') || null,
+    customRolePermissions,
     token,
   };
 }
@@ -78,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('userName', session.name);
     localStorage.setItem('userEmail', session.email);
     localStorage.setItem('userRole', session.role);
+    localStorage.setItem('userStoreId', String(res.storeId ?? 1));
     localStorage.setItem('userToken', session.token);
     if (session.cartId) localStorage.setItem('cartId', String(session.cartId));
     setUser(session);
@@ -98,11 +123,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startAdminSession = useCallback((res: LoginResponse) => {
+    const storeId = res.storeId ?? 1;
     localStorage.setItem('isAdminLoggedIn', 'true');
     localStorage.setItem('adminEmail', res.email);
     localStorage.setItem('adminRole', res.role || 'ADMIN');
+    localStorage.setItem('adminStoreId', String(storeId));
+    if (res.customRoleId) {
+      localStorage.setItem('adminCustomRoleId', String(res.customRoleId));
+    } else {
+      localStorage.removeItem('adminCustomRoleId');
+    }
+    if (res.customRoleName) {
+      localStorage.setItem('adminCustomRoleName', res.customRoleName);
+    } else {
+      localStorage.removeItem('adminCustomRoleName');
+    }
+    if (res.customRolePermissions) {
+      localStorage.setItem('adminCustomRolePerms', JSON.stringify(res.customRolePermissions));
+    } else {
+      localStorage.removeItem('adminCustomRolePerms');
+    }
     localStorage.setItem('adminToken', res.accessToken);
-    setAdmin({ email: res.email, role: res.role || 'ADMIN', token: res.accessToken });
+    setAdmin({
+      email: res.email,
+      role: res.role || 'ADMIN',
+      storeId,
+      customRoleId: res.customRoleId ?? null,
+      customRoleName: res.customRoleName ?? null,
+      customRolePermissions: res.customRolePermissions ?? null,
+      token: res.accessToken,
+    });
   }, []);
 
   const logoutAdmin = useCallback(() => {

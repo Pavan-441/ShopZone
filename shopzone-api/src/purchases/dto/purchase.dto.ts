@@ -83,6 +83,10 @@ export class PurchaseBillItemDto {
   @Min(0)
   freeQty?: number;
 
+  @IsOptional()
+  @IsIn(['BASE', 'SECONDARY'])
+  unitMode?: 'BASE' | 'SECONDARY';
+
   @Type(() => Number)
   @IsNumber()
   @Min(0)

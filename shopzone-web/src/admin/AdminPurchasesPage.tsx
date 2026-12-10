@@ -62,6 +62,7 @@ export function AdminPurchasesPage() {
       expiryDate: string;
       qty: string;
       freeQty: string;
+      unitMode: 'BASE' | 'SECONDARY';
       purchaseRate: string;
       mrp: string;
       sellingPrice: string;
@@ -193,6 +194,7 @@ export function AdminPurchasesPage() {
             expiryDate: '',
             qty: String(Math.max(1, i.orderedQty - i.receivedQty)),
             freeQty: '0',
+            unitMode: 'BASE',
             purchaseRate: String(i.expectedRate),
             mrp: String(p?.mrp ?? p?.price ?? i.expectedRate),
             sellingPrice: String(p?.price ?? i.expectedRate),
@@ -212,6 +214,7 @@ export function AdminPurchasesPage() {
           expiryDate: '',
           qty: '10',
           freeQty: '0',
+          unitMode: 'BASE',
           purchaseRate: '0',
           mrp: '0',
           sellingPrice: '0',
@@ -237,6 +240,7 @@ export function AdminPurchasesPage() {
           expiryDate: l.expiryDate || undefined,
           qty: Number(l.qty),
           freeQty: Number(l.freeQty) || 0,
+          unitMode: l.unitMode,
           purchaseRate: Number(l.purchaseRate),
           mrp: Number(l.mrp),
           sellingPrice: Number(l.sellingPrice),
@@ -567,7 +571,10 @@ export function AdminPurchasesPage() {
                   <input className="input" required placeholder="e.g. INV-2026-01" value={supplierBillNo} onChange={(e) => setSupplierBillNo(e.target.value)} />
                 </div>
               </div>
-              {billLines.map((line, idx) => (
+              {billLines.map((line, idx) => {
+                const selectedProd = products.find((x) => String(x.id) === line.productId);
+                const hasSecondary = Boolean(selectedProd?.secondaryUnit && (selectedProd?.conversionFactor ?? 1) > 1);
+                return (
                 <div key={idx} className="card card-pad stack" style={{ background: 'var(--surface-muted)' }}>
                   <div className="form-grid">
                     <div className="field">
@@ -582,6 +589,7 @@ export function AdminPurchasesPage() {
                           next[idx] = {
                             ...line,
                             productId: e.target.value,
+                            unitMode: 'BASE',
                             purchaseRate: p ? String(Math.round(p.price * 0.75 * 100) / 100) : line.purchaseRate,
                             mrp: p ? String(p.mrp ?? p.price) : line.mrp,
                             sellingPrice: p ? String(p.price) : line.sellingPrice,
@@ -594,15 +602,42 @@ export function AdminPurchasesPage() {
                       </select>
                     </div>
                     <div className="field"><label>Batch #</label><input className="input" required value={line.batchNumber} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, batchNumber: e.target.value }; setBillLines(next); }} /></div>
+                    {hasSecondary && selectedProd && (
+                      <div className="field">
+                        <label>Unit Mode</label>
+                        <select
+                          className="select"
+                          value={line.unitMode}
+                          onChange={(e) => {
+                            const mode = e.target.value as 'BASE' | 'SECONDARY';
+                            const cf = selectedProd.conversionFactor ?? 1;
+                            const prevRate = Number(line.purchaseRate) || 0;
+                            const nextRate =
+                              mode === 'SECONDARY' && line.unitMode === 'BASE'
+                                ? Math.round(prevRate * cf * 100) / 100
+                                : mode === 'BASE' && line.unitMode === 'SECONDARY'
+                                  ? Math.round((prevRate / cf) * 100) / 100
+                                  : prevRate;
+                            const next = [...billLines];
+                            next[idx] = { ...line, unitMode: mode, purchaseRate: String(nextRate) };
+                            setBillLines(next);
+                          }}
+                        >
+                          <option value="BASE">{selectedProd.unit || 'PCS'} (Base)</option>
+                          <option value="SECONDARY">{selectedProd.secondaryUnit} (×{selectedProd.conversionFactor})</option>
+                        </select>
+                      </div>
+                    )}
                     <div className="field"><label>Qty</label><input className="input" type="number" min="1" required value={line.qty} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, qty: e.target.value }; setBillLines(next); }} /></div>
                     <div className="field"><label>Free Qty (Scheme)</label><input className="input" type="number" min="0" value={line.freeQty} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, freeQty: e.target.value }; setBillLines(next); }} /></div>
-                    <div className="field"><label>Purchase Rate</label><input className="input" type="number" step="0.01" min="0" required value={line.purchaseRate} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, purchaseRate: e.target.value }; setBillLines(next); }} /></div>
+                    <div className="field"><label>Purchase Rate ({line.unitMode === 'SECONDARY' && selectedProd?.secondaryUnit ? selectedProd.secondaryUnit : selectedProd?.unit || 'unit'})</label><input className="input" type="number" step="0.01" min="0" required value={line.purchaseRate} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, purchaseRate: e.target.value }; setBillLines(next); }} /></div>
                     <div className="field"><label>Selling Price</label><input className="input" type="number" step="0.01" min="0" required value={line.sellingPrice} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, sellingPrice: e.target.value }; setBillLines(next); }} /></div>
                     <div className="field"><label>MRP</label><input className="input" type="number" step="0.01" min="0" required value={line.mrp} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, mrp: e.target.value }; setBillLines(next); }} /></div>
                     <div className="field"><label>Expiry Date (opt)</label><input className="input" type="date" value={line.expiryDate} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, expiryDate: e.target.value }; setBillLines(next); }} /></div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               <div className="field"><label>Paid Now (INR)</label><input className="input" type="number" step="0.01" min="0" value={billPaid} onChange={(e) => setBillPaid(e.target.value)} /></div>
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setBillOpen(false)}>Cancel</button>

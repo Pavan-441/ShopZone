@@ -1,0 +1,104 @@
+### ============================================================
+### PRODUCTS & CLEARANCE DEALS
+### ============================================================
+### Endpoints for product catalog CRUD and public clearance deals
+### Controller: products.controller.ts, analytics.controller.ts (DealsController)
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### List All Products
+# Description: Retrieve all products in the catalog
+# Expected: 200 OK with array of products
+# Dependencies: Public
+GET {{baseUrl}}/products
+
+###
+
+### Get Product By ID
+# Description: Retrieve detailed product information by product ID
+# Expected: 200 OK with product object
+# Dependencies: Public
+GET {{baseUrl}}/products/1
+
+###
+
+### Create Product
+# Description: Create a new product with pricing, GST, and initial inventory settings
+# Expected: 201 Created with created product object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/products
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Organic Basmati Rice 5kg",
+  "description": "Aged long-grain organic basmati rice",
+  "price": 549.00,
+  "imageUrl": "https://example.com/images/basmati-5kg.jpg",
+  "category": "Groceries",
+  "sku": "RICE-ORG-5KG",
+  "barcode": "8901234567890",
+  "unit": "BAG",
+  "packSize": 1,
+  "mrp": 620.00,
+  "reorderLevel": 10,
+  "trackExpiry": true,
+  "initialStock": 50,
+  "hsnCode": "10063020",
+  "gstRate": 5,
+  "taxInclusive": true,
+  "wholesalePrice": 499.00,
+  "minB2bQty": 5
+}
+
+###
+
+### Update Product By ID
+# Description: Update an existing product's catalog and pricing details
+# Expected: 200 OK with updated product object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/products/1
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Organic Basmati Rice 5kg (Premium)",
+  "description": "Updated description for aged long-grain organic basmati rice",
+  "price": 535.00,
+  "imageUrl": "https://example.com/images/basmati-5kg.jpg",
+  "category": "Groceries",
+  "sku": "RICE-ORG-5KG",
+  "barcode": "8901234567890",
+  "unit": "BAG",
+  "packSize": 1,
+  "mrp": 620.00,
+  "reorderLevel": 12,
+  "trackExpiry": true,
+  "hsnCode": "10063020",
+  "gstRate": 5,
+  "taxInclusive": true,
+  "wholesalePrice": 485.00,
+  "minB2bQty": 5
+}
+
+###
+
+### Delete Product By ID
+# Description: Delete a product from the catalog by ID
+# Expected: 200 OK with deletion confirmation
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+DELETE {{baseUrl}}/products/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Active Clearance Deals
+# Description: Retrieve active non-expired near-expiry clearance batches with markdown pricing
+# Expected: 200 OK with array of clearance deal items
+# Dependencies: Public
+GET {{baseUrl}}/deals/clearance
+
+###

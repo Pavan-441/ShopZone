@@ -36,10 +36,19 @@ export function CheckoutPage() {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [buyerGstin, setBuyerGstin] = useState('');
+  const [availableKhata, setAvailableKhata] = useState<number>(0);
 
   useEffect(() => {
     void cart.refresh();
   }, [cart.refresh]);
+
+  useEffect(() => {
+    if (!user) return;
+    api
+      .getMyKhata()
+      .then((res) => setAvailableKhata(res.availableCredit ?? 0))
+      .catch(() => setAvailableKhata(0));
+  }, [user]);
 
   useEffect(() => {
     if (!addressBook.loaded) return;
@@ -93,6 +102,10 @@ export function CheckoutPage() {
     try {
       if (payment === 'COD') {
         await submitOrder({ paymentMethod: 'COD' });
+        return;
+      }
+      if (payment === 'KHATA') {
+        await submitOrder({ paymentMethod: 'KHATA' });
         return;
       }
       const orderSession = await api.createPaymentOrder({ amount: payable, currency: 'INR', userId: user.id });
@@ -293,6 +306,27 @@ export function CheckoutPage() {
                 </div>
                 <span className="badge info">Test mode</span>
               </label>
+
+              {availableKhata >= payable && payable > 0 && (
+                <label
+                  className="row"
+                  style={{
+                    padding: 14,
+                    border: `1px solid ${payment === 'KHATA' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                    background: payment === 'KHATA' ? 'var(--blue-50)' : undefined,
+                    borderRadius: 'var(--radius)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input type="radio" name="payment" checked={payment === 'KHATA'} onChange={() => setPayment('KHATA')} />
+                  <i className="fas fa-book" />
+                  <div className="grow">
+                    <div className="strong">Pay via ShopZone Khata</div>
+                    <div className="subtle">Available credit: {formatINR(availableKhata)}</div>
+                  </div>
+                  <span className="badge success">Instant</span>
+                </label>
+              )}
             </div>
           </section>
         </div>

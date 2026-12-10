@@ -1,0 +1,183 @@
+### ============================================================
+### ORDERS & PAYMENTS
+### ============================================================
+### Endpoints for order placement, status lifecycle, and Razorpay payments
+### Controller: orders.controller.ts, payments.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Place Order
+# Description: Place a new order using COD, Razorpay, or Khata payment method
+# Expected: 201 Created with created order and invoice details
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": 1,
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "order_RzpSample123",
+  "razorpayPaymentId": "pay_RzpSample456",
+  "razorpaySignature": "sample_hmac_signature",
+  "paymentDetails": {
+    "gateway": "RAZORPAY",
+    "razorpayOrderId": "order_RzpSample123",
+    "razorpayPaymentId": "pay_RzpSample456",
+    "razorpaySignature": "sample_hmac_signature"
+  },
+  "couponCode": "WELCOME10",
+  "buyerGstin": "36AABCS1429B1ZS",
+  "placeOfSupplyStateCode": "36"
+}
+
+###
+
+### Get Orders for User
+# Description: Retrieve all orders placed by a specific user
+# Expected: 200 OK with array of user orders
+# Dependencies: Valid customerToken (self) or adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/orders/user/1
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Get Order By ID
+# Description: Retrieve detailed order information by order ID
+# Expected: 200 OK with order details
+# Dependencies: Valid customerToken (owner) or adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/orders/1
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Get All Orders
+# Description: Retrieve all customer orders across the store
+# Expected: 200 OK with array of all orders
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/orders
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Update Order Status
+# Description: Update order status (PENDING | PROCESSING | SHIPPED | DELIVERED | CANCELLED)
+# Expected: 200 OK with updated order object
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/orders/1/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "SHIPPED"
+}
+
+###
+
+### Cancel Order
+# Description: Cancel an order with a cancellation reason
+# Expected: 200 OK with cancelled order details
+# Dependencies: Valid customerToken (owner) or adminToken (ADMIN, MANAGER)
+POST {{baseUrl}}/orders/1/cancel
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Ordered by mistake"
+}
+
+###
+
+### Create Razorpay Payment Order (Primary)
+# Description: Create a Razorpay payment order via /orders/create-payment
+# Expected: 201 Created with Razorpay order ID, amount, and currency
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": 1,
+  "amount": 1098.00,
+  "currency": "INR"
+}
+
+###
+
+### Create Razorpay Payment Order (Alias)
+# Description: Create a Razorpay payment order via /payments/create-order alias
+# Expected: 201 Created with Razorpay order ID, amount, and currency
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/payments/create-order
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": 1,
+  "amount": 1098.00,
+  "currency": "INR"
+}
+
+###
+
+### Verify Razorpay Payment (Primary)
+# Description: Verify Razorpay payment HMAC signature via /orders/verify-payment
+# Expected: 200 OK with payment verification status
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/orders/verify-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "razorpayOrderId": "order_RzpSample123",
+  "razorpayPaymentId": "pay_RzpSample456",
+  "razorpaySignature": "sample_hmac_signature"
+}
+
+###
+
+### Verify Razorpay Payment (Alias)
+# Description: Verify Razorpay payment HMAC signature via /payments/verify alias
+# Expected: 200 OK with payment verification status
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/payments/verify
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "razorpayOrderId": "order_RzpSample123",
+  "razorpayPaymentId": "pay_RzpSample456",
+  "razorpaySignature": "sample_hmac_signature"
+}
+
+###
+
+### Razorpay Webhook
+# Description: Handle Razorpay server-to-server payment webhook events
+# Expected: 200 OK with webhook acknowledgement
+# Dependencies: Public (verified via x-razorpay-signature HMAC header)
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: sample_webhook_hmac_signature
+
+{
+  "event": "payment.captured",
+  "payload": {
+    "payment": {
+      "entity": {
+        "id": "pay_RzpSample456",
+        "order_id": "order_RzpSample123",
+        "amount": 109800,
+        "currency": "INR",
+        "status": "captured"
+      }
+    }
+  }
+}
+
+###

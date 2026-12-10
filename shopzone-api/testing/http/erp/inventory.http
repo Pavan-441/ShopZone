@@ -1,0 +1,94 @@
+### ============================================================
+### INVENTORY & BATCH MANAGEMENT
+### ============================================================
+### Endpoints for batch tracking, stock adjustments, movements, and alerts
+### Controller: inventory.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### List All Inventory Batches
+# Description: Retrieve all inventory batches across products
+# Expected: 200 OK with array of inventory batches
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/inventory/batches
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Inventory Batches (Filtered)
+# Description: Retrieve inventory batches filtered by productId and status
+# Expected: 200 OK with filtered array of inventory batches
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/inventory/batches?productId=1&status=ACTIVE
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Add Inventory Batch
+# Description: Create a new inventory batch with expiry, rack location, and pricing
+# Expected: 201 Created with created inventory batch
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/inventory/batches
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "batchNumber": "BATCH-2026-04A",
+  "mfgDate": "2026-03-01",
+  "expiryDate": "2027-03-01",
+  "rackLocation": "A-12",
+  "purchaseRate": 410.00,
+  "mrp": 620.00,
+  "sellingPrice": 549.00,
+  "quantity": 100
+}
+
+###
+
+### Adjust Batch Stock
+# Description: Record a stock adjustment (e.g., DAMAGE, AUDIT, RETURN) on a batch
+# Expected: 200 OK / 201 Created with updated batch and stock movement record
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+POST {{baseUrl}}/inventory/adjust
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "batchId": 1,
+  "qtyDelta": -2,
+  "movementType": "DAMAGE",
+  "notes": "2 bags torn during warehouse handling"
+}
+
+###
+
+### List All Stock Movements
+# Description: Retrieve all inventory stock movement ledger entries
+# Expected: 200 OK with array of stock movements
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/inventory/movements
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Stock Movements (Filtered)
+# Description: Retrieve inventory stock movements filtered by productId
+# Expected: 200 OK with filtered array of stock movements
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/inventory/movements?productId=1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get Low-Stock & Expiry Alerts
+# Description: Retrieve low-stock products and near-expiry/expired batch alerts
+# Expected: 200 OK with low-stock and expiry alert lists
+# Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
+GET {{baseUrl}}/inventory/alerts
+Authorization: Bearer {{adminToken}}
+
+###

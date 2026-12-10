@@ -1,0 +1,220 @@
+### ============================================================
+### POINT OF SALE (POS)
+### ============================================================
+### Endpoints for POS cash shifts, barcode lookup, billing, holds, and voids
+### Controller: pos.controller.ts
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@customerToken = replace-with-customer-jwt
+@adminToken = replace-with-admin-jwt
+
+### Get Current Open Shift
+# Description: Retrieve the currently active open POS shift for the cashier/terminal
+# Expected: 200 OK with current shift details (or null if none open)
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/shifts/current
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Open POS Shift
+# Description: Open a new POS counter shift with opening cash float
+# Expected: 201 Created with opened shift record
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/shifts/open
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "openingCash": 2000.00,
+  "notes": "Morning counter shift"
+}
+
+###
+
+### Close POS Shift
+# Description: Close an open POS shift with actual drawer cash count
+# Expected: 200 OK with closed shift reconciliation summary
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/shifts/1/close
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "actualCash": 8540.00,
+  "notes": "End of shift drawer count matched"
+}
+
+###
+
+### Lookup Product by Barcode / SKU / Name
+# Description: Search for a product at POS using barcode, SKU, or name query
+# Expected: 200 OK with matching product and batch pricing details
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/lookup?code=8901234567890
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Search POS Shop / Customer Profiles
+# Description: Search created kirana/wholesale shop or regular customer profiles by shop name, owner, or mobile
+# Expected: 200 OK with array of matching customer/shop profiles and Khata available credit
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/customers?q=Kirana
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create POS Shop / Customer Profile
+# Description: Create a shop or regular customer profile (email optional; GSTIN optional for small shops, required when isWholesale=true)
+# Expected: 201 Created with created profile and Khata availableCredit
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/customers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Ramesh",
+  "businessName": "Sri Sai Kirana & Wholesale",
+  "phone": "9849012345",
+  "gstin": "36AABCS1429B1ZS",
+  "address": "Main Road, Kukatpally, Hyderabad",
+  "stateCode": "36",
+  "isWholesale": true,
+  "creditLimit": 25000
+}
+
+###
+
+### List POS Bills
+# Description: Retrieve all POS bills
+# Expected: 200 OK with array of POS bills
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/bills
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List POS Bills (Filtered)
+# Description: Retrieve POS bills filtered by status and shiftId
+# Expected: 200 OK with filtered array of POS bills
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/bills?status=COMPLETED&shiftId=1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Get POS Bill By ID
+# Description: Retrieve detailed POS bill and line items by bill ID
+# Expected: 200 OK with POS bill object
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+GET {{baseUrl}}/pos/bills/1
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create Completed POS Bill (Split Payment)
+# Description: Create a completed POS bill with split payments (CASH | UPI | CARD | KHATA_CREDIT | LOYALTY)
+# Expected: 201 Created with completed POS bill and invoice
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "hold": false,
+  "customerId": 1,
+  "customerName": "Aarav Sharma",
+  "customerPhone": "9876543210",
+  "buyerGstin": "36AABCS1429B1ZS",
+  "placeOfSupplyStateCode": "36",
+  "couponCode": "WELCOME10",
+  "notes": "Counter sale",
+  "items": [
+    {
+      "productId": 1,
+      "qty": 2,
+      "unitPrice": 549.00,
+      "discountAmount": 0
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 500.00
+    },
+    {
+      "method": "UPI",
+      "amount": 598.00,
+      "referenceNo": "UPI-REF-998877"
+    }
+  ]
+}
+
+###
+
+### Hold POS Bill
+# Description: Save a draft/suspended POS bill on hold for later completion
+# Expected: 201 Created with held POS bill
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "hold": true,
+  "customerName": "Walk-in Customer",
+  "notes": "Customer stepped out for wallet",
+  "items": [
+    {
+      "productId": 1,
+      "qty": 1
+    }
+  ]
+}
+
+###
+
+### Complete Held POS Bill
+# Description: Finalize a held POS bill with items and payment details
+# Expected: 200 OK with completed POS bill
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+PUT {{baseUrl}}/pos/bills/2/complete
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "hold": false,
+  "customerName": "Walk-in Customer",
+  "items": [
+    {
+      "productId": 1,
+      "qty": 1,
+      "unitPrice": 549.00,
+      "discountAmount": 0
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 549.00
+    }
+  ]
+}
+
+###
+
+### Void POS Bill
+# Description: Void a POS bill and reverse inventory/ledger entries
+# Expected: 200 OK with voided POS bill details
+# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+POST {{baseUrl}}/pos/bills/1/void
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "reason": "Duplicate billing entry"
+}
+
+###
