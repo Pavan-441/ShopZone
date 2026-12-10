@@ -16,6 +16,7 @@ import type {
   LedgerBookResponse,
   Order,
   PartyLedgerEntry,
+  OrderQuote,
   PaymentOrderResponse,
   PnlReport,
   PosBill,
@@ -184,12 +185,20 @@ export const api = {
     request<Order[]>('/orders', {}, 'admin'),
   cancelOrder: (orderId: number, reason: string) =>
     request<Order>(`/orders/${orderId}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }, 'customer'),
+  // Staff confirm (money seen in the bank) or reject (cancels the order) a UPI order's pending payment.
+  reviewUpiPayment: (orderId: number, outcome: 'CONFIRMED' | 'REJECTED', note?: string) =>
+    request<Order>(`/orders/${orderId}/payment-review`, { method: 'POST', body: JSON.stringify({ outcome, note }) }, 'admin'),
   updateOrderStatus: (orderId: number, status: string) =>
     request<Order>(`/orders/${orderId}/status`, { method: 'PUT', body: JSON.stringify({ status }) }, 'admin'),
 
-  // Payments
-  createPaymentOrder: (data: { amount: number; currency: string; userId: number }) =>
+  // What the cart costs right now, priced by the API. The checkout shows this total and pays exactly this.
+  quoteOrder: (data: { couponCode?: string; placeOfSupplyStateCode?: string }) =>
+    request<OrderQuote>('/orders/quote', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  // Payments (Razorpay). The API creates the payment session for the cart's own server-side total (there is no
+  // amount to send) and verifies the signed result; see PaymentsService in shopzone-api.
+  createPaymentOrder: (data: { currency: string; couponCode?: string; placeOfSupplyStateCode?: string }) =>
     request<PaymentOrderResponse>('/orders/create-payment', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
+  // Checks the signature Razorpay returned. Placing the order verifies it again, so this is an early "was it declined?" check.
   verifyPayment: (data: { razorpayOrderId: string; razorpayPaymentId: string; razorpaySignature: string }) =>
     request<{ verified: boolean; status: string }>('/orders/verify-payment', { method: 'POST', body: JSON.stringify(data) }, 'customer'),
 

@@ -7,10 +7,14 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
+import { useSettings } from '../context/SettingsContext';
+import { payWithRazorpay, RAZORPAY_ENABLED } from '../core/razorpay';
+import { buildUpiLink, isValidUpiReference } from '../core/upi';
 import {
   errorMessage,
   formatAddress,
   formatINR,
+  type OrderQuote,
   type PaymentMethod,
   type PaymentOrderResponse,
   type SavedAddress,
@@ -27,6 +31,10 @@ export function CheckoutPage() {
   const [adding, setAdding] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>('COD');
+  const [upiReference, setUpiReference] = useState('');
+  const { settings } = useSettings();
+  // UPI is offered only when the store has set the UPI id customers should pay to.
+  const upiId = settings?.upiId?.trim() ?? '';
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<PaymentOrderResponse | null>(null);
@@ -37,6 +45,43 @@ export function CheckoutPage() {
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [buyerGstin, setBuyerGstin] = useState('');
   const [availableKhata, setAvailableKhata] = useState<number>(0);
+  // The API's price for this cart. Everything the page shows as payable, and every payment, uses this figure.
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  // Bumped by the Retry button to ask for the price again.
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
+  const couponCodeForQuote = appliedCoupon?.code;
+  // Re-price only when what is in the cart really changes, not every time the cart list is refreshed.
+  const cartSignature = cart.items.map((i) => `${i.products.id}:${i.quantity}`).join(',');
+
+  useEffect(() => {
+    if (!user || !cart.loaded || cartSignature === '') {
+      setQuote(null);
+      setQuoting(false);
+      return;
+    }
+    let stale = false;
+    // The previous quote stays on screen while the new one loads; the button is disabled meanwhile (`quoting`).
+    setQuoting(true);
+    setQuoteError(null);
+    api
+      .quoteOrder({ couponCode: couponCodeForQuote })
+      .then((next) => {
+        if (!stale) setQuote(next);
+      })
+      .catch((err) => {
+        if (stale) return;
+        setQuote(null);
+        setQuoteError(errorMessage(err, 'Could not price your cart. Please try again.'));
+      })
+      .finally(() => {
+        if (!stale) setQuoting(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [user, cart.loaded, cartSignature, couponCodeForQuote, quoteAttempt]);
 
   useEffect(() => {
     void cart.refresh();
@@ -58,9 +103,12 @@ export function CheckoutPage() {
 
   const selected = addressBook.addresses.find((a) => a.id === selectedId) ?? null;
   const visibleAddresses = showAll || addressBook.addresses.length <= 3 ? addressBook.addresses : addressBook.addresses.slice(0, 3);
-  const ready = Boolean(selected) && cart.items.length > 0 && !adding;
-  const discountAmount = appliedCoupon?.discountAmount ?? 0;
-  const payable = Math.max(0, Number((cart.subtotal - discountAmount).toFixed(2)));
+  const upiReady = payment !== 'UPI' || isValidUpiReference(upiReference);
+  const ready = Boolean(selected) && cart.items.length > 0 && !adding && upiReady && quote !== null && !quoting;
+  const discountAmount = quote?.discountAmount ?? 0;
+  const payable = quote?.totalAmount ?? 0;
+  // GST on tax-exclusive items, wholesale prices and whole-rupee rounding all show up here.
+  const adjustment = quote ? Number((quote.totalAmount - (cart.subtotal - quote.discountAmount)).toFixed(2)) : 0;
 
   async function applyCoupon() {
     const code = couponInput.trim().toUpperCase();
@@ -80,7 +128,9 @@ export function CheckoutPage() {
     }
   }
 
-  async function submitOrder(extra: { paymentMethod: PaymentMethod; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string }) {
+  // Places the order. For online payments `extra` carries the Razorpay ids and signature; the API verifies
+  // them and recomputes the total itself, so nothing sent from here can lower the price.
+  async function submitOrder(extra: { paymentMethod: PaymentMethod; upiReference?: string; razorpayOrderId?: string; razorpayPaymentId?: string; razorpaySignature?: string }) {
     if (!user || !selected) return;
     const order = await api.createOrder({
       userId: user.id,
@@ -108,7 +158,17 @@ export function CheckoutPage() {
         await submitOrder({ paymentMethod: 'KHATA' });
         return;
       }
-      const orderSession = await api.createPaymentOrder({ amount: payable, currency: 'INR', userId: user.id });
+      if (payment === 'UPI') {
+        // Already paid in the customer's UPI app; the order waits for staff to confirm the payment.
+        await submitOrder({ paymentMethod: 'UPI', upiReference: upiReference.replace(/\s+/g, '').toUpperCase() });
+        return;
+      }
+      const orderSession = await api.createPaymentOrder({ currency: 'INR', couponCode: appliedCoupon?.code });
+      if (orderSession.mode === 'live') {
+        await payLive(orderSession);
+        return;
+      }
+      // Sandbox: show the simulated payment dialog below instead of contacting Razorpay.
       setSession(orderSession);
     } catch (err) {
       setError(errorMessage(err, 'Could not place order. Please try again.'));
@@ -117,6 +177,32 @@ export function CheckoutPage() {
     }
   }
 
+  // Live mode: open Razorpay's checkout, then place the order with the signed result it returns.
+  async function payLive(orderSession: PaymentOrderResponse) {
+    if (!orderSession.keyId) throw new Error('Online payments are not configured. Please choose another payment method.');
+    const result = await payWithRazorpay({
+      key: orderSession.keyId,
+      amount: orderSession.amount,
+      currency: orderSession.currency,
+      order_id: orderSession.razorpayOrderId,
+      name: 'ShopZone',
+      prefill: { name: user?.name, email: user?.email, contact: selected?.phone },
+    });
+    setVerifying(true);
+    try {
+      await submitOrder({
+        paymentMethod: 'RAZORPAY',
+        razorpayOrderId: result.razorpay_order_id,
+        razorpayPaymentId: result.razorpay_payment_id,
+        razorpaySignature: result.razorpay_signature,
+      });
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  // Sandbox only: fakes the two outcomes Razorpay can return. The API accepts these `pay_test_*` ids only
+  // when PAYMENT_MODE=sandbox, so this dialog cannot be used to get a free order on a live deployment.
   async function simulatePayment(succeed: boolean) {
     if (!session) return;
     setVerifying(true);
@@ -288,24 +374,99 @@ export function CheckoutPage() {
                 </div>
               </label>
 
-              <label
-                className="row"
-                style={{
-                  padding: 14,
-                  border: `1px solid ${payment === 'RAZORPAY' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
-                  background: payment === 'RAZORPAY' ? 'var(--blue-50)' : undefined,
-                  borderRadius: 'var(--radius)',
-                  cursor: 'pointer',
-                }}
-              >
-                <input type="radio" name="payment" checked={payment === 'RAZORPAY'} onChange={() => setPayment('RAZORPAY')} />
-                <i className="fas fa-credit-card" />
-                <div className="grow">
-                  <div className="strong">Pay online (Razorpay)</div>
-                  <div className="subtle">UPI, cards and netbanking</div>
+              {upiId && (
+                <div
+                  style={{
+                    border: `1px solid ${payment === 'UPI' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                    background: payment === 'UPI' ? 'var(--blue-50)' : undefined,
+                    borderRadius: 'var(--radius)',
+                  }}
+                >
+                  <label className="row" style={{ padding: 14, cursor: 'pointer' }}>
+                    <input type="radio" name="payment" checked={payment === 'UPI'} onChange={() => setPayment('UPI')} />
+                    <i className="fas fa-mobile-screen-button" />
+                    <div className="grow">
+                      <div className="strong">Pay with UPI</div>
+                      <div className="subtle">Pay {settings?.storeName ?? 'the store'} directly from any UPI app</div>
+                    </div>
+                  </label>
+                  {payment === 'UPI' && !quote && <div className="subtle" style={{ padding: '0 14px 14px' }}>Calculating your total…</div>}
+                  {payment === 'UPI' && quote && (
+                    <div className="stack" style={{ padding: '0 14px 14px' }}>
+                      <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 6 }}>
+                        <li>
+                          Pay <strong>{formatINR(payable)}</strong> to <code>{upiId}</code>
+                        </li>
+                        <li>Enter the UPI reference (UTR) shown in your app after paying</li>
+                        <li>Place your order. We confirm the payment, usually within a few hours</li>
+                      </ol>
+                      <div className="row wrap">
+                        <a
+                          className="btn btn-outline"
+                          href={buildUpiLink({
+                            upiId,
+                            payeeName: settings?.storeName ?? 'ShopZone',
+                            amount: payable,
+                            note: 'ShopZone order',
+                          })}
+                        >
+                          <i className="fas fa-up-right-from-square" /> Open UPI app
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => {
+                            navigator.clipboard
+                              ?.writeText(upiId)
+                              .then(() => toast.success('UPI ID copied'))
+                              .catch(() => toast.error('Could not copy. Select the UPI ID and copy it.'));
+                          }}
+                        >
+                          <i className="far fa-copy" /> Copy UPI ID
+                        </button>
+                      </div>
+                      <div className="field">
+                        <label htmlFor="upi-reference">UPI reference (UTR)</label>
+                        <input
+                          id="upi-reference"
+                          className={`input ${upiReference && !upiReady ? 'invalid' : ''}`}
+                          inputMode="text"
+                          autoComplete="off"
+                          maxLength={22}
+                          placeholder="12-digit reference, e.g. 412345678901"
+                          value={upiReference}
+                          onChange={(e) => setUpiReference(e.target.value)}
+                        />
+                        {upiReference && !upiReady && (
+                          <span className="field-error">Enter the 12 to 22 letters and digits shown in your UPI app.</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <span className="badge info">Test mode</span>
-              </label>
+              )}
+
+              {/* Razorpay is hidden for now (see RAZORPAY_ENABLED); the code below is kept so it can be switched back on. */}
+              {RAZORPAY_ENABLED && (
+                <label
+                  className="row"
+                  style={{
+                    padding: 14,
+                    border: `1px solid ${payment === 'RAZORPAY' ? 'var(--blue-500)' : 'var(--border-strong)'}`,
+                    background: payment === 'RAZORPAY' ? 'var(--blue-50)' : undefined,
+                    borderRadius: 'var(--radius)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input type="radio" name="payment" checked={payment === 'RAZORPAY'} onChange={() => setPayment('RAZORPAY')} />
+                  <i className="fas fa-credit-card" />
+                  <div className="grow">
+                    <div className="strong">Pay online (Razorpay)</div>
+                    <div className="subtle">UPI, cards and netbanking</div>
+                  </div>
+                  <span className="badge info">Test mode</span>
+                </label>
+              )}
 
               {availableKhata >= payable && payable > 0 && (
                 <label
@@ -342,14 +503,31 @@ export function CheckoutPage() {
               </div>
             )}
             <div className="spread"><span className="muted">Items ({cart.count})</span><span>{formatINR(cart.subtotal)}</span></div>
-            {appliedCoupon && (
+            {appliedCoupon && discountAmount > 0 && (
               <div className="spread" style={{ color: 'var(--success)' }}>
                 <span>Discount ({appliedCoupon.code})</span>
                 <span>−{formatINR(discountAmount)}</span>
               </div>
             )}
+            {adjustment !== 0 && (
+              <div className="spread">
+                <span className="muted">Tax &amp; rounding</span>
+                <span>{adjustment > 0 ? '+' : '−'}{formatINR(Math.abs(adjustment))}</span>
+              </div>
+            )}
             <div className="spread"><span className="muted">Delivery</span><span className="free">FREE</span></div>
-            <div className="spread price-total"><span>Total payable</span><span>{formatINR(payable)}</span></div>
+            <div className="spread price-total">
+              <span>Total payable</span>
+              <span>{quote ? formatINR(payable) : '…'}</span>
+            </div>
+            {quoteError && (
+              <div className="alert error" role="alert">
+                <span>{quoteError}</span>{' '}
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setQuoteAttempt((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
+            )}
 
             <div style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }} className="stack">
               <div className="row" style={{ gap: 6 }}>
@@ -398,12 +576,13 @@ export function CheckoutPage() {
 
             <button type="button" className="btn btn-accent btn-block btn-lg" disabled={!ready || placing} onClick={placeOrder}>
               {placing && <span className="spinner" />}
-              {payment === 'COD' ? 'Place order' : `Pay ${formatINR(payable)}`}
+              {payment === 'COD' || payment === 'UPI' ? 'Place order' : `Pay ${formatINR(payable)}`}
             </button>
           </div>
         </aside>
       </div>
 
+      {/* Sandbox payment dialog (see simulatePayment); live mode uses Razorpay's own window instead. */}
       {session && (
         <div className="backdrop" role="dialog" aria-modal="true">
           <div className="modal">

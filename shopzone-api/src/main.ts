@@ -25,7 +25,17 @@ async function bootstrap() {
   app.set('trust proxy', Number(config.get<string>('TRUST_PROXY_HOPS', '0')));
   app.use(securityHeadersMiddleware);
   app.use(authRateLimitMiddleware);
-  app.use(json({ limit: '5mb' }));
+  // Razorpay signs the exact bytes of a webhook, so keep them for that one route (re-serialised JSON may differ).
+  app.use(
+    json({
+      limit: '5mb',
+      verify: (req, _res, buf) => {
+        if (req.url?.startsWith('/payments/razorpay-webhook')) {
+          Object.defineProperty(req, 'rawBody', { value: buf, enumerable: false });
+        }
+      },
+    }),
+  );
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 
   const origins = config

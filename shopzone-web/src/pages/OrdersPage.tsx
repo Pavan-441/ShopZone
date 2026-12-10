@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../core/api';
-import { formatINR, itemCount, orderItemName, STATUS_LABEL, statusTone, type Order } from '../core/models';
+import { formatINR, itemCount, orderItemName, paymentMethodLabel, STATUS_LABEL, statusTone, type Order } from '../core/models';
 
 export function OrdersPage() {
   const { user } = useAuth();
@@ -53,7 +53,7 @@ export function OrdersPage() {
                   <div>
                     <div className="strong">Order #{o.id} · {title}{items.length > 1 ? ` + ${items.length - 1} more` : ''}</div>
                     <div className="subtle">
-                      {new Date(o.orderDate).toLocaleString()} · {itemCount(items)} item(s) · {o.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online'}
+                      {new Date(o.orderDate).toLocaleString()} · {itemCount(items)} item(s) · {paymentMethodLabel(o.paymentMethod)}
                     </div>
                   </div>
                   <div className="row">

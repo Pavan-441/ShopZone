@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ProductImage } from '../components/ProductImage';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
+import { RAZORPAY_ENABLED } from '../core/razorpay';
 import {
   canCancelOrder,
   errorMessage,
@@ -10,7 +11,8 @@ import {
   orderItemImage,
   orderItemName,
   orderItemPrice,
-  PAYMENT_LABEL,
+  paymentMethodLabel,
+  paymentStatusLabel,
   splitAddress,
   STATUS_LABEL,
   statusTone,
@@ -210,6 +212,9 @@ export function OrderDetailPage() {
               <div>
                 <strong>Cancelled{order.cancelledAt ? ` on ${new Date(order.cancelledAt).toLocaleString()}` : ''}</strong>
                 {order.cancellationReason && <div>Reason: {order.cancellationReason}</div>}
+                {order.paymentStatus === 'REFUND_CHECK' && (
+                  <div>If you already paid by UPI, we will check our bank and refund you. This can take a few days.</div>
+                )}
                 {order.paymentStatus === 'REFUND_PENDING' && (
                   <div>Your refund of {formatINR(order.totalAmount)} will go back to your original payment method (5–7 working days).</div>
                 )}
@@ -253,11 +258,20 @@ export function OrderDetailPage() {
           <section className="card">
             <div className="card-head"><h3>Tax Invoice &amp; Payment</h3></div>
             <div className="card-body price-rows">
-              <div className="spread"><span className="muted">Method</span><span>{order.paymentMethod === 'COD' ? 'Cash on delivery' : 'Online (Razorpay)'}</span></div>
+              <div className="spread"><span className="muted">Method</span><span>{paymentMethodLabel(order.paymentMethod)}</span></div>
               <div className="spread">
                 <span className="muted">Status</span>
-                <span className={`badge ${statusTone(order.paymentStatus)}`}>{PAYMENT_LABEL[order.paymentStatus] || order.paymentStatus}</span>
+                <span className={`badge ${statusTone(order.paymentStatus)}`}>{paymentStatusLabel(order)}</span>
               </div>
+              {order.paymentMethod === 'UPI' && order.paymentId && (
+                <div className="spread"><span className="muted">UPI reference</span><code>{order.paymentId}</code></div>
+              )}
+              {order.paymentMethod === 'UPI' && order.paymentStatus === 'PENDING' && order.orderStatus !== 'CANCELLED' && (
+                <div className="alert info">
+                  <i className="fas fa-hourglass-half" />
+                  <div>We&apos;re confirming your UPI payment. Your order starts processing once it&apos;s confirmed.</div>
+                </div>
+              )}
               {order.buyerGstin && (
                 <div className="spread"><span className="muted">Buyer GSTIN</span><code>{order.buyerGstin}</code></div>
               )}
@@ -384,7 +398,7 @@ export function OrderDetailPage() {
                   onChange={(e) => setReturnResolution(e.target.value as 'REFUND_KHATA' | 'REFUND_RAZORPAY' | 'REPLACEMENT')}
                 >
                   <option value="REFUND_KHATA">Credit to My Khata (Instant Credit Note)</option>
-                  <option value="REFUND_RAZORPAY">Refund to Original Payment (Razorpay)</option>
+                  {RAZORPAY_ENABLED && <option value="REFUND_RAZORPAY">Refund to Original Payment (Razorpay)</option>}
                   <option value="REPLACEMENT">Replacement</option>
                 </select>
               </div>

@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { UPI_ID_PATTERN } from '../common/upi-id';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface FeatureFlags {
@@ -152,9 +153,12 @@ export class UpdateStoreSettingsDto {
   @MaxLength(300)
   footerNote?: string;
 
+  /** The shop's own UPI id (e.g. `shop@okbank`) that customers pay to; send an empty string to clear it. */
   @IsOptional()
   @IsString()
   @MaxLength(80)
+  @ValidateIf((_dto: UpdateStoreSettingsDto, value: unknown) => value !== '')
+  @Matches(UPI_ID_PATTERN, { message: 'upiId must look like name@bank' })
   upiId?: string;
 
   @IsOptional()

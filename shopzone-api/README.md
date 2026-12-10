@@ -96,3 +96,17 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Upgrading an existing database
+
+The schema is applied with `npx prisma db push`. Before pushing a version that adds unique indexes to
+`orders.payment_id` and `orders.razorpay_order_id`, check the live data for duplicates, because the push fails
+(and blocks the deploy) if any exist:
+
+```sql
+SELECT payment_id, COUNT(*) AS n FROM orders WHERE payment_id IS NOT NULL GROUP BY payment_id HAVING n > 1;
+SELECT razorpay_order_id, COUNT(*) AS n FROM orders WHERE razorpay_order_id IS NOT NULL GROUP BY razorpay_order_id HAVING n > 1;
+```
+
+Both queries should return no rows. For a duplicate, keep the real payment's id and give each extra order a unique
+one (for example `LEGACY-<order id>`) before pushing. Back up the database first.

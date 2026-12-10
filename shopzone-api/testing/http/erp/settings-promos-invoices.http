@@ -39,6 +39,62 @@ Content-Type: application/json
 
 ###
 
+### Update Store Settings (UPI id)
+# Description: Set the shop's own UPI id that customers pay to at checkout (the UPI option only appears when this is set)
+# Expected: 200 OK with the updated settings including upiId
+# Dependencies: Valid adminToken (ADMIN, MANAGER). Run "Get Store Settings" first and note `upiId`; this changes shared store data, so restore it with "Update Store Settings (restore UPI id)" when done
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "shopzone@okhdfcbank"
+}
+
+###
+
+### Update Store Settings (UPI id invalid)
+# Description: Set a UPI id that is not in the name@bank form
+# Expected: 400 Bad Request with message "upiId must look like name@bank"
+# Dependencies: Valid adminToken
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "not a upi id"
+}
+
+###
+
+### Update Store Settings (clear UPI id)
+# Description: Remove the UPI id so the UPI option disappears from checkout
+# Expected: 200 OK with upiId null (an empty string is accepted and clears it)
+# Dependencies: Valid adminToken. Run "Get Store Settings" first and note `upiId`; this changes shared store data, so restore it with "Update Store Settings (restore UPI id)" when done
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": ""
+}
+
+###
+
+### Update Store Settings (restore UPI id)
+# Description: Put back the `upiId` that "Get Store Settings" showed before the UPI cases above ran (use "" if it was null)
+# Expected: 200 OK with `upiId` equal to the value you noted
+# Dependencies: Valid adminToken (ADMIN, MANAGER); the original value noted from "Get Store Settings"
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "replace-with-the-original-upi-id"
+}
+
+###
+
 ### Validate Coupon
 # Description: Validate a coupon code against order amount and sales channel
 # Expected: 200 OK with coupon validity and calculated discount

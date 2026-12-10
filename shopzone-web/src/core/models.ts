@@ -1,6 +1,6 @@
 export type OrderStatus = 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUND_PENDING';
-export type PaymentMethod = 'RAZORPAY' | 'COD' | 'KHATA';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUND_CHECK';
+export type PaymentMethod = 'RAZORPAY' | 'COD' | 'KHATA' | 'UPI';
 
 export interface Product {
   id: number;
@@ -242,6 +242,8 @@ export interface CheckoutPayload {
   buyerGstin?: string;
   placeOfSupplyStateCode?: string;
   paymentId?: string;
+  /** For `paymentMethod: 'UPI'`: the reference (UTR) from the customer's UPI app after paying. */
+  upiReference?: string;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
   razorpaySignature?: string;
@@ -253,8 +255,29 @@ export interface CheckoutPayload {
   };
 }
 
+/**
+ * What an order for the cart would cost right now, priced by the API (wholesale price breaks, coupon, GST and
+ * whole-rupee rounding). `totalAmount` is the only figure the checkout may show as "payable" or pay.
+ */
+export interface OrderQuote {
+  subtotalAmount: number;
+  discountAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  roundOff: number;
+  totalAmount: number;
+  couponCode: string | null;
+  channel: 'B2B' | 'B2C';
+}
+
+/**
+ * A payment session from the API. `amount` is in paise. `mode` decides the checkout: `sandbox` shows the
+ * built-in "Simulate payment" dialog, `live` opens Razorpay's real checkout using `keyId`.
+ */
 export interface PaymentOrderResponse {
   gateway: string;
+  mode?: 'sandbox' | 'live';
   razorpayOrderId: string;
   amount: number;
   amountInSubunits?: number;
@@ -481,8 +504,33 @@ export const PAYMENT_LABEL: Record<string, string> = {
   PAID: 'Paid',
   FAILED: 'Failed',
   REFUND_PENDING: 'Refund pending',
+  REFUND_CHECK: 'Check for refund',
   KHATA: 'ShopZone Khata',
 };
+
+export const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  COD: 'Cash on delivery',
+  UPI: 'UPI',
+  KHATA: 'ShopZone Khata',
+  RAZORPAY: 'Online (Razorpay)',
+};
+
+export function paymentMethodLabel(method: string): string {
+  return PAYMENT_METHOD_LABEL[method] ?? method;
+}
+
+/**
+ * The payment status as people should read it. A UPI payment stays "Pending" until staff confirm the money
+ * arrived, which is clearer as "Awaiting verification"; an unpaid cancelled order was never collected.
+ */
+export function paymentStatusLabel(o: Pick<Order, 'paymentMethod' | 'paymentStatus' | 'orderStatus'>): string {
+  const cancelled = o.orderStatus === 'CANCELLED';
+  if (o.paymentStatus === 'PENDING') {
+    if (o.paymentMethod === 'UPI') return cancelled ? 'Not confirmed' : 'Awaiting verification';
+    if (cancelled) return 'Not collected';
+  }
+  return PAYMENT_LABEL[o.paymentStatus] || o.paymentStatus;
+}
 
 export function statusTone(status: string): string {
   switch (status) {
@@ -496,6 +544,7 @@ export function statusTone(status: string): string {
     case 'FAILED':
       return 'danger';
     case 'REFUND_PENDING':
+    case 'REFUND_CHECK':
     case 'PENDING':
     default:
       return 'warning';

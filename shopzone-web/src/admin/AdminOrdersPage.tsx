@@ -7,7 +7,8 @@ import {
   ORDER_STATUSES,
   orderItemName,
   orderItemPrice,
-  PAYMENT_LABEL,
+  paymentMethodLabel,
+  paymentStatusLabel,
   splitAddress,
   STATUS_LABEL,
   statusTone,
@@ -25,6 +26,7 @@ export function AdminOrdersPage() {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
   const [saving, setSaving] = useState<number | null>(null);
+  const [reviewing, setReviewing] = useState<number | null>(null);
 
   useEffect(() => {
     api
@@ -45,9 +47,42 @@ export function AdminOrdersPage() {
     );
   });
 
+  // A UPI order can only be cancelled until its payment is confirmed (the API enforces this too).
+  const awaitingUpi = (o: Order) => o.paymentMethod === 'UPI' && o.paymentStatus === 'PENDING' && o.orderStatus !== 'CANCELLED';
+  // Cancelled before staff confirmed it: the customer may have paid, so staff check the bank and settle it.
+  const refundCheck = (o: Order) => o.paymentMethod === 'UPI' && o.paymentStatus === 'REFUND_CHECK';
+
   function nextStatuses(o: Order): OrderStatus[] {
+    if (awaitingUpi(o)) return [o.orderStatus, 'CANCELLED'];
     const at = FLOW.indexOf(o.orderStatus);
     return [...FLOW.slice(Math.max(at, 0)), 'CANCELLED'];
+  }
+
+  async function reviewPayment(o: Order, outcome: 'CONFIRMED' | 'REJECTED') {
+    const question = refundCheck(o)
+      ? outcome === 'CONFIRMED'
+        ? `Did you find ${formatINR(o.totalAmount)} from UPI reference ${o.paymentId ?? 'unknown'} in the bank? The order will be marked Refund pending.`
+        : `Is there no payment for UPI reference ${o.paymentId ?? 'unknown'}? Nothing is owed and the order will be marked Failed.`
+      : outcome === 'CONFIRMED'
+        ? `Confirm you received ${formatINR(o.totalAmount)} for order #${o.id} (UPI reference ${o.paymentId ?? 'unknown'})?`
+        : `Reject the UPI payment for order #${o.id}? The order will be cancelled and its stock released.`;
+    if (!window.confirm(question)) return;
+    setReviewing(o.id);
+    try {
+      const updated = await api.reviewUpiPayment(o.id, outcome);
+      setOrders((prev) => prev.map((x) => (x.id === o.id ? updated : x)));
+      toast.success(
+        refundCheck(o)
+          ? `Order #${o.id} updated`
+          : outcome === 'CONFIRMED'
+            ? `Payment confirmed for order #${o.id}`
+            : `Order #${o.id} cancelled`,
+      );
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setReviewing(null);
+    }
   }
 
   async function changeStatus(o: Order, next: OrderStatus) {
@@ -119,12 +154,28 @@ export function AdminOrdersPage() {
                         <td>{new Date(o.orderDate).toLocaleDateString()}</td>
                         <td><strong>{formatINR(o.totalAmount)}</strong></td>
                         <td>
-                          <div>{o.paymentMethod === 'COD' ? 'COD' : 'Online'}</div>
-                          <span className={`badge ${statusTone(o.paymentStatus)}`}>
-                            {o.orderStatus === 'CANCELLED' && o.paymentStatus === 'PENDING'
-                              ? 'Not collected'
-                              : PAYMENT_LABEL[o.paymentStatus] || o.paymentStatus}
-                          </span>
+                          <div>{paymentMethodLabel(o.paymentMethod)}</div>
+                          <span className={`badge ${statusTone(o.paymentStatus)}`}>{paymentStatusLabel(o)}</span>
+                          {refundCheck(o) && (
+                            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                              <button type="button" className="btn btn-accent btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'CONFIRMED')}>
+                                Money received
+                              </button>
+                              <button type="button" className="btn btn-outline btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'REJECTED')}>
+                                Not received
+                              </button>
+                            </div>
+                          )}
+                          {awaitingUpi(o) && (
+                            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                              <button type="button" className="btn btn-accent btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'CONFIRMED')}>
+                                Confirm
+                              </button>
+                              <button type="button" className="btn btn-outline btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'REJECTED')}>
+                                Reject
+                              </button>
+                            </div>
+                          )}
                         </td>
                         <td>
                           {isFinal ? (
@@ -155,6 +206,11 @@ export function AdminOrdersPage() {
                                 <strong>Items:</strong>{' '}
                                 {(o.orderItems ?? []).map((i) => `${orderItemName(i)} × ${i.quantity} (${formatINR(orderItemPrice(i))})`).join(', ')}
                               </div>
+                              {o.paymentMethod === 'UPI' && o.paymentId && (
+                                <div>
+                                  <strong>UPI reference:</strong> <code>{o.paymentId}</code> · check it against the bank or UPI app before confirming
+                                </div>
+                              )}
                               {o.orderStatus === 'CANCELLED' && (
                                 <div className="alert error">
                                   Cancelled{o.cancelledAt ? ` on ${new Date(o.cancelledAt).toLocaleString()}` : ''}

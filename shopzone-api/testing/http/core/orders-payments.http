@@ -1,36 +1,311 @@
 ### ============================================================
 ### ORDERS & PAYMENTS
 ### ============================================================
-### Endpoints for order placement, status lifecycle, and Razorpay payments
-### Controller: orders.controller.ts, payments.controller.ts
+### Order pricing, placement (COD, Khata, UPI, Razorpay), the order lifecycle, UPI payment review and the
+### Razorpay webhook.
+### Controllers: orders.controller.ts, payments.controller.ts
 ### ============================================================
 
 @baseUrl = http://localhost:8080
 @customerToken = replace-with-customer-jwt
 @adminToken = replace-with-admin-jwt
+# A MANAGER (or ADMIN) whose store is not store 1; only the cross-store review case uses it.
+@otherStoreManagerToken = replace-with-other-store-manager-jwt
+@customerId = 1
+@cartProductId = 1
 
-### Place Order
-# Description: Place a new order using COD, Razorpay, or Khata payment method
-# Expected: 201 Created with created order and invoice details
-# Dependencies: Valid customerToken
+# Ids of the orders the cases below create. After each "Place Order" case copy the "id" from the response into
+# the matching variable (VS Code REST Client and IntelliJ can also chain it with a response variable).
+@codOrderId = replace-with-order-id
+@khataOrderId = replace-with-order-id
+@upiConfirmOrderId = replace-with-order-id
+@upiRejectOrderId = replace-with-order-id
+@upiShipBlockOrderId = replace-with-order-id
+@upiCancelOrderId = replace-with-order-id
+@upiStaffCancelOrderId = replace-with-order-id
+@razorpayOrderIdRow = replace-with-order-id
+
+# UPI references and Razorpay ids are unique for ever (a database rule), so every re-run needs NEW values.
+# Edit these before a re-run, e.g. change the last digits.
+@refConfirm = 412345678901
+@refReject = 412345678902
+@refShipBlock = 412345678903
+@refCancel = 412345678904
+@refStaffCancel = 412345678905
+@sandboxRzpOrder = order_test_sim_http001
+@sandboxRzpPayment = pay_test_success_http001
+
+# ------------------------------------------------------------
+# HOW TO RUN
+# 1. Server mode: the cases name the PAYMENT_MODE they need in "Dependencies" (sandbox | live | disabled; unset
+#    means disabled). Run the sandbox cases with PAYMENT_MODE=sandbox in shopzone-api/.env, then restart the API
+#    with another mode for the cases that need it.
+# 2. Run the cases top to bottom within a section; section letters give the order (A, B, C ...).
+# 3. Residue this file leaves in the database: orders (cancelled at the end, section J), carts emptied, stock
+#    moved and restored, and the store's `upiId` setting (restore it in J1). Payment references stay used.
+# 4. Webhook cases need RAZORPAY_WEBHOOK_SECRET set in the API; sign each body with it, one signature per body:
+#      printf '%s' '<exact body>' | openssl dgst -sha256 -hmac "$RAZORPAY_WEBHOOK_SECRET"
+@webhookSigPaid = replace-with-hmac-of-the-paid-order-body
+@webhookSigUnknown = replace-with-hmac-of-the-unknown-order-body
+@webhookSigFailed = replace-with-hmac-of-the-failed-event-body
+# ------------------------------------------------------------
+
+### ============================================================
+### A. SETUP
+### Run these first.
+### ============================================================
+
+### A1. Get Store Settings (note the current UPI id)
+# Description: Read the shared store settings before changing them; remember `upiId` so J1 can restore it
+# Expected: 200 OK with the settings object; write down `upiId` (it may be null)
+# Dependencies: None
+GET {{baseUrl}}/settings
+
+###
+
+### A2. Update Store Settings (set a UPI id)
+# Description: Give the store a UPI id so the UPI payment method is available
+# Expected: 200 OK with `upiId` equal to "shopzone-test@okbank"
+# Dependencies: Valid adminToken (ADMIN, MANAGER). Changes shared data: restore it in J1
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "shopzone-test@okbank"
+}
+
+###
+
+### A3. Refill the cart
+# Description: Put one item in the customer cart. Run this before EVERY case that places an order (each order empties the cart)
+# Expected: 201 Created
+# Dependencies: Valid customerToken; the product must have stock
+POST {{baseUrl}}/cartitems
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "productId": {{cartProductId}},
+  "quantity": 1
+}
+
+###
+
+### ============================================================
+### B. PRICING AND PAYMENT SESSIONS
+### The server prices the cart. The browser never sends the amount.
+### ============================================================
+
+### B1. Quote the cart
+# Description: Ask what an order for the cart costs now (coupon, GST, wholesale price breaks and whole-rupee rounding included)
+# Expected: 200 OK with subtotalAmount, discountAmount, cgstAmount, sgstAmount, igstAmount, roundOff, totalAmount (whole rupees), couponCode and channel
+# Dependencies: Valid customerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### B2. Quote the cart (with a coupon)
+# Description: Quote with a coupon applied
+# Expected: 200 OK with couponCode "WELCOME10" and a discountAmount greater than 0
+# Dependencies: Valid customerToken; coupon WELCOME10 exists (create it with POST /coupons); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "couponCode": "WELCOME10"
+}
+
+###
+
+### B3. Quote the cart (empty cart)
+# Description: Quote when the cart is empty
+# Expected: 400 Bad Request "Cannot place order: Cart is empty"
+# Dependencies: Valid customerToken; the cart is empty
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### B4. Quote the cart (someone else's cart)
+# Description: A customer asks for another customer's quote
+# Expected: 403 Forbidden "Access denied: Cannot place order for another user"
+# Dependencies: Valid customerToken for a user other than userId 2
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": 2
+}
+
+###
+
+### B4a. Quote the cart (staff of another store)
+# Description: A manager of a different store prices the cart of this customer
+# Expected: 403 Forbidden "Access denied: user belongs to another store"
+# Dependencies: Valid otherStoreManagerToken
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{otherStoreManagerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}}
+}
+
+###
+
+### B5. Quote the cart (no token)
+# Description: Quote without logging in
+# Expected: 401 Unauthorized
+# Dependencies: None
+POST {{baseUrl}}/orders/quote
+Content-Type: application/json
+
+{}
+
+###
+
+### B6. Create Razorpay Payment Order (sandbox)
+# Description: Open a payment session. Any `amount` or `userId` in the body is ignored: the amount is the server quote for the caller's cart and the user is the caller
+# Expected: 200 OK with razorpayOrderId starting "order_test_sim_", mode "sandbox", currency "INR" and `amount` in paise equal to B1 totalAmount x 100
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "amount": 1,
+  "userId": 999999,
+  "currency": "INR"
+}
+
+###
+
+### B7. Create Razorpay Payment Order (Alias)
+# Description: Same as B6 through the /payments/create-order alias
+# Expected: 200 OK, same body shape as B6
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/payments/create-order
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "currency": "INR"
+}
+
+###
+
+### B8. Create Razorpay Payment Order (live)
+# Description: Open a payment session against the real Razorpay API
+# Expected: 200 OK with a real razorpayOrderId (order_...), mode "live" and `amount` in paise equal to the quote x 100. MANUAL: also check the order in the Razorpay dashboard
+# Dependencies: Valid customerToken; PAYMENT_MODE=live with rzp_live_ keys; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "currency": "INR"
+}
+
+###
+
+### B9. Create Razorpay Payment Order (unsupported currency)
+# Description: Ask for a payment in a currency other than INR
+# Expected: 400 Bad Request "Only INR payments are supported"
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "currency": "USD"
+}
+
+###
+
+### B10. Create Razorpay Payment Order (empty cart)
+# Description: Open a payment session with nothing in the cart
+# Expected: 400 Bad Request "Cannot place order: Cart is empty"
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; the cart is empty
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "currency": "INR"
+}
+
+###
+
+### B11. Create Razorpay Payment Order (no token)
+# Description: Open a payment session without logging in
+# Expected: 401 Unauthorized
+# Dependencies: None
+POST {{baseUrl}}/orders/create-payment
+Content-Type: application/json
+
+{}
+
+###
+
+### B12. Create Razorpay Payment Order (disabled)
+# Description: Open a payment session while online payments are off
+# Expected: 400 Bad Request "Online payments are not available. Please choose another payment method."
+# Dependencies: Valid customerToken; PAYMENT_MODE=disabled (or unset)
+POST {{baseUrl}}/orders/create-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "currency": "INR"
+}
+
+###
+
+### ============================================================
+### C. CASH ON DELIVERY, KHATA AND UNSUPPORTED METHODS
+### ============================================================
+
+### C0. Place Order (staff of another store for this customer)
+# Description: A manager of a different store places an order for this customer
+# Expected: 403 Forbidden "Access denied: user belongs to another store"
+# Dependencies: Valid otherStoreManagerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{otherStoreManagerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+###
+
+### C1. Place Order (COD, coupon and buyer GSTIN)
+# Description: Place a Cash-on-Delivery order with a coupon and a buyer GSTIN
+# Expected: 201 Created with paymentMethod "COD", paymentStatus "PENDING", orderStatus "PENDING", couponCode "WELCOME10", buyerGstin "36AABCS1429B1ZS" and a paymentId starting "COD-" (a full UUID). Copy `id` into @codOrderId
+# Dependencies: Valid customerToken; coupon WELCOME10 exists; The cart holds items (run "Refill the cart" first: every order case below empties it)
 POST {{baseUrl}}/orders
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "userId": 1,
+  "userId": {{customerId}},
   "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
   "contactPhone": "9876543210",
-  "paymentMethod": "RAZORPAY",
-  "razorpayOrderId": "order_RzpSample123",
-  "razorpayPaymentId": "pay_RzpSample456",
-  "razorpaySignature": "sample_hmac_signature",
-  "paymentDetails": {
-    "gateway": "RAZORPAY",
-    "razorpayOrderId": "order_RzpSample123",
-    "razorpayPaymentId": "pay_RzpSample456",
-    "razorpaySignature": "sample_hmac_signature"
-  },
+  "paymentMethod": "COD",
   "couponCode": "WELCOME10",
   "buyerGstin": "36AABCS1429B1ZS",
   "placeOfSupplyStateCode": "36"
@@ -38,38 +313,498 @@ Content-Type: application/json
 
 ###
 
-### Get Orders for User
-# Description: Retrieve all orders placed by a specific user
-# Expected: 200 OK with array of user orders
-# Dependencies: Valid customerToken (self) or adminToken (ADMIN, MANAGER)
-GET {{baseUrl}}/orders/user/1
+### C2. Place Order (COD ignores a client paymentId)
+# Description: Send a `paymentId` equal to a UPI reference; it must not be stored (otherwise it could block that payer's own order)
+# Expected: 201 Created with a generated paymentId starting "COD-", never "412345678999"
+# Dependencies: Valid customerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
 Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD",
+  "paymentId": "412345678999"
+}
 
 ###
 
-### Get Order By ID
-# Description: Retrieve detailed order information by order ID
-# Expected: 200 OK with order details
-# Dependencies: Valid customerToken (owner) or adminToken (ADMIN, MANAGER)
-GET {{baseUrl}}/orders/1
+### C3. Place Order (Khata)
+# Description: Pay on the customer's Khata (credit) account
+# Expected: 201 Created with paymentMethod "KHATA", paymentStatus "PAID", orderStatus "PROCESSING". Copy `id` into @khataOrderId
+# Dependencies: Valid customerToken for a user with credit limit above the order total; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
 Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "KHATA"
+}
 
 ###
 
-### Get All Orders
-# Description: Retrieve all customer orders across the store
-# Expected: 200 OK with array of all orders
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
-GET {{baseUrl}}/orders
+### C4. Place Order (Khata, not enough credit)
+# Description: Pay on Khata when the available credit is below the total
+# Expected: 400 Bad Request starting "Insufficient Khata credit"
+# Dependencies: Valid customerToken for a user with little or no credit; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "KHATA"
+}
+
+###
+
+### C5. Place Order (unsupported method)
+# Description: Send a payment method the store does not offer (it used to be silently saved as COD)
+# Expected: 400 Bad Request "Unsupported payment method: BITCOIN"
+# Dependencies: Valid customerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "BITCOIN"
+}
+
+###
+
+### C6. Place Order (phone too short)
+# Description: Place an order with a contact phone of fewer than 10 digits
+# Expected: 400 Bad Request "Valid contact phone number is required (at least 10 digits)"
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "12345",
+  "paymentMethod": "COD"
+}
+
+###
+
+### C7. Place Order (for another user)
+# Description: A customer places an order for a different user id
+# Expected: 403 Forbidden "Access denied: Cannot place order for another user"
+# Dependencies: Valid customerToken for a user other than userId 2
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": 2,
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+###
+
+### C8. Place Order (empty cart)
+# Description: Place an order with nothing in the cart
+# Expected: 400 Bad Request "Cannot place order: Cart is empty"
+# Dependencies: Valid customerToken; the cart is empty
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+###
+
+### C9. Place Order (no token)
+# Description: Place an order without logging in
+# Expected: 401 Unauthorized
+# Dependencies: None
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "COD"
+}
+
+###
+
+### ============================================================
+### D. UPI PAYMENT
+### The customer pays the shop's UPI id, then sends the reference. The payment stays PENDING until staff review it.
+### ============================================================
+
+### D1. Place Order (UPI, to be confirmed)
+# Description: Place an order paid by UPI (spaces and lower case in the reference are normalised)
+# Expected: 201 Created with paymentMethod "UPI", paymentStatus "PENDING", orderStatus "PENDING" and paymentId "412345678901". Copy `id` into @upiConfirmOrderId
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); reference not used before
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refConfirm}}"
+}
+
+###
+
+### D2. Place Order (UPI, to be rejected)
+# Description: A second UPI order, which section E rejects
+# Expected: 201 Created, same shape as D1 with paymentId "412345678902". Copy `id` into @upiRejectOrderId
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); reference not used before
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refReject}}"
+}
+
+###
+
+### D3. Place Order (UPI, shipping guard)
+# Description: A third UPI order, used to prove an unconfirmed order cannot be shipped
+# Expected: 201 Created, same shape as D1. Copy `id` into @upiShipBlockOrderId
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); reference not used before
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refShipBlock}}"
+}
+
+###
+
+### D4. Place Order (UPI, customer cancels)
+# Description: A fourth UPI order, which the customer cancels in section F
+# Expected: 201 Created, same shape as D1. Copy `id` into @upiCancelOrderId
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); reference not used before
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refCancel}}"
+}
+
+###
+
+### D5. Place Order (UPI, staff cancel)
+# Description: A fifth UPI order, which staff cancel through the status dropdown in section F
+# Expected: 201 Created, same shape as D1. Copy `id` into @upiStaffCancelOrderId
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); reference not used before
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refStaffCancel}}"
+}
+
+###
+
+### D6. Place Order (UPI, reference already used)
+# Description: Re-use the reference of D1
+# Expected: 409 Conflict "This UPI reference has already been used for another order". Two simultaneous requests with one reference also give exactly one 201 and one 409 (database unique index)
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it); D1 done
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "{{refConfirm}}"
+}
+
+###
+
+### D7. Place Order (UPI, reference missing)
+# Description: Choose UPI without a reference
+# Expected: 400 Bad Request "Enter the UPI reference (12 to 22 letters and digits) shown in your UPI app after paying"
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI"
+}
+
+###
+
+### D8. Place Order (UPI, reference too short)
+# Description: Send a 5-character reference
+# Expected: 400 Bad Request, same message as D7
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "12345"
+}
+
+###
+
+### D9. Place Order (UPI, reference too long)
+# Description: Send a 30-character reference (the old message wrongly said "12 or more")
+# Expected: 400 Bad Request, same message as D7 (12 to 22 letters and digits)
+# Dependencies: Valid customerToken; PAYMENT_MODE any; store UPI id set (case A2); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "123456789012345678901234567890"
+}
+
+###
+
+### D10. Place Order (UPI, store has no UPI id)
+# Description: Choose UPI when the store has no UPI id
+# Expected: 400 Bad Request "UPI payment is not available for this store. Please choose another payment method."
+# Dependencies: Valid customerToken; the store UPI id cleared (case H3); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "412345678906"
+}
+
+###
+
+### D11. Place Order (UPI, no token)
+# Description: Place a UPI order without logging in
+# Expected: 401 Unauthorized
+# Dependencies: None
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "UPI",
+  "upiReference": "412345678907"
+}
+
+###
+
+### ============================================================
+### E. REVIEWING A UPI PAYMENT
+### Staff compare the reference and amount with the bank, then confirm or reject.
+### ============================================================
+
+### E1. Review UPI Payment (manager of another store)
+# Description: A manager from a different store tries to confirm
+# Expected: 403 Forbidden "Access denied: order belongs to another store"
+# Dependencies: Valid otherStoreManagerToken; D1 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
+Authorization: Bearer {{otherStoreManagerToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E2. Review UPI Payment (customer token)
+# Description: The customer tries to confirm their own payment
+# Expected: 403 Forbidden "Access denied: insufficient permissions"
+# Dependencies: Valid customerToken; D1 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E3. Review UPI Payment (no token)
+# Description: Review without logging in
+# Expected: 401 Unauthorized
+# Dependencies: D1 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E4. Review UPI Payment (invalid outcome)
+# Description: Send an outcome that is neither CONFIRMED nor REJECTED
+# Expected: 400 Bad Request "outcome must be CONFIRMED or REJECTED"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); D1 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
 Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "MAYBE"
+}
 
 ###
 
-### Update Order Status
-# Description: Update order status (PENDING | PROCESSING | SHIPPED | DELIVERED | CANCELLED)
-# Expected: 200 OK with updated order object
+### E5. Review UPI Payment (order not found)
+# Description: Review an order id that does not exist
+# Expected: 404 Not Found "Order not found with id: 999999"
 # Dependencies: Valid adminToken (ADMIN, MANAGER)
-PUT {{baseUrl}}/orders/1/status
+POST {{baseUrl}}/orders/999999/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E6. Review UPI Payment (not a UPI order)
+# Description: Review the payment of the COD order from C1
+# Expected: 400 Bad Request "Only UPI orders need their payment reviewed"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); C1 done
+POST {{baseUrl}}/orders/{{codOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E7. Review UPI Payment (confirm)
+# Description: Staff saw the money in the bank and confirm
+# Expected: 200 OK with paymentStatus "PAID" and orderStatus "PROCESSING"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); D1 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E8. Review UPI Payment (already reviewed)
+# Description: Confirm the same order again
+# Expected: 400 Bad Request "This order’s payment has already been reviewed"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); E7 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### E9. Review UPI Payment (reject)
+# Description: Staff could not find the money and reject
+# Expected: 200 OK with paymentStatus "FAILED", orderStatus "CANCELLED", cancellationReason "Amount not received in bank statement"; the order's stock is back on the shelf exactly once
+# Dependencies: Valid adminToken (ADMIN, MANAGER); D2 done
+POST {{baseUrl}}/orders/{{upiRejectOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "REJECTED",
+  "note": "Amount not received in bank statement"
+}
+
+###
+
+### E10. Review UPI Payment (reject after cancel)
+# Description: Reject an order that was already cancelled
+# Expected: 400 Bad Request "This order is already cancelled"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); E9 done
+POST {{baseUrl}}/orders/{{upiRejectOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "REJECTED"
+}
+
+###
+
+### ============================================================
+### F. STATUS CHANGES AND CANCELLATION
+### An unconfirmed UPI order may only be cancelled; cancelling it leaves a refund-check note.
+### ============================================================
+
+### F1. Update Order Status (unconfirmed UPI order)
+# Description: Try to ship the UPI order whose payment is still PENDING
+# Expected: 400 Bad Request "Confirm the UPI payment before processing or shipping this order"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); D3 done
+PUT {{baseUrl}}/orders/{{upiShipBlockOrderId}}/status
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
@@ -79,11 +814,39 @@ Content-Type: application/json
 
 ###
 
-### Cancel Order
-# Description: Cancel an order with a cancellation reason
-# Expected: 200 OK with cancelled order details
-# Dependencies: Valid customerToken (owner) or adminToken (ADMIN, MANAGER)
-POST {{baseUrl}}/orders/1/cancel
+### F2. Update Order Status (confirmed UPI order)
+# Description: Ship the UPI order that E7 confirmed
+# Expected: 200 OK with orderStatus "SHIPPED"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); E7 done
+PUT {{baseUrl}}/orders/{{upiConfirmOrderId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "SHIPPED"
+}
+
+###
+
+### F3. Update Order Status (staff cancel of an unconfirmed UPI order)
+# Description: Staff cancel the fifth UPI order from the status dropdown
+# Expected: 200 OK with orderStatus "CANCELLED", paymentStatus "REFUND_CHECK" and a cancellationReason ending "(UPI ref 412345678905: check whether to refund)"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); D5 done
+PUT {{baseUrl}}/orders/{{upiStaffCancelOrderId}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "CANCELLED"
+}
+
+###
+
+### F4. Cancel Order (customer, unconfirmed UPI order)
+# Description: The customer cancels the fourth UPI order before staff confirmed it; they may already have paid
+# Expected: 200 OK with orderStatus "CANCELLED", paymentStatus "REFUND_CHECK" and a cancellationReason ending "(UPI ref 412345678904: check whether to refund)"
+# Dependencies: Valid customerToken (owner); D4 done
+POST {{baseUrl}}/orders/{{upiCancelOrderId}}/cancel
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
@@ -93,42 +856,294 @@ Content-Type: application/json
 
 ###
 
-### Create Razorpay Payment Order (Primary)
-# Description: Create a Razorpay payment order via /orders/create-payment
-# Expected: 201 Created with Razorpay order ID, amount, and currency
-# Dependencies: Valid customerToken
-POST {{baseUrl}}/orders/create-payment
-Authorization: Bearer {{customerToken}}
+### F4a. Review UPI Payment (cancelled order, money received)
+# Description: Staff find the UPI payment of the cancelled order in the bank, so a refund is owed
+# Expected: 200 OK with orderStatus "CANCELLED" and paymentStatus "REFUND_PENDING"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); F3 done (paymentStatus REFUND_CHECK)
+POST {{baseUrl}}/orders/{{upiStaffCancelOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "userId": 1,
-  "amount": 1098.00,
-  "currency": "INR"
+  "outcome": "CONFIRMED"
 }
 
 ###
 
-### Create Razorpay Payment Order (Alias)
-# Description: Create a Razorpay payment order via /payments/create-order alias
-# Expected: 201 Created with Razorpay order ID, amount, and currency
-# Dependencies: Valid customerToken
-POST {{baseUrl}}/payments/create-order
-Authorization: Bearer {{customerToken}}
+### F4b. Review UPI Payment (cancelled order, nothing received)
+# Description: Staff find no payment for the cancelled order, so nothing is owed
+# Expected: 200 OK with orderStatus "CANCELLED" and paymentStatus "FAILED"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); F4 done (paymentStatus REFUND_CHECK)
+POST {{baseUrl}}/orders/{{upiCancelOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "userId": 1,
-  "amount": 1098.00,
-  "currency": "INR"
+  "outcome": "REJECTED"
 }
 
 ###
 
-### Verify Razorpay Payment (Primary)
-# Description: Verify Razorpay payment HMAC signature via /orders/verify-payment
-# Expected: 200 OK with payment verification status
-# Dependencies: Valid customerToken
+### F4c. Review UPI Payment (cancelled order, already settled)
+# Description: Settle the same cancelled order a second time
+# Expected: 400 Bad Request "This order is already cancelled"
+# Dependencies: Valid adminToken (ADMIN, MANAGER); F4b done
+POST {{baseUrl}}/orders/{{upiCancelOrderId}}/payment-review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "outcome": "CONFIRMED"
+}
+
+###
+
+### F5. Cancel Order (reason too long)
+# Description: Send a cancellation reason of 301 characters
+# Expected: 400 Bad Request with a message about the maximum length (300)
+# Dependencies: Valid customerToken; an order that is still PENDING or PROCESSING (D3 is fine)
+POST {{baseUrl}}/orders/{{upiShipBlockOrderId}}/cancel
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+}
+
+###
+
+### F6. Cancel Order (already shipped)
+# Description: Cancel the order that F2 shipped
+# Expected: 400 Bad Request "This order has already shipped and can no longer be cancelled"
+# Dependencies: Valid customerToken (owner); F2 done
+POST {{baseUrl}}/orders/{{upiConfirmOrderId}}/cancel
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Too late"
+}
+
+###
+
+### F7. Cancel Order (someone else's order)
+# Description: A customer cancels an order that is not theirs
+# Expected: 403 Forbidden "Access denied: You can only cancel your own orders"
+# Dependencies: Valid customerToken for a user other than the order owner
+POST {{baseUrl}}/orders/{{upiShipBlockOrderId}}/cancel
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Not mine"
+}
+
+###
+
+### F8. Get Orders for User
+# Description: Retrieve all orders placed by the customer
+# Expected: 200 OK with an array that includes the orders created above
+# Dependencies: Valid customerToken (self) or adminToken
+GET {{baseUrl}}/orders/user/{{customerId}}
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+###
+
+### F9. Get Order By ID
+# Description: Retrieve one order
+# Expected: 200 OK with the order, its items and payment fields
+# Dependencies: Valid customerToken (owner) or adminToken; D1 done
+GET {{baseUrl}}/orders/{{upiConfirmOrderId}}
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+###
+
+### F10. Get All Orders
+# Description: Retrieve every order in the store
+# Expected: 200 OK with an array of orders
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+GET {{baseUrl}}/orders
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+###
+
+### ============================================================
+### G. RAZORPAY
+### Hidden in the web app by default; the API still supports it according to PAYMENT_MODE.
+### ============================================================
+
+### G1. Place Order (Razorpay, sandbox)
+# Description: Place an online-paid order with the simulated sandbox ids
+# Expected: 201 Created with paymentMethod "RAZORPAY", paymentStatus "PAID", orderStatus "PROCESSING". Copy `id` into @razorpayOrderIdRow
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "{{sandboxRzpOrder}}",
+  "razorpayPaymentId": "{{sandboxRzpPayment}}",
+  "razorpaySignature": "simulated_valid_signature_http001"
+}
+
+###
+
+### G2. Place Order (Razorpay, same ids again)
+# Description: Re-use the Razorpay order id of G1 in a new order
+# Expected: 409 Conflict "This payment has already been used for an order"
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; G1 done; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "{{sandboxRzpOrder}}",
+  "razorpayPaymentId": "pay_test_success_http002",
+  "razorpaySignature": "simulated_valid_signature_http002"
+}
+
+###
+
+### G3. Place Order (Razorpay, test ids refused outside sandbox)
+# Description: Try to get an order marked paid with test ids (the free-order hole)
+# Expected: 400 Bad Request "Payment verification failed"
+# Dependencies: Valid customerToken; PAYMENT_MODE=live (or disabled); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "order_RzpSample123",
+  "razorpayPaymentId": "pay_test_success_forged",
+  "razorpaySignature": "simulated_valid_signature_forged"
+}
+
+###
+
+### G4. Place Order (Razorpay, ids missing)
+# Description: Choose online payment without any Razorpay result
+# Expected: 400 Bad Request "Payment verification failed"
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY"
+}
+
+###
+
+### G5. Place Order (Razorpay, amount does not match, live)
+# Description: Submit a genuinely signed payment whose captured amount differs from the order total
+# Expected: 400 Bad Request "Payment does not match this order. If money was deducted, contact the store for a refund." and no order is created. MANUAL: the captured money must then be refunded in the Razorpay dashboard
+# Dependencies: Valid customerToken; PAYMENT_MODE=live; a real captured payment for a different amount; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "order_replace_with_real_id",
+  "razorpayPaymentId": "pay_replace_with_real_id",
+  "razorpaySignature": "replace_with_real_signature"
+}
+
+###
+
+### G6. Place Order (Razorpay, payment already used, live)
+# Description: Re-submit the ids of a live payment that already made an order
+# Expected: 409 Conflict "This payment has already been used for an order"
+# Dependencies: Valid customerToken; PAYMENT_MODE=live; ids from an order already placed; The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "order_replace_with_used_id",
+  "razorpayPaymentId": "pay_replace_with_used_id",
+  "razorpaySignature": "replace_with_used_signature"
+}
+
+###
+
+### G7. Verify Razorpay Payment (sandbox success)
+# Description: Verify a simulated successful payment
+# Expected: 200 OK {"verified": true, "status": "PAID"}
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox
+POST {{baseUrl}}/orders/verify-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "razorpayOrderId": "order_test_sim_http009",
+  "razorpayPaymentId": "pay_test_success_http009",
+  "razorpaySignature": "simulated_valid_signature_http009"
+}
+
+###
+
+### G8. Verify Razorpay Payment (sandbox declined)
+# Description: Verify a simulated declined payment
+# Expected: 200 OK {"verified": false, "status": "FAILED"}
+# Dependencies: Valid customerToken; PAYMENT_MODE=sandbox
+POST {{baseUrl}}/orders/verify-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "razorpayOrderId": "order_test_sim_http009",
+  "razorpayPaymentId": "pay_test_fail_http009",
+  "razorpaySignature": "invalid_sig"
+}
+
+###
+
+### G9. Verify Razorpay Payment (test ids refused outside sandbox)
+# Description: Verify test ids when the API is live or disabled
+# Expected: 200 OK {"verified": false, "status": "FAILED"}
+# Dependencies: Valid customerToken; PAYMENT_MODE=live (or disabled or unset)
+POST {{baseUrl}}/orders/verify-payment
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "razorpayOrderId": "order_test_sim_http009",
+  "razorpayPaymentId": "pay_test_success_http009",
+  "razorpaySignature": "simulated_valid_signature_http009"
+}
+
+###
+
+### G10. Verify Razorpay Payment (bad signature)
+# Description: Verify a payment whose signature does not match HMAC_SHA256(order_id|payment_id, RAZORPAY_KEY_SECRET)
+# Expected: 200 OK {"verified": false, "status": "FAILED"}
+# Dependencies: Valid customerToken; any PAYMENT_MODE
 POST {{baseUrl}}/orders/verify-payment
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
@@ -136,15 +1151,15 @@ Content-Type: application/json
 {
   "razorpayOrderId": "order_RzpSample123",
   "razorpayPaymentId": "pay_RzpSample456",
-  "razorpaySignature": "sample_hmac_signature"
+  "razorpaySignature": "deadbeef"
 }
 
 ###
 
-### Verify Razorpay Payment (Alias)
-# Description: Verify Razorpay payment HMAC signature via /payments/verify alias
-# Expected: 200 OK with payment verification status
-# Dependencies: Valid customerToken
+### G11. Verify Razorpay Payment (Alias)
+# Description: Same check through the /payments/verify alias
+# Expected: 200 OK {"verified": false, "status": "FAILED"}
+# Dependencies: Valid customerToken; any PAYMENT_MODE
 POST {{baseUrl}}/payments/verify
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
@@ -152,32 +1167,230 @@ Content-Type: application/json
 {
   "razorpayOrderId": "order_RzpSample123",
   "razorpayPaymentId": "pay_RzpSample456",
-  "razorpaySignature": "sample_hmac_signature"
+  "razorpaySignature": "deadbeef"
 }
 
 ###
 
-### Razorpay Webhook
-# Description: Handle Razorpay server-to-server payment webhook events
-# Expected: 200 OK with webhook acknowledgement
-# Dependencies: Public (verified via x-razorpay-signature HMAC header)
-POST {{baseUrl}}/payments/razorpay-webhook
+### G12. Verify Razorpay Payment (no token)
+# Description: Verify without logging in
+# Expected: 401 Unauthorized
+# Dependencies: None
+POST {{baseUrl}}/orders/verify-payment
 Content-Type: application/json
-x-razorpay-signature: sample_webhook_hmac_signature
 
 {
-  "event": "payment.captured",
-  "payload": {
-    "payment": {
-      "entity": {
-        "id": "pay_RzpSample456",
-        "order_id": "order_RzpSample123",
-        "amount": 109800,
-        "currency": "INR",
-        "status": "captured"
-      }
-    }
-  }
+  "razorpayOrderId": "order_RzpSample123",
+  "razorpayPaymentId": "pay_RzpSample456",
+  "razorpaySignature": "deadbeef"
 }
 
 ###
+
+### G13. Place Order (Razorpay, disabled)
+# Description: Place an online-paid order while online payments are off
+# Expected: 400 Bad Request "Payment verification failed"
+# Dependencies: Valid customerToken; PAYMENT_MODE=disabled (or unset); The cart holds items (run "Refill the cart" first: every order case below empties it)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "userId": {{customerId}},
+  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
+  "contactPhone": "9876543210",
+  "paymentMethod": "RAZORPAY",
+  "razorpayOrderId": "order_test_sim_http010",
+  "razorpayPaymentId": "pay_test_success_http010",
+  "razorpaySignature": "simulated_valid_signature_http010"
+}
+
+###
+
+### ============================================================
+### H. STORE UPI ID (settings)
+### ============================================================
+
+### H1. Update Store Settings (UPI id invalid)
+# Description: Set a UPI id that is not in the name@bank form
+# Expected: 400 Bad Request with message "upiId must look like name@bank"
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "not a upi id"
+}
+
+###
+
+### H2. Update Store Settings (UPI id too long)
+# Description: Set a UPI id of 81 characters
+# Expected: 400 Bad Request with a message that upiId must be shorter than or equal to 80 characters
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@okbank"
+}
+
+###
+
+### H3. Update Store Settings (clear the UPI id)
+# Description: Remove the UPI id so the UPI option disappears from checkout
+# Expected: 200 OK with `upiId` null
+# Dependencies: Valid adminToken (ADMIN, MANAGER); run D10 right after this, then set it again with A2
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": ""
+}
+
+###
+
+### ============================================================
+### I. RAZORPAY WEBHOOK
+### An alert only: it acknowledges signed events and never changes an order. Needs RAZORPAY_WEBHOOK_SECRET.
+### ============================================================
+
+### I1. Razorpay Webhook (captured, order already paid)
+# Description: A signed payment.captured for the order G1 created
+# Expected: 200 OK {"ok": true, "updated": false, "idempotent": true, "orderId": <id of G1>}
+# Dependencies: PAYMENT_MODE=sandbox or live; G1 done; @webhookSigPaid computed for this exact body
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: {{webhookSigPaid}}
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_test_success_http001","order_id":"order_test_sim_http001","amount":100,"currency":"INR"}}}}
+
+###
+
+### I2. Razorpay Webhook (captured, no shop order)
+# Description: A signed payment.captured for a Razorpay order the shop has no order for; the API logs a WARN with the payment id
+# Expected: 200 OK {"ok": true, "updated": false, "reason": "Order not found"}
+# Dependencies: PAYMENT_MODE=sandbox or live; @webhookSigUnknown computed for this exact body
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: {{webhookSigUnknown}}
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_unknown_zz","amount":100,"currency":"INR"}}}}
+
+###
+
+### I3. Razorpay Webhook (payment failed)
+# Description: A failed payment never touches an order
+# Expected: 200 OK {"ok": true, "updated": false, "reason": "Event payment.failed does not confirm payment"}
+# Dependencies: PAYMENT_MODE=sandbox or live; @webhookSigFailed computed for this exact body
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: {{webhookSigFailed}}
+
+{"event":"payment.failed","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_test_sim_http001","amount":100,"currency":"INR"}}}}
+
+###
+
+### I4. Razorpay Webhook (missing signature)
+# Description: Call the public webhook without a signature header
+# Expected: 401 Unauthorized "Missing x-razorpay-signature header"
+# Dependencies: PAYMENT_MODE=sandbox or live; RAZORPAY_WEBHOOK_SECRET set
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_unknown_zz","amount":100,"currency":"INR"}}}}
+
+###
+
+### I5. Razorpay Webhook (wrong signature)
+# Description: Call the webhook with a signature made with another secret
+# Expected: 401 Unauthorized "Invalid Razorpay webhook signature"
+# Dependencies: PAYMENT_MODE=sandbox or live; RAZORPAY_WEBHOOK_SECRET set
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: 0000000000000000000000000000000000000000000000000000000000000000
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_unknown_zz","amount":100,"currency":"INR"}}}}
+
+###
+
+### I6. Razorpay Webhook (no secret configured)
+# Description: Call the webhook when RAZORPAY_WEBHOOK_SECRET is not set
+# Expected: 503 Service Unavailable "Razorpay webhook secret is not configured"
+# Dependencies: PAYMENT_MODE=sandbox or live; RAZORPAY_WEBHOOK_SECRET unset
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+x-razorpay-signature: anything
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_unknown_zz","amount":100,"currency":"INR"}}}}
+
+###
+
+### I7. Razorpay Webhook (disabled)
+# Description: Call the webhook while online payments are off
+# Expected: 200 OK {"ok": true, "updated": false, "reason": "Online payments are disabled"}
+# Dependencies: PAYMENT_MODE=disabled (or unset)
+POST {{baseUrl}}/payments/razorpay-webhook
+Content-Type: application/json
+
+{"event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_x","order_id":"order_unknown_zz","amount":100,"currency":"INR"}}}}
+
+###
+
+### ============================================================
+### J. CLEANUP
+### Leave the shared store as you found it.
+### ============================================================
+
+### J1. Update Store Settings (restore the UPI id)
+# Description: Put back the `upiId` you noted in A1 (use "" if it was null)
+# Expected: 200 OK with `upiId` equal to the value from A1
+# Dependencies: Valid adminToken (ADMIN, MANAGER)
+PUT {{baseUrl}}/settings
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "upiId": "replace-with-the-value-noted-in-A1"
+}
+
+###
+
+### J2. Cancel Order (tidy up)
+# Description: Cancel any order from this file that is still PENDING or PROCESSING so its stock returns (repeat per order id: @codOrderId, @khataOrderId, @razorpayOrderIdRow, ...)
+# Expected: 200 OK with orderStatus "CANCELLED"
+# Dependencies: Valid customerToken (owner); the order is not shipped or delivered
+POST {{baseUrl}}/orders/{{codOrderId}}/cancel
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Test cleanup"
+}
+
+###
+
+### ============================================================
+### MANUAL CHECKS (no HTTP request can show these)
+### ============================================================
+# Boot guard: the API must refuse to start. Run each from shopzone-api/ after `npm run build`; every command
+# should print the quoted error and exit with code 1 (JWT_SECRET below stands for any 40-character secret).
+#   NODE_ENV=production PAYMENT_MODE=sandbox JWT_SECRET=<40 chars> node dist/main
+#       -> "Boot Guard: PAYMENT_MODE=sandbox is not allowed in production (it accepts fake payments)"
+#   NODE_ENV=production PAYMENT_MODE= JWT_SECRET=<40 chars> node dist/main
+#       -> "Boot Guard: PAYMENT_MODE must be set to "live" or "disabled" in production"
+#   NODE_ENV=production PAYMENT_MODE=disabled JWT_SECRET=short node dist/main
+#       -> "Boot Guard: JWT_SECRET must be set to a strong secret (>= 32 chars) in production"
+#   PAYMENT_MODE=prod node dist/main
+#       -> "Boot Guard: PAYMENT_MODE must be one of: sandbox, live, disabled"
+#   PAYMENT_MODE=live JWT_SECRET=<40 chars> RAZORPAY_KEY_ID=rzp_test_x RAZORPAY_KEY_SECRET=s RAZORPAY_WEBHOOK_SECRET= node dist/main
+#       -> "Boot Guard: RAZORPAY_KEY_ID must be a live key (rzp_live_...) when PAYMENT_MODE=live; RAZORPAY_WEBHOOK_SECRET is required when PAYMENT_MODE=live"
+#   PAYMENT_MODE=live JWT_SECRET=short RAZORPAY_KEY_ID=rzp_live_x RAZORPAY_KEY_SECRET=s RAZORPAY_WEBHOOK_SECRET=w node dist/main
+#       -> "Boot Guard: JWT_SECRET must be a strong secret (>= 32 chars) when PAYMENT_MODE=live"
+# Fail-closed default: start the API with PAYMENT_MODE unset (or empty); B12, G9, G13 and I7 must then pass.
+# Live round trip (needs Razorpay live keys): run B8, pay the returned order in Razorpay checkout, then place the
+# order with the three ids Razorpay returns; the order must be created PAID. Pay again with the same ids: G6.
+# Simultaneous replay: send D6 twice at the same moment from two customers; exactly one must answer 201.

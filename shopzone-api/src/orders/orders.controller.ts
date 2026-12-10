@@ -18,15 +18,17 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
-import { PaymentsService } from '../payments/payments.service';
+import { PaymentOrderSession, PaymentsService } from '../payments/payments.service';
 import {
   CancelOrderDto,
   CreateOrderDto,
   CreatePaymentOrderDto,
+  QuoteOrderDto,
+  ReviewUpiPaymentDto,
   UpdateOrderStatusDto,
   VerifyPaymentDto,
 } from './dto/order.dto';
-import { OrdersService } from './orders.service';
+import { OrderQuote, OrderWithItems, OrdersService } from './orders.service';
 
 @Controller()
 export class OrdersController {
@@ -89,17 +91,56 @@ export class OrdersController {
     return this.ordersService.cancelOrder(orderId, caller, dto?.reason);
   }
 
+  /**
+   * Staff decision on a UPI order's payment: `CONFIRMED` once the money is seen in the bank, `REJECTED`
+   * (cancels the order) if it never arrived. Admin and Manager only, since it releases goods for shipping.
+   */
+  @Post('orders/:orderId/payment-review')
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER)
+  @RequireModule('onlineStore')
+  @HttpCode(HttpStatus.OK)
+  reviewUpiPayment(
+    @Param('orderId', ParseIntPipe) orderId: number,
+    @Body() dto: ReviewUpiPaymentDto,
+    @CurrentUser() caller: AuthUser,
+  ): Promise<OrderWithItems> {
+    return this.ordersService.reviewUpiPayment(orderId, dto.outcome, dto.note, caller);
+  }
+
+  /**
+   * What an order for the cart would cost right now: coupon, GST, wholesale price breaks and whole-rupee
+   * rounding included. The checkout shows this figure and pays exactly this amount.
+   */
+  @Post('orders/quote')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @HttpCode(HttpStatus.OK)
+  quote(@Body() dto: QuoteOrderDto, @CurrentUser() caller: AuthUser): Promise<OrderQuote> {
+    return this.ordersService.quote(dto, caller);
+  }
+
+  /**
+   * Opens a payment session for the caller's own cart. The amount is the server's quote for that cart, never a
+   * figure from the request, and the user is always the caller (the id only labels the Razorpay receipt).
+   */
   @Post(['orders/create-payment', 'payments/create-order'])
   @UseGuards(JwtAuthGuard, RolesGuard)
   @HttpCode(HttpStatus.OK)
-  createPaymentOrder(@Body() dto: CreatePaymentOrderDto, @CurrentUser() caller: AuthUser) {
-    return this.paymentsService.createPaymentOrder(dto.userId ?? caller.id, dto.amount, dto.currency);
+  async createPaymentOrder(
+    @Body() dto: CreatePaymentOrderDto,
+    @CurrentUser() caller: AuthUser,
+  ): Promise<PaymentOrderSession> {
+    const quote = await this.ordersService.quote(
+      { userId: caller.id, couponCode: dto.couponCode, placeOfSupplyStateCode: dto.placeOfSupplyStateCode },
+      caller,
+    );
+    return this.paymentsService.createPaymentOrder(caller.id, quote.totalAmount, dto.currency);
   }
 
   @Post(['orders/verify-payment', 'payments/verify'])
   @UseGuards(JwtAuthGuard, RolesGuard)
   @HttpCode(HttpStatus.OK)
-  verifyPayment(@Body() dto: VerifyPaymentDto) {
+  verifyPayment(@Body() dto: VerifyPaymentDto): { verified: boolean; status: 'PAID' | 'FAILED' } {
     const verified = this.paymentsService.verifyPayment(dto);
     return {
       verified,

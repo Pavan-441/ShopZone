@@ -181,10 +181,12 @@ model Order {
   vehicleNo              String?     @map("vehicle_no") @db.VarChar(20)
   transportDistanceKm    Int?        @map("transport_distance_km")
   orderStatus            String      @default("PENDING") @map("order_status") @db.VarChar(255)
-  paymentId              String?     @map("payment_id") @db.VarChar(255)
+  // Unique so one payment (or UPI reference) can never create two orders, even from simultaneous requests.
+  // COD and Khata orders get a generated id; NULLs are allowed to repeat.
+  paymentId              String?     @unique @map("payment_id") @db.VarChar(255)
   paymentMethod          String      @map("payment_method") @db.VarChar(255)
   paymentStatus          String      @default("PENDING") @map("payment_status") @db.VarChar(255)
-  razorpayOrderId        String?     @map("razorpay_order_id") @db.VarChar(255)
+  razorpayOrderId        String?     @unique @map("razorpay_order_id") @db.VarChar(255)
   shippingAddress        String      @map("shipping_address") @db.VarChar(500)
   userId                 BigInt      @map("user_id")
   cancellationReason     String?     @map("cancellation_reason") @db.VarChar(300)
