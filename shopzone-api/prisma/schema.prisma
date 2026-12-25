@@ -78,7 +78,12 @@ model Product {
   reorderLevel        Int                 @default(10) @map("reorder_level")
   trackExpiry         Boolean             @default(false) @map("track_expiry")
   preferredSupplierId BigInt?             @map("preferred_supplier_id")
+  /// False once deleted; the row stays for old bills and orders.
   active              Boolean             @default(true)
+  /// Switched off by the shop without deleting it: in no list to sell or order from, but its stock, bills and reports stay.
+  enabled             Boolean             @default(true)
+  /// Shown and sold in the online storefront. Off means counter-only: staff screens and POS still have it.
+  showOnline          Boolean             @default(true) @map("show_online")
   preferredSupplier   Supplier?           @relation(fields: [preferredSupplierId], references: [id])
   cartItems           CartItem[]
   orderItems          OrderItem[]

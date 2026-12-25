@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { r2, sumBy } from '../common/money';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { productsIn } from '../products/product-view';
 import type { LineOffer } from '../promos/line-offers';
 import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
@@ -25,7 +26,7 @@ export class PosPricingService {
     if (!q) return [];
     const products = await this.prisma.product.findMany({
       where: {
-        active: true,
+        ...productsIn('in-use'),
         storeId: BigInt(storeId),
         OR: [
           { barcode: { equals: q } },

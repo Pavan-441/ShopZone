@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Role } from '../common/enums/role.enum';
-import { priceViewer, productFor } from '../products/product-view';
+import { isSoldOnline, priceViewer, productFor, productsIn } from '../products/product-view';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -13,12 +13,12 @@ export class WishlistService {
       include: { product: true },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => r.product).filter((p) => p && p.active).map((p) => productFor(p, priceViewer(role)));
+    return rows.map((r) => r.product).filter((p) => p && isSoldOnline(p)).map((p) => productFor(p, priceViewer(role)));
   }
 
   async addProduct(userId: number, productId: number) {
     const product = await this.prisma.product.findFirst({
-      where: { id: BigInt(productId), active: true },
+      where: { id: BigInt(productId), ...productsIn('online') },
     });
     if (!product) {
       throw new NotFoundException(`Product not found with ID ${productId}`);

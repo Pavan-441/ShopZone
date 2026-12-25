@@ -10,6 +10,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { requireStoreId } from '../common/store-context';
 import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
+import { productsIn } from '../products/product-view';
 import { r2 } from '../common/money';
 import type { BatchAllocation } from './allocations';
 import { AdjustStockDto, CreateBatchDto } from './dto/inventory.dto';
@@ -358,9 +359,10 @@ export class InventoryService {
     });
   }
 
+  /** Low stock leaves out switched-off products (nobody reorders them); expiring batches keep them, the goods are still there. */
   async getAlerts(storeId = 1) {
     const products = await this.prisma.product.findMany({
-      where: { active: true, storeId: BigInt(storeId) },
+      where: { ...productsIn('in-use'), storeId: BigInt(storeId) },
     });
     const stockMap = await this.getAvailableStockMap(products.map((p) => p.id));
 

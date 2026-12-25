@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProductImage } from '../components/ProductImage';
 import { MAX_QTY, useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import { api } from '../core/api';
 import { errorMessage, formatINR, type CartItem } from '../core/models';
 import { useStorePath } from '../core/storefront';
 
@@ -11,6 +12,19 @@ export function CartPage() {
   const toast = useToast();
   const pLink = useStorePath();
   const [busyId, setBusyId] = useState<number | null>(null);
+  // What the store sells online now. A cart (above all a guest's, kept in this browser) can hold something hidden since.
+  // Null until loaded, and if loading fails: then nothing is marked, and the checkout still refuses it.
+  const [soldOnline, setSoldOnline] = useState<ReadonlySet<number> | null>(null);
+
+  useEffect(() => {
+    api
+      .getProducts()
+      .then((products) => setSoldOnline(new Set(products.map((p) => p.id))))
+      .catch(() => {});
+  }, []);
+
+  const isUnavailable = (item: CartItem) => soldOnline !== null && !soldOnline.has(item.products.id);
+  const blocked = cart.items.some(isUnavailable);
 
   async function updateQty(item: CartItem, qty: number) {
     setBusyId(item.id);
@@ -75,6 +89,12 @@ export function CartPage() {
             </div>
           )}
 
+          {blocked && (
+            <div className="alert error" role="alert" style={{ margin: '12px 20px 0' }}>
+              <span>Some items are no longer available online. Remove them to place your order.</span>
+            </div>
+          )}
+
           {cart.items.map((item) => (
             <article
               key={item.id}
@@ -93,17 +113,22 @@ export function CartPage() {
                 <Link to={pLink(`/products/${item.products.id}`)} className="strong" style={{ color: 'var(--text)' }}>
                   {item.products.name}
                 </Link>
-                <span className="subtle">{formatINR(item.products.price)} each</span>
+                {isUnavailable(item) ? (
+                  <span style={{ color: 'var(--danger)' }}>No longer available online</span>
+                ) : (
+                  <span className="subtle">{formatINR(item.products.price)} each</span>
+                )}
               </div>
               <div className="qty">
-                <button type="button" onClick={() => updateQty(item, item.quantity - 1)} disabled={busyId === item.id}>-</button>
+                <button type="button" onClick={() => updateQty(item, item.quantity - 1)} disabled={busyId === item.id || isUnavailable(item)}>-</button>
                 <span>{item.quantity}</span>
                 <button
                   type="button"
                   onClick={() => updateQty(item, item.quantity + 1)}
                   disabled={
                     item.quantity >= (item.products.availableStock !== undefined ? Math.min(MAX_QTY, item.products.availableStock) : MAX_QTY) ||
-                    busyId === item.id
+                    busyId === item.id ||
+                    isUnavailable(item)
                   }
                 >
                   +
@@ -120,7 +145,11 @@ export function CartPage() {
 
           <div className="spread card-body">
             <Link to={pLink('/products')} className="btn btn-outline"><i className="fas fa-arrow-left" /> Continue shopping</Link>
-            <Link to={pLink('/checkout')} className="btn btn-accent btn-lg">{cart.isGuest ? 'Login to place order' : 'Place order'}</Link>
+            {blocked ? (
+              <button type="button" className="btn btn-accent btn-lg" disabled>Place order</button>
+            ) : (
+              <Link to={pLink('/checkout')} className="btn btn-accent btn-lg">{cart.isGuest ? 'Login to place order' : 'Place order'}</Link>
+            )}
           </div>
         </section>
 
@@ -130,9 +159,13 @@ export function CartPage() {
             <div className="spread"><span className="muted">Items ({cart.count})</span><span>{formatINR(cart.subtotal)}</span></div>
             <div className="spread"><span className="muted">Delivery</span><span className="free">FREE</span></div>
             <div className="spread price-total"><span>Total amount</span><span>{formatINR(cart.subtotal)}</span></div>
-            <Link to={pLink('/checkout')} className="btn btn-accent btn-block btn-lg">
-              {cart.isGuest ? 'Login to checkout' : 'Proceed to checkout'}
-            </Link>
+            {blocked ? (
+              <button type="button" className="btn btn-accent btn-block btn-lg" disabled>Proceed to checkout</button>
+            ) : (
+              <Link to={pLink('/checkout')} className="btn btn-accent btn-block btn-lg">
+                {cart.isGuest ? 'Login to checkout' : 'Proceed to checkout'}
+              </Link>
+            )}
           </div>
         </aside>
       </div>

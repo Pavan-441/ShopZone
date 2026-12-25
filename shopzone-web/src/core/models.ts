@@ -19,8 +19,13 @@ export interface Product {
   hsnCode?: string;
   gstRate?: number;
   taxInclusive?: boolean;
-  mrp?: number;
+  /** Null when the product has none: a cash sale then pays the selling price. */
+  mrp?: number | null;
   reorderLevel?: number;
+  /** False once the shop switched it off: kept, but in no list to sell or order from. */
+  enabled?: boolean;
+  /** Shown and sold in the online storefront. Off means the counter only. */
+  showOnline?: boolean;
   availableStock?: number;
 }
 

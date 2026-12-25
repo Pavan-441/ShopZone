@@ -24,6 +24,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
 import { runInStore } from '../common/store-context';
+import { isSoldOnline, notSoldOnline } from '../products/product-view';
 import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
 import { GstCalculatorService, InvoiceTaxSummary } from '../tax/gst-calculator.service';
@@ -130,6 +131,7 @@ export class OrdersService {
       placeOfSupplyStateCode: input.placeOfSupplyStateCode,
     });
     this.assertSameStore(priced.user, caller);
+    this.assertSoldOnline(priced.lines);
     const { taxSummary } = priced;
     return {
       subtotalAmount: taxSummary.subtotalAmount,
@@ -186,6 +188,9 @@ export class OrdersService {
       placeOfSupplyStateCode: dto.placeOfSupplyStateCode,
     });
     this.assertSameStore(user, caller);
+    // Razorpay and UPI customers have already paid by now, and the quote they paid from made this check. Refusing here
+    // because a product was hidden in between would leave them with a payment and no order.
+    if (!isGateway && !isUpi) this.assertSoldOnline(validItems);
 
     let paymentStatus = 'PENDING';
     let orderStatus = 'PENDING';
@@ -350,6 +355,14 @@ export class OrdersService {
     });
     if (count !== lines.length) {
       throw new ConflictException('Your cart changed while the order was being placed. Check it and try again.');
+    }
+  }
+
+  /** Refuses a cart holding a product the store has since hidden from its online store, switched off or deleted. */
+  private assertSoldOnline(lines: readonly CartLine[]): void {
+    const gone = lines.filter(({ products }) => !isSoldOnline(products));
+    if (gone.length > 0) {
+      throw new ConflictException(notSoldOnline(gone.map(({ products }) => products.name ?? 'A product')));
     }
   }
 

@@ -75,11 +75,14 @@ export function HomePage() {
   const recentlyViewed = useMemo(() => {
     try {
       const raw = localStorage.getItem('recently_viewed');
-      return raw ? (JSON.parse(raw) as Product[]) : [];
+      const seen = raw ? (JSON.parse(raw) as Product[]) : [];
+      // The browser keeps old copies, so show today's version and drop what the store no longer sells online.
+      const current = new Map(products.map((p) => [p.id, p]));
+      return seen.flatMap((p) => current.get(p.id) ?? []);
     } catch {
       return [];
     }
-  }, []);
+  }, [products]);
 
   const categoryRails = useMemo(
     () =>

@@ -77,7 +77,7 @@ export function AdminPurchasesPage() {
         api.getSuppliers(),
         api.getPurchaseOrders(),
         api.getPurchaseBills(),
-        api.getProducts(),
+        api.getAllProducts(),
       ]);
       setSuppliers(s);
       setPos(o);
@@ -178,6 +178,9 @@ export function AdminPurchasesPage() {
       setSaving(false);
     }
   }
+
+  /** The products to choose from on a line: those in use, and the one already on it, which may have been switched off since. */
+  const choices = (chosenId: string) => products.filter((p) => p.enabled !== false || String(p.id) === chosenId);
 
   function openBillModal(po?: PurchaseOrder) {
     if (po) {
@@ -532,7 +535,7 @@ export function AdminPurchasesPage() {
                     }}
                   >
                     <option value="">Select product...</option>
-                    {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    {choices(line.productId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
                   <input className="input" type="number" min="1" placeholder="Qty" style={{ width: 90 }} value={line.orderedQty} onChange={(e) => { const next = [...poLines]; next[idx] = { ...line, orderedQty: e.target.value }; setPoLines(next); }} />
                   <input className="input" type="number" step="0.01" min="0" placeholder="Rate" style={{ width: 110 }} value={line.expectedRate} onChange={(e) => { const next = [...poLines]; next[idx] = { ...line, expectedRate: e.target.value }; setPoLines(next); }} />
@@ -598,7 +601,7 @@ export function AdminPurchasesPage() {
                         }}
                       >
                         <option value="">Select product...</option>
-                        {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        {choices(line.productId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                       </select>
                     </div>
                     <div className="field"><label>Batch #</label><input className="input" required value={line.batchNumber} onChange={(e) => { const next = [...billLines]; next[idx] = { ...line, batchNumber: e.target.value }; setBillLines(next); }} /></div>

@@ -31,6 +31,8 @@ describe('WishlistService', () => {
       id: BigInt(1),
       name: 'Active Item',
       active: true,
+      enabled: true,
+      showOnline: true,
       wholesalePrice: 80,
       minB2bQty: 5,
       reorderLevel: 7,
@@ -38,10 +40,12 @@ describe('WishlistService', () => {
     };
     findManyMock.mockResolvedValue([
       { product: item },
-      { product: { id: BigInt(2), name: 'Inactive Item', active: false } },
+      { product: { id: BigInt(2), name: 'Inactive Item', active: false, enabled: true, showOnline: true } },
+      { product: { id: BigInt(3), name: 'Counter-only Item', active: true, enabled: true, showOnline: false } },
+      { product: { id: BigInt(4), name: 'Switched-off Item', active: true, enabled: false, showOnline: true } },
     ]);
 
-    const shown = { id: BigInt(1), name: 'Active Item', active: true };
+    const shown = { id: BigInt(1), name: 'Active Item', active: true, enabled: true, showOnline: true };
     expect(await service.getWishlist(7, Role.CUSTOMER)).toEqual([{ ...shown, wholesalePrice: null, minB2bQty: 1 }]);
     expect(await service.getWishlist(7, Role.B2B_BUYER)).toEqual([{ ...shown, wholesalePrice: 80, minB2bQty: 5 }]);
     expect(findManyMock).toHaveBeenCalledWith({
@@ -54,6 +58,9 @@ describe('WishlistService', () => {
   it('throws NotFoundException when adding missing/inactive product', async () => {
     findFirstProductMock.mockResolvedValue(null);
     await expect(service.addProduct(7, 99)).rejects.toThrow(NotFoundException);
+    expect(findFirstProductMock).toHaveBeenCalledWith({
+      where: { id: BigInt(99), active: true, enabled: true, showOnline: true },
+    });
   });
 
   it('upserts wishlist item when product is active', async () => {

@@ -158,7 +158,7 @@ button { font: inherit; }
 .price-total { border-top: 1px dashed var(--border-strong); padding-top: 12px; font-weight: 700; font-size: 1.05rem; }
 .free { color: var(--success); font-weight: 600; }
 
-.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: 4px; overflow: auto hidden; border-bottom: 1px solid var(--border); }
 .tab { padding: 10px 14px; border: 0; background: none; color: var(--text-muted); font-weight: 600; font-size: 0.9rem; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tab.active { color: var(--blue-600); border-bottom-color: var(--blue-600); }
 

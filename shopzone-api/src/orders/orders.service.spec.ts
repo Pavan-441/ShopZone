@@ -1,5 +1,5 @@
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
@@ -113,6 +113,9 @@ describe('OrdersService', () => {
                 minB2bQty: 5,
                 gstRate: 0,
                 taxInclusive: true,
+                active: true,
+                enabled: true,
+                showOnline: true,
               },
             },
           ],
@@ -177,5 +180,78 @@ describe('OrdersService', () => {
     prisma.order.create.mockClear();
     await expect(svc.createOrder({ ...request, paymentMethod: 'KHATA' }, b2bBuyer)).rejects.toThrow(BadRequestException);
     expect(prisma.order.create).not.toHaveBeenCalled();
+  });
+
+  describe('a cart holding a product that is no longer sold online', () => {
+    const request: CreateOrderDto = {
+      userId: 1,
+      shippingAddress: '123 Market Rd',
+      contactPhone: '9876543210',
+      paymentMethod: 'COD',
+    };
+
+    function makeCart(product: { active: boolean; enabled: boolean; showOnline: boolean }) {
+      const prisma: any = {
+        user: { findUnique: jest.fn().mockResolvedValue({ id: 1n, role: 'CUSTOMER', storeId: 1n }) },
+        cart: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 3n,
+            cartItems: [
+              {
+                id: 9n,
+                productId: 101n,
+                quantity: 2,
+                products: { id: 101n, name: 'Sugar 1kg', price: 50, minB2bQty: 1, gstRate: 0, taxInclusive: true, ...product },
+              },
+            ],
+          }),
+        },
+        order: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 77n, ...data })),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 77n }),
+        },
+        orderItem: { create: jest.fn().mockResolvedValue({ id: 1n }) },
+        cartItem: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        $transaction: jest.fn().mockImplementation((cb: (t: unknown) => unknown) => cb(prisma)),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        $queryRaw: jest.fn().mockResolvedValue([{ last_number: 1 }]),
+      };
+      const payments = {
+        verifyPayment: jest.fn().mockReturnValue(true),
+        assertPaymentCoversOrder: jest.fn().mockResolvedValue(undefined),
+      } as unknown as PaymentsService;
+      const inventory = { allocateFefo: jest.fn().mockResolvedValue(new Map()) } as unknown as InventoryService;
+      const promos = {
+        lineOffers: jest.fn((lines: unknown[]) => Promise.resolve(lines.map(() => ({ discount: 0, label: null })))),
+      } as unknown as PromosService;
+      const settings = {
+        get: jest.fn().mockResolvedValue({ id: 1n, stateCode: '36', invoicePrefix: 'ORD', upiId: 'shop@upi' }),
+      } as unknown as SettingsService;
+      const service = new OrdersService(
+        prisma, payments, inventory, new GstCalculatorService(), promos, settings, {} as PlatformPrismaService,
+      );
+      return { service, prisma };
+    }
+
+    it.each([
+      ['hidden from the storefront', { active: true, enabled: true, showOnline: false }],
+      ['switched off', { active: true, enabled: false, showOnline: true }],
+      ['deleted', { active: false, enabled: true, showOnline: true }],
+    ])('is refused a quote and a COD order when the product is %s', async (_state, product) => {
+      const { service, prisma } = makeCart(product);
+      await expect(service.quote({}, customer)).rejects.toThrow('Sugar 1kg is no longer available online');
+      await expect(service.createOrder(request, customer)).rejects.toThrow(ConflictException);
+      expect(prisma.order.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['RAZORPAY', { razorpayPaymentId: 'pay_1', razorpayOrderId: 'order_1', razorpaySignature: 'sig' }],
+      ['UPI', { upiReference: '123456789012' }],
+    ])('still becomes an order when the customer has already paid by %s', async (paymentMethod, paid) => {
+      const { service, prisma } = makeCart({ active: true, enabled: false, showOnline: true });
+      await service.createOrder({ ...request, ...paid, paymentMethod }, customer);
+      expect(prisma.order.create).toHaveBeenCalledTimes(1);
+    });
   });
 });

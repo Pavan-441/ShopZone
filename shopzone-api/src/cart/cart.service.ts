@@ -3,7 +3,13 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { priceViewer, productFor } from '../products/product-view';
+import {
+  isSoldOnline,
+  notSoldOnline,
+  priceViewer,
+  productFor,
+  productsIn,
+} from '../products/product-view';
 import { CartItemDto } from './dto/cart.dto';
 
 @Injectable()
@@ -34,7 +40,7 @@ export class CartService {
     if (!user) throw new NotFoundException(`User not found with id: ${dto.userId}`);
 
     const product = await this.prisma.product.findFirst({
-      where: { id: dto.productId, active: true },
+      where: { id: dto.productId, ...productsIn('online') },
     });
     if (!product) throw new NotFoundException(`Product not found with id: ${dto.productId}`);
 
@@ -79,13 +85,23 @@ export class CartService {
   async updateItem(id: number, quantity: number, caller: AuthUser) {
     const item = await this.prisma.cartItem.findUnique({
       where: { id },
-      include: { cart: true },
+      include: {
+        cart: true,
+        products: {
+          select: { name: true, active: true, enabled: true, showOnline: true },
+        },
+      },
     });
     if (!item || !item.cart || item.cart.userId == null) {
       throw new NotFoundException(`CartItem not found with id: ${id}`);
     }
     this.assertOwnerOrAdmin(Number(item.cart.userId), caller);
 
+    if (item.products && !isSoldOnline(item.products)) {
+      throw new ConflictException(
+        notSoldOnline([item.products.name ?? 'This product']),
+      );
+    }
     if (item.productId != null) {
       const available = await this.inventory.getAvailableStock(Number(item.productId));
       if (quantity > available) {

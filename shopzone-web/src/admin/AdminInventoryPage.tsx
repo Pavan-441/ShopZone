@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { StockBadge } from '../components/StockBadge';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage, formatINR, type InventoryAlerts, type Product, type ProductBatch, type StockMovement } from '../core/models';
@@ -36,7 +37,7 @@ export function AdminInventoryPage() {
         api.getInventoryBatches(),
         api.getInventoryMovements(),
         api.getInventoryAlerts(),
-        api.getProducts(),
+        api.getAllProducts(),
       ]);
       setBatches(b);
       setMovements(m);
@@ -100,13 +101,17 @@ export function AdminInventoryPage() {
     }
   }
 
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const outOfStock = alerts.lowStock.filter((p) => p.availableStock <= 0);
+  const runningLow = alerts.lowStock.filter((p) => p.availableStock > 0);
+
   return (
     <div className="stack">
       <div className="page-head">
         <div>
           <h1>Batch Inventory &amp; FEFO Stock</h1>
           <p>
-            {alerts.lowStock.length} low-stock product(s) · {alerts.expiringSoon.length} batch(es) expiring within 30 days
+            {outOfStock.length} out of stock, {runningLow.length} low on stock, {alerts.expiringSoon.length} batch(es) expiring within 30 days
           </p>
         </div>
         <button type="button" className="btn btn-accent" onClick={() => setAddingOpen(true)}>
@@ -133,32 +138,38 @@ export function AdminInventoryPage() {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>Product</th><th>Batch</th><th>Expiry</th><th>Cost</th><th>Selling</th><th>Available</th><th>Status</th><th></th></tr>
+                <tr><th>Product</th><th>Total stock</th><th>Batch</th><th>Expiry</th><th>Cost</th><th>Selling</th><th>In this batch</th><th>Status</th><th></th></tr>
               </thead>
               <tbody>
-                {batches.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <div className="strong">{b.product?.name || `#${b.productId}`}</div>
-                      <div className="subtle">{b.product?.sku}</div>
-                    </td>
-                    <td><code>{b.batchNumber}</code>{b.rackLocation ? <div className="subtle">Rack: {b.rackLocation}</div> : null}</td>
-                    <td>{b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : 'No expiry'}</td>
-                    <td>{formatINR(b.purchaseRate)}</td>
-                    <td>{formatINR(b.sellingPrice)}</td>
-                    <td><strong>{b.availableQty}</strong> / {b.initialQty}</td>
-                    <td>
-                      <span className={`badge ${b.status === 'ACTIVE' ? 'success' : b.status === 'DEPLETED' ? 'warning' : 'danger'}`}>
-                        {b.status}
-                      </span>
-                    </td>
-                    <td>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAdjusting(b); setAdjDelta(''); setAdjNotes(''); }}>
-                        Adjust
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {batches.map((b) => {
+                  // Not among the products any more: it was deleted, but its batches stay on record.
+                  const product = productById.get(b.productId);
+                  return (
+                    <tr key={b.id}>
+                      <td>
+                        <div className="strong">{b.product?.name || `#${b.productId}`}</div>
+                        <div className="subtle">{b.product?.sku}{product?.enabled === false && ' (switched off)'}</div>
+                      </td>
+                      <td>{product ? <StockBadge product={product} /> : <span className="subtle">Deleted</span>}</td>
+                      <td><code>{b.batchNumber}</code>{b.rackLocation ? <div className="subtle">Rack: {b.rackLocation}</div> : null}</td>
+                      <td>{b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : 'No expiry'}</td>
+                      <td>{formatINR(b.purchaseRate)}</td>
+                      <td>{formatINR(b.sellingPrice)}</td>
+                      <td><strong>{b.availableQty}</strong> / {b.initialQty}</td>
+                      <td>
+                        {/* A used-up batch is history, not a warning: the product may have plenty in other batches. */}
+                        <span className={`badge ${b.status === 'ACTIVE' ? 'success' : b.status === 'DEPLETED' ? '' : 'danger'}`}>
+                          {b.status}
+                        </span>
+                      </td>
+                      <td>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAdjusting(b); setAdjDelta(''); setAdjNotes(''); }}>
+                          Adjust
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -187,14 +198,14 @@ export function AdminInventoryPage() {
           </div>
         ) : (
           <div className="card-body stack">
-            <h3>Low Stock Products</h3>
+            <h3>Out of Stock and Low Stock Products</h3>
             {alerts.lowStock.length === 0 ? (
               <p className="muted">All products are above reorder levels.</p>
             ) : (
-              alerts.lowStock.map((p) => (
-                <div key={p.id} className="alert warning">
-                  <i className="fas fa-triangle-exclamation" />
-                  <span><strong>{p.name}</strong> ({p.sku}) — {p.availableStock} left (reorder at {p.reorderLevel})</span>
+              [...outOfStock, ...runningLow].map((p) => (
+                <div key={p.id} className="row" style={{ gap: 10 }}>
+                  <StockBadge product={p} />
+                  <span><strong>{p.name}</strong> ({p.sku}), reorder at {p.reorderLevel}</span>
                 </div>
               ))
             )}
@@ -239,7 +250,7 @@ export function AdminInventoryPage() {
                   }}
                 >
                   <option value="">Select a product...</option>
-                  {products.map((p) => (
+                  {products.filter((p) => p.enabled !== false).map((p) => (
                     <option key={p.id} value={p.id}>{p.name} ({p.sku || `#${p.id}`})</option>
                   ))}
                 </select>

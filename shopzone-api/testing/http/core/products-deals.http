@@ -291,3 +291,230 @@ Content-Type: application/json
 }
 
 ###
+
+### ============================================================
+### ACTIVE SWITCH (switch a product off without deleting it)
+### ============================================================
+
+### Switch a product off
+# Description: Take a product out of every list it could be sold or ordered from; stock, bills and reports stay
+# Expected: 200 OK { "id": <id>, "enabled": false }; an audit log entry PRODUCT_UPDATE with before/after enabled
+# Dependencies: Valid adminToken (ADMIN/MANAGER/CASHIER/WAREHOUSE with the products module); @productId of the same store
+PUT {{baseUrl}}/products/{{productId}}/enabled
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+###
+
+### Switched off: staff lists
+# Description: What the counter, purchases and stock screens offer
+# Expected: 200 OK without the product; it is also missing from GET /pos/lookup, the low stock in GET /inventory/alerts and
+#           GET /analytics/copilot, while the stock value in GET /analytics/balance-sheet is unchanged
+# Dependencies: The product switched off above; valid adminToken
+GET {{baseUrl}}/products
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Switched off: the Products screen
+# Description: Staff ask for the switched-off products as well
+# Expected: 200 OK with the product and "enabled": false. Without a login, or with customerToken, the parameter is ignored
+#           and the product stays missing
+# Dependencies: The product switched off above; valid adminToken
+GET {{baseUrl}}/products?include=switched-off
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Switched off: visitor
+# Description: Open it without a login
+# Expected: 404 Not Found; with adminToken 200 OK
+# Dependencies: The product switched off above
+GET {{baseUrl}}/products/{{productId}}
+
+###
+
+### Switch it on again
+# Description: Back in every list
+# Expected: 200 OK { "id": <id>, "enabled": true }; its Online switch is where it was before
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/enabled
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "enabled": true
+}
+
+###
+
+### Refused: not true or false
+# Description: A text value
+# Expected: 400 Bad Request, "enabled must be true or false"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/enabled
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "enabled": "no"
+}
+
+###
+
+### Refused: no login
+# Description: Switch without a token
+# Expected: 401 Unauthorized (403 Forbidden with customerToken)
+# Dependencies: @productId
+PUT {{baseUrl}}/products/{{productId}}/enabled
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+###
+
+### Refused: another store's admin
+# Description: An admin of a different store tries to switch this store's product off
+# Expected: 404 Not Found (the product does not exist in their store); it stays as it was
+# Dependencies: Valid otherStoreAdminToken; @productId of a different store
+PUT {{baseUrl}}/products/{{productId}}/enabled
+Authorization: Bearer {{otherStoreAdminToken}}
+Content-Type: application/json
+
+{
+  "enabled": false
+}
+
+###
+
+### ============================================================
+### ONLINE SWITCH (show or hide a product in the storefront)
+### ============================================================
+
+### Hide a product from the storefront
+# Description: Switch a product off for the online store; the counter can still sell it
+# Expected: 200 OK { "id": <id>, "showOnline": false }; an audit log entry PRODUCT_UPDATE with before/after showOnline
+# Dependencies: Valid adminToken (ADMIN/MANAGER/CASHIER/WAREHOUSE with the products module); @productId of the same store
+PUT {{baseUrl}}/products/{{productId}}/online
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "showOnline": false
+}
+
+###
+
+### Hidden product: visitor
+# Description: Open the hidden product without a login
+# Expected: 404 Not Found; it is also missing from GET /products and GET /deals/clearance
+# Dependencies: The product hidden above
+GET {{baseUrl}}/products/{{productId}}
+
+###
+
+### Hidden product: staff screens
+# Description: Staff still see it
+# Expected: 200 OK with "showOnline": false
+# Dependencies: The product hidden above; valid adminToken
+GET {{baseUrl}}/products/{{productId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Hidden product: staff on the storefront
+# Description: The storefront asks with channel=online, so staff signed in there see what customers see
+# Expected: 404 Not Found; GET /products?channel=online also leaves it out
+# Dependencies: The product hidden above; valid adminToken
+GET {{baseUrl}}/products/{{productId}}?channel=online
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Hidden product: checkout refused
+# Description: Price a cart that already held the product when it was hidden
+# Expected: 409 Conflict, "<name> is no longer available online. Remove it from your cart to continue."; the same for
+#           POST /payments/create-order and a COD POST /orders
+# Dependencies: customerToken whose cart holds @productId (added before it was hidden)
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### Show it again
+# Description: Switch the product back on
+# Expected: 200 OK { "id": <id>, "showOnline": true }; the visitor request above now returns 200
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/online
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "showOnline": true
+}
+
+###
+
+### Refused: not true or false
+# Description: A text value
+# Expected: 400 Bad Request, "showOnline must be true or false"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/online
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "showOnline": "no"
+}
+
+###
+
+### Refused: no login
+# Description: Switch without a token
+# Expected: 401 Unauthorized
+# Dependencies: @productId
+PUT {{baseUrl}}/products/{{productId}}/online
+Content-Type: application/json
+
+{
+  "showOnline": false
+}
+
+###
+
+### Refused: a customer
+# Description: A shopper's token cannot hide products
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/online
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "showOnline": false
+}
+
+###
+
+### Refused: another store's admin
+# Description: An admin of a different store tries to hide this store's product
+# Expected: 404 Not Found (the product does not exist in their store); it stays as it was
+# Dependencies: Valid otherStoreAdminToken; @productId of a different store
+PUT {{baseUrl}}/products/{{productId}}/online
+Authorization: Bearer {{otherStoreAdminToken}}
+Content-Type: application/json
+
+{
+  "showOnline": false
+}
+
+###

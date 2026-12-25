@@ -58,7 +58,7 @@ export class ProductDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
-  mrp?: number;
+  mrp?: number | null;
 
   @IsOptional()
   @Type(() => Number)
@@ -69,6 +69,11 @@ export class ProductDto {
   @IsOptional()
   @IsBoolean()
   trackExpiry?: boolean;
+
+  /** Shown and sold in the online storefront. Left out means unchanged (on for a new product). */
+  @IsOptional()
+  @IsBoolean()
+  showOnline?: boolean;
 
   @IsOptional()
   @Type(() => Number)
@@ -108,4 +113,14 @@ export class ProductDto {
   @IsInt()
   @Min(1)
   minB2bQty?: number;
+}
+
+export class ProductEnabledDto {
+  @IsBoolean({ message: 'enabled must be true or false' })
+  enabled!: boolean;
+}
+
+export class ProductOnlineDto {
+  @IsBoolean({ message: 'showOnline must be true or false' })
+  showOnline!: boolean;
 }

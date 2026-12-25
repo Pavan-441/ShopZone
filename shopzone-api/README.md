@@ -192,6 +192,21 @@ return 0.
   a one-off backfill would do; add `--apply` to write it.
 - **Store addresses** (`/s/<slug>`) match the `slug` column only. An unknown address is a 404.
 
+## Switching products off, and showing them online
+
+A product has two switches, both on by default. The rules are in `src/products/product-view.ts` (`productsIn`, `scopeFor`).
+
+- `products.enabled`: `PUT /products/:id/enabled` with `{ "enabled": false }` takes a product out of every list it could be
+  sold or ordered from (counter, storefront, purchases, low stock, reorder suggestions) without deleting it. Its stock,
+  bills and reports stay. Staff get these products with `GET /products?include=switched-off`. A bill that already holds one
+  (held, corrected or exchanged) can still be finished. `active = false` is something else: that product was deleted.
+- `products.show_online`: `PUT /products/:id/online` with `{ "showOnline": false }` hides it from the storefront only; create
+  and update accept `showOnline` too. The storefront sends `?channel=online`, so staff who sign in there also see the shop as
+  customers do.
+
+A cart holding a product that is hidden, switched off or deleted is refused a quote, an online payment and a COD order with
+409. An order the customer has already paid for by Razorpay or UPI is still accepted, so no payment is left without an order.
+
 ## Product pictures
 
 Pictures are uploaded, not linked: `PUT /products/:id/image` with `{ "dataBase64": "..." }` (JPEG, PNG or WebP, at most

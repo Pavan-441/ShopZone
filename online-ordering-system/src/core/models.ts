@@ -22,6 +22,7 @@ export interface Product {
   taxInclusive?: boolean;
   mrp?: number;
   reorderLevel?: number;
+  showOnline?: boolean;
   availableStock?: number;
 }
 

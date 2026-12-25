@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { productsIn } from '../products/product-view';
 import { PurchasesService } from '../purchases/purchases.service';
 import { field, parseJson } from '../settings/module-flags';
 import { CreateDraftPoDto } from './dto/analytics.dto';
@@ -117,7 +118,7 @@ export class StockInsightsService {
         isClearance: true,
         availableQty: { gt: 0 },
         OR: [{ expiryDate: null }, { expiryDate: { gt: now } }],
-        product: { active: true },
+        product: productsIn('online'),
       },
       include: {
         product: {
@@ -170,7 +171,7 @@ export class StockInsightsService {
     }
 
     const products = await this.prisma.product.findMany({
-      where: { active: true, storeId: BigInt(storeId) },
+      where: { ...productsIn('in-use'), storeId: BigInt(storeId) },
       include: {
         preferredSupplier: { select: { id: true, name: true, phone: true } },
         batches: {

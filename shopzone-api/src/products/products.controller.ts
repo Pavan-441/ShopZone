@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
   Res,
   StreamableFile,
   UseGuards,
@@ -24,9 +25,13 @@ import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { ProductImageUploadDto } from './dto/product-image.dto';
-import { ProductDto } from './dto/product.dto';
+import {
+  ProductDto,
+  ProductEnabledDto,
+  ProductOnlineDto,
+} from './dto/product.dto';
 import { ProductImagesService } from './product-images.service';
-import { priceViewer, productFor } from './product-view';
+import { priceViewer, productFor, scopeFor } from './product-view';
 import { ProductsService } from './products.service';
 import { DEFAULT_STORE_ID, currentStoreId } from '../common/store-context';
 
@@ -38,10 +43,18 @@ export class ProductsController {
   ) {}
 
   @Get()
-  async findAll(@ViewerRole() role?: Role) {
+  async findAll(
+    @ViewerRole() role?: Role,
+    @Query('channel') channel?: string,
+    @Query('include') include?: string,
+  ) {
     const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
-    const products = await this.productsService.findAll(storeId);
-    return products.map((p) => productFor(p, priceViewer(role)));
+    const viewer = priceViewer(role);
+    const products = await this.productsService.findAll(
+      storeId,
+      scopeFor(viewer, { channel, include }),
+    );
+    return products.map((p) => productFor(p, viewer));
   }
 
   /**
@@ -68,8 +81,15 @@ export class ProductsController {
   async findOne(
     @Param('id', ParseIntPipe) id: number,
     @ViewerRole() role?: Role,
+    @Query('channel') channel?: string,
   ) {
-    return productFor(await this.productsService.findOne(id), priceViewer(role));
+    const viewer = priceViewer(role);
+    // Staff can open a switched-off product by its id, for example to switch it on again.
+    const product = await this.productsService.findOne(
+      id,
+      scopeFor(viewer, { channel, include: 'switched-off' }),
+    );
+    return productFor(product, viewer);
   }
 
   @Post()
@@ -90,6 +110,37 @@ export class ProductsController {
     @CurrentUser() caller: AuthUser,
   ) {
     return this.productsService.update(id, dto, caller);
+  }
+
+  /** Switch a product off (or on again) instead of deleting it: off, it is in no list to sell or order from. */
+  @Put(':id/enabled')
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('products')
+  setEnabled(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ProductEnabledDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.productsService.setSwitch(id, 'enabled', dto.enabled, caller);
+  }
+
+  /** Show or hide the product in the online storefront. Counter sales and stock are not affected. */
+  @Put(':id/online')
+  @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
+  @RequireModule('products')
+  setOnline(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ProductOnlineDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.productsService.setSwitch(
+      id,
+      'showOnline',
+      dto.showOnline,
+      caller,
+    );
   }
 
   /** Upload (or replace) the product's picture: JPEG, PNG or WebP, at most 100 KB. */

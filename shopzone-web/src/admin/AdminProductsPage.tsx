@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react';
 import { ProductImage } from '../components/ProductImage';
+import { StockBadge } from '../components/StockBadge';
+import { Switch } from '../components/Switch';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { MAX_IMAGE_BYTES, prepareImageUpload, type PreparedImage } from '../core/imageResize';
 import { errorMessage, formatINR, type Product } from '../core/models';
+import { PriceBreakup } from './PriceBreakup';
+
+const isOn = (p: Product): boolean => p.enabled ?? true;
 
 export function AdminProductsPage() {
   const toast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
+  const [loaded, setLoaded] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [query, setQuery] = useState('');
+  // Which list is shown: the products in use, or the switched-off ones.
+  const [view, setView] = useState<'on' | 'off'>('on');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   // A picture picked in this form (already shrunk to fit), or a request to remove the current one. Both apply on Save.
   const [newImage, setNewImage] = useState<PreparedImage | null>(null);
@@ -33,12 +41,20 @@ export function AdminProductsPage() {
     reorderLevel: '5',
     initialStock: '0',
     initialCost: '',
+    showOnline: true,
   });
   const [saving, setSaving] = useState(false);
+  // Products with a switch that is being saved right now.
+  const [switching, setSwitching] = useState<ReadonlySet<number>>(new Set());
 
   async function load() {
-    const list = await api.getProducts();
-    setProducts(list);
+    try {
+      setProducts(await api.getAllProducts());
+      setLoaded('ready');
+    } catch (err) {
+      toast.error(errorMessage(err));
+      setLoaded((state) => (state === 'ready' ? state : 'failed'));
+    }
   }
 
   useEffect(() => {
@@ -69,6 +85,7 @@ export function AdminProductsPage() {
         reorderLevel: '5',
         initialStock: '0',
         initialCost: '',
+        showOnline: true,
       });
     } else {
       setForm({
@@ -90,6 +107,7 @@ export function AdminProductsPage() {
         reorderLevel: String(p.reorderLevel ?? 5),
         initialStock: String(p.availableStock ?? 0),
         initialCost: '',
+        showOnline: p.showOnline ?? true,
       });
     }
   }
@@ -134,10 +152,12 @@ export function AdminProductsPage() {
         hsnCode: form.hsnCode.trim() || undefined,
         gstRate: Number(form.gstRate || 0),
         taxInclusive: form.taxInclusive,
-        mrp: form.mrp ? Number(form.mrp) : undefined,
+        // Emptied while editing means "none any more", which has to be said: left out, the API keeps the old price.
+        mrp: form.mrp ? Number(form.mrp) : editing === 'new' ? undefined : null,
         wholesalePrice: form.wholesalePrice ? Number(form.wholesalePrice) : editing === 'new' ? undefined : null,
         minB2bQty: form.minB2bQty ? Number(form.minB2bQty) : 1,
         reorderLevel: Number(form.reorderLevel || 0),
+        showOnline: form.showOnline,
         ...(editing === 'new' && form.initialStock ? { initialStock: Number(form.initialStock) } : {}),
         ...(editing === 'new' && form.initialCost !== '' ? { initialCost: Number(form.initialCost) } : {}),
       };
@@ -163,13 +183,52 @@ export function AdminProductsPage() {
     }
   }
 
-  const visible = products.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  /** Saves one switch at once: shows the new position straight away, and goes back if the API refuses it. */
+  async function flip(p: Product, name: 'enabled' | 'showOnline', on: boolean) {
+    const show = (value: boolean) =>
+      setProducts((list) => list.map((x) => (x.id === p.id ? { ...x, [name]: value } : x)));
+    setSwitching((ids) => new Set(ids).add(p.id));
+    show(on);
+    try {
+      if (name === 'showOnline') {
+        await api.setProductOnline(p.id, on);
+        toast.success(on ? `${p.name} is now in the online store` : `${p.name} is hidden from the online store`);
+      } else {
+        await api.setProductEnabled(p.id, on);
+        // The row leaves this list, so the way back comes with the message.
+        toast.success(
+          on ? `${p.name} is switched on again` : `${p.name} is switched off and out of every list`,
+          on ? undefined : { label: 'Undo', run: () => void flip(p, 'enabled', true) },
+        );
+      }
+    } catch (err) {
+      show(!on);
+      toast.error(errorMessage(err));
+    } finally {
+      setSwitching((ids) => new Set([...ids].filter((id) => id !== p.id)));
+    }
+  }
+
+  const matching = products.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const lists = { on: matching.filter(isOn), off: matching.filter((p) => !isOn(p)) };
+  const visible = lists[view];
+
+  /** Why the list is empty. */
+  function emptyText(): string {
+    if (loaded === 'loading') return 'Loading products…';
+    if (loaded === 'failed') return 'The products could not be loaded. Reload the page to try again.';
+    if (query.trim()) return `No ${view === 'on' ? 'active' : 'switched-off'} product matches "${query.trim()}".`;
+    return view === 'on' ? 'No active products yet.' : 'Nothing is switched off.';
+  }
 
   return (
     <div className="stack">
       <div className="page-head">
-        <h1>Manage Products ({products.length})</h1>
-        <div className="row">
+        <div>
+          <h1>Manage Products ({products.filter(isOn).length})</h1>
+          <p>Switch Active off to take a product out of every list without deleting it.</p>
+        </div>
+        <div className="row wrap">
           <input
             type="search"
             className="input"
@@ -184,40 +243,87 @@ export function AdminProductsPage() {
         </div>
       </div>
 
-      <section className="card table-wrap">
-        <table className="table">
-          <thead>
-            <tr><th>Product</th><th>Category</th><th>Price</th><th>Actions</th></tr>
-          </thead>
-          <tbody>
-            {visible.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <div className="row">
-                    <ProductImage src={p.imageUrl} alt={p.name} className="thumb" />
-                    <div>
-                      <div className="strong">{p.name}</div>
-                      <div className="subtle">{p.description}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>{p.category || '—'}</td>
-                <td>
-                  <strong>{formatINR(p.price)}</strong>
-                  <div className="subtle" style={{ fontSize: '0.78rem' }}>
-                    GST {p.gstRate ?? 0}% ({p.taxInclusive === false ? 'Excl.' : 'Incl.'})
-                  </div>
-                </td>
-                <td>
-                  <div className="row">
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => openModal(p)}>Edit</button>
-                    <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p)}>Delete</button>
-                  </div>
-                </td>
+      <section className="card">
+        <div className="tabs" style={{ padding: '0 14px' }}>
+          <button type="button" className={`tab ${view === 'on' ? 'active' : ''}`} onClick={() => setView('on')}>
+            Active ({lists.on.length})
+          </button>
+          <button type="button" className={`tab ${view === 'off' ? 'active' : ''}`} onClick={() => setView('off')}>
+            Switched off ({lists.off.length})
+          </button>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Active</th>
+                {view === 'on' && <th>Online</th>}
+                <th>Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visible.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <div className="row">
+                      <ProductImage src={p.imageUrl} alt={p.name} className="thumb" />
+                      <div>
+                        <div className="strong">{p.name}</div>
+                        <div className="subtle">{p.description}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{p.category || '—'}</td>
+                  <td>
+                    <strong>{formatINR(p.price)}</strong>
+                    <div className="subtle" style={{ fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+                      GST {p.gstRate ?? 0}% ({p.taxInclusive === false ? 'Excl.' : 'Incl.'})
+                      {p.mrp != null && p.mrp > 0 && <div>MRP {formatINR(p.mrp)}</div>}
+                      {p.wholesalePrice != null && (
+                        <div>
+                          Wholesale {formatINR(p.wholesalePrice)}
+                          {(p.minB2bQty ?? 1) > 1 && ` (${p.minB2bQty}+)`}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td><StockBadge product={p} /></td>
+                  <td>
+                    <Switch
+                      on={isOn(p)}
+                      label={`Sell ${p.name}`}
+                      title={isOn(p) ? 'In use. Switch off to take it out of every list.' : 'Switched off. Switch on to sell it again.'}
+                      disabled={switching.has(p.id)}
+                      onChange={(on) => flip(p, 'enabled', on)}
+                    />
+                  </td>
+                  {view === 'on' && (
+                    <td>
+                      <Switch
+                        on={p.showOnline ?? true}
+                        label={`Show ${p.name} in the online store`}
+                        title={(p.showOnline ?? true) ? 'Shown in the online store' : 'Hidden from the online store'}
+                        disabled={switching.has(p.id)}
+                        onChange={(on) => flip(p, 'showOnline', on)}
+                      />
+                    </td>
+                  )}
+                  <td>
+                    <div className="row">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => openModal(p)}>Edit</button>
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p)}>Delete</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="muted">{emptyText()}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {editing && (
@@ -301,38 +407,6 @@ export function AdminProductsPage() {
                   <option value="exclusive">Tax Exclusive (+ GST on top)</option>
                 </select>
               </div>
-              {Number(form.price) > 0 && (() => {
-                const entered = Number(form.price) || 0;
-                const rate = Math.max(0, Number(form.gstRate) || 0);
-                const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-                const base = form.taxInclusive
-                  ? rate > 0
-                    ? r2(entered / (1 + rate / 100))
-                    : r2(entered)
-                  : r2(entered);
-                const tax = form.taxInclusive ? r2(entered - base) : r2(base * (rate / 100));
-                const finalPrice = form.taxInclusive ? r2(entered) : r2(base + tax);
-                return (
-                  <div
-                    className="span-2 spread"
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 'var(--radius)',
-                      background: '#f8fafc',
-                      border: '1px solid var(--border)',
-                      fontSize: '0.85rem',
-                    }}
-                  >
-                    <span>
-                      Taxable: <strong>{formatINR(base)}</strong> + GST ({rate}%):{' '}
-                      <strong>{formatINR(tax)}</strong>
-                    </span>
-                    <span>
-                      Final Sale Price: <strong>{formatINR(finalPrice)}</strong>
-                    </span>
-                  </div>
-                );
-              })()}
               <div className="field">
                 <label>MRP (INR)</label>
                 <input className="input" type="number" step="0.01" min="0" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} />
@@ -345,6 +419,16 @@ export function AdminProductsPage() {
                 <label>Min B2B Qty</label>
                 <input className="input" type="number" min="1" value={form.minB2bQty} onChange={(e) => setForm({ ...form, minB2bQty: e.target.value })} />
               </div>
+              {Number(form.price) > 0 && (
+                <PriceBreakup
+                  price={Number(form.price)}
+                  mrp={Number(form.mrp) || 0}
+                  wholesalePrice={Number(form.wholesalePrice) || 0}
+                  minB2bQty={Number(form.minB2bQty) || 1}
+                  gstRate={Number(form.gstRate) || 0}
+                  taxInclusive={form.taxInclusive}
+                />
+              )}
               <div className="field">
                 <label>Unit</label>
                 <input className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
@@ -424,6 +508,10 @@ export function AdminProductsPage() {
                 <label>Description</label>
                 <textarea className="textarea" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </div>
+              <label className="span-2 row" style={{ gap: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={form.showOnline} onChange={(e) => setForm({ ...form, showOnline: e.target.checked })} />
+                <span>Show in online store <span className="subtle">(it can always be sold at the counter)</span></span>
+              </label>
               <div className="span-2 row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
                 <button type="submit" className="btn btn-accent" disabled={saving}>

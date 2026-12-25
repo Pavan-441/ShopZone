@@ -165,9 +165,10 @@ export const api = {
     }>(`/settings/resolve/${encodeURIComponent(slug)}`),
 
   // Products
-  // The catalogue is public; a sign-in is sent along because only B2B buyers get wholesale prices.
-  getProducts: () => request<Product[]>('/products', {}, 'customer'),
-  getProduct: (id: number) => request<Product>(`/products/${id}`, {}, 'customer'),
+  // The catalogue is public; a sign-in is sent along because only B2B buyers get wholesale prices. `channel=online` leaves
+  // out products the store has hidden from here, also for staff who sign in to the storefront.
+  getProducts: () => request<Product[]>('/products?channel=online', {}, 'customer'),
+  getProduct: (id: number) => request<Product>(`/products/${id}?channel=online`, {}, 'customer'),
   createProduct: (data: Omit<Product, 'id'>) =>
     request<Product>('/products', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
   updateProduct: (id: number, data: Omit<Product, 'id'>) =>

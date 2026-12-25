@@ -166,12 +166,29 @@ export const api = {
     request<LoginResponse>('/auth/staff/passcode', { method: 'POST', body: JSON.stringify(data) }),
 
   // Products
+  /** The products in use: what can be sold, bought or counted. */
   getProducts: () => request<Product[]>('/products', {}, 'admin'),
+  /** Also the switched-off ones: for the Products screen, and for opening bills and orders that may hold one. */
+  getAllProducts: () => request<Product[]>('/products?include=switched-off', {}, 'admin'),
   getProduct: (id: number) => request<Product>(`/products/${id}`, {}, 'admin'),
   createProduct: (data: Omit<Product, 'id'>) =>
     request<Product>('/products', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
   updateProduct: (id: number, data: Omit<Product, 'id'>) =>
     request<Product>(`/products/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  /** Switches a product off (out of every list, without deleting it) or on again; nothing else about it changes. */
+  setProductEnabled: (id: number, enabled: boolean) =>
+    request<{ id: number; enabled: boolean }>(
+      `/products/${id}/enabled`,
+      { method: 'PUT', body: JSON.stringify({ enabled }) },
+      'admin',
+    ),
+  /** Shows or hides a product in the online storefront; nothing else about it changes. */
+  setProductOnline: (id: number, showOnline: boolean) =>
+    request<{ id: number; showOnline: boolean }>(
+      `/products/${id}/online`,
+      { method: 'PUT', body: JSON.stringify({ showOnline }) },
+      'admin',
+    ),
   /** Uploads (or replaces) a product picture: base64 text, JPEG/PNG/WebP, at most 100 KB. */
   uploadProductImage: (id: number, dataBase64: string) =>
     request<{ imageUrl: string; sizeBytes: number }>(

@@ -1,9 +1,14 @@
 import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
+import { r2 } from '../common/money';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProductDto } from './dto/product.dto';
+import { ProductScope, productsIn } from './product-view';
+
+/** A product's on/off switches: `enabled` is whether it is sold at all, `showOnline` whether the storefront has it too. */
+type ProductSwitch = 'enabled' | 'showOnline';
 
 @Injectable()
 export class ProductsService {
@@ -13,9 +18,9 @@ export class ProductsService {
     @Optional() private readonly audit?: AuditService,
   ) {}
 
-  async findAll(storeId = 1) {
+  async findAll(storeId: number, scope: ProductScope) {
     const products = await this.prisma.product.findMany({
-      where: { active: true, storeId: BigInt(storeId) },
+      where: { ...productsIn(scope), storeId: BigInt(storeId) },
       orderBy: { id: 'asc' },
     });
     const stockMap = await this.inventory.getAvailableStockMap(products.map((p) => p.id));
@@ -25,9 +30,9 @@ export class ProductsService {
     }));
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, scope: ProductScope) {
     const product = await this.prisma.product.findFirst({
-      where: { id, active: true },
+      where: { id, ...productsIn(scope) },
     });
     if (!product) throw new NotFoundException(`Product not found with ID ${id}`);
     const availableStock = await this.inventory.getAvailableStock(Number(product.id));
@@ -35,6 +40,8 @@ export class ProductsService {
   }
 
   async create(dto: ProductDto, storeId = 1) {
+    // MRP always includes GST, so next to a price with GST extra it is that price plus the tax.
+    const priceWithGst = dto.taxInclusive === false ? r2(dto.price * (1 + (dto.gstRate ?? 0) / 100)) : dto.price;
     const product = await this.prisma.product.create({
       data: {
         storeId: BigInt(storeId),
@@ -52,11 +59,12 @@ export class ProductsService {
         hsnCode: dto.hsnCode?.trim() || null,
         gstRate: dto.gstRate ?? 0,
         taxInclusive: dto.taxInclusive ?? true,
-        mrp: dto.mrp ?? dto.price,
+        mrp: dto.mrp ?? priceWithGst,
         wholesalePrice: dto.wholesalePrice ?? null,
         minB2bQty: dto.minB2bQty ?? 1,
         reorderLevel: dto.reorderLevel ?? 10,
         trackExpiry: dto.trackExpiry ?? false,
+        showOnline: dto.showOnline ?? true,
         active: true,
       },
     });
@@ -108,6 +116,7 @@ export class ProductsService {
         ...(dto.mrp !== undefined ? { mrp: dto.mrp } : {}),
         ...(dto.reorderLevel !== undefined ? { reorderLevel: dto.reorderLevel } : {}),
         ...(dto.trackExpiry !== undefined ? { trackExpiry: dto.trackExpiry } : {}),
+        ...(dto.showOnline !== undefined ? { showOnline: dto.showOnline } : {}),
         ...(dto.hsnCode !== undefined ? { hsnCode: dto.hsnCode.trim() || null } : {}),
         ...(dto.gstRate !== undefined ? { gstRate: dto.gstRate } : {}),
         ...(dto.taxInclusive !== undefined ? { taxInclusive: dto.taxInclusive } : {}),
@@ -127,17 +136,51 @@ export class ProductsService {
         price: existing.price,
         wholesalePrice: existing.wholesalePrice,
         minB2bQty: existing.minB2bQty,
+        showOnline: existing.showOnline,
       },
       after: {
         name: updated.name,
         price: updated.price,
         wholesalePrice: updated.wholesalePrice,
         minB2bQty: updated.minB2bQty,
+        showOnline: updated.showOnline,
       },
     });
 
     const availableStock = await this.inventory.getAvailableStock(id);
     return { ...updated, availableStock };
+  }
+
+  /**
+   * Flips one of a product's switches. Changes nothing else, so the products list can call it without sending (and possibly
+   * overwriting) the product's other details.
+   */
+  async setSwitch(
+    id: number,
+    name: ProductSwitch,
+    on: boolean,
+    actor?: AuthUser,
+  ): Promise<{ id: number } & Partial<Record<ProductSwitch, boolean>>> {
+    const existing = await this.prisma.product.findUnique({ where: { id } });
+    if (!existing || !existing.active) {
+      throw new NotFoundException(`Product not found with ID ${id}`);
+    }
+    if (actor && Number(existing.storeId ?? 1) !== (actor.storeId ?? 1)) {
+      throw new ForbiddenException('Access denied: product belongs to another store');
+    }
+    if (existing[name] === on) return { id, [name]: on };
+
+    await this.prisma.product.update({ where: { id }, data: { [name]: on } });
+    await this.audit?.log({
+      actorId: actor?.id ?? null,
+      actorRole: actor?.role ?? null,
+      action: 'PRODUCT_UPDATE',
+      entityType: 'PRODUCT',
+      entityId: existing.id,
+      before: { name: existing.name, [name]: existing[name] },
+      after: { name: existing.name, [name]: on },
+    });
+    return { id, [name]: on };
   }
 
   /**
