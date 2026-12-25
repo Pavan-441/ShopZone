@@ -130,8 +130,11 @@ rows. Stores are created by the platform owner with `POST /tenants`.
   purchase order, ...) must be checked against the current store first: use `assertRecordsInStore`
   (`src/common/store-refs.ts`). The scoped client filters queries and fills in `store_id`, but it does not look inside the
   data being written.
-- Raw SQL is not rewritten by the scoped client. The raw queries (row locks for stock, POS bills, orders and khata, and the
-  document counters) all filter on `store_id` themselves; do the same in any new one.
+- Raw SQL is not rewritten by the scoped client. The raw queries (row locks for stock, POS bills, orders, khata and
+  addresses, and the document counters) all filter on `store_id` themselves; do the same in any new one.
+- A transaction that MySQL aborts in a deadlock is run again (`src/prisma/deadlock-retry.ts`), so the callback of
+  `$transaction` may run more than once. Do nothing outside `tx` in it (mail, a payment call), except an audit entry after
+  its last change.
 - Order, purchase-order, purchase-bill, POS-bill and return numbers, SKUs, barcodes, coupon codes and emails are unique
   within a store, not across stores. Payment ids and Razorpay order ids stay unique across all stores.
 

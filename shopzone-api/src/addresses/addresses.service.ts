@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
-import { PrismaService } from '../prisma/prisma.service';
+import { requireStoreId } from '../common/store-context';
+import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
 import { AddressDto } from './dto/address.dto';
 
 export const MAX_ADDRESSES = 10;
@@ -26,19 +27,23 @@ export class AddressesService {
   async create(userId: number, dto: AddressDto, caller: AuthUser) {
     this.assertAccess(userId, caller);
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException(`User not found with id: ${userId}`);
-
-    const existingCount = await this.prisma.address.count({ where: { userId } });
-    if (existingCount >= MAX_ADDRESSES) {
-      throw new BadRequestException(`You can save up to ${MAX_ADDRESSES} addresses`);
-    }
-
-    const makeDefault = existingCount === 0 || Boolean(dto.makeDefault);
     return this.prisma.$transaction(async (tx) => {
-      if (makeDefault) {
+      await this.lockUser(tx, userId);
+      const saved = await tx.address.findMany({
+        where: { userId },
+        select: { id: true, defaultAddress: true },
+      });
+      if (saved.length >= MAX_ADDRESSES) {
+        throw new BadRequestException(`You can save up to ${MAX_ADDRESSES} addresses`);
+      }
+
+      const makeDefault = saved.length === 0 || Boolean(dto.makeDefault);
+      const oldDefaults = saved.filter((address) => address.defaultAddress).map((address) => address.id);
+      // By id and only if there is one: an UPDATE that matches nothing locks the end of the table, where the new
+      // addresses of all customers go, so two first addresses saved at the same moment would deadlock.
+      if (makeDefault && oldDefaults.length > 0) {
         await tx.address.updateMany({
-          where: { userId, defaultAddress: true },
+          where: { id: { in: oldDefaults } },
           data: { defaultAddress: false },
         });
       }
@@ -117,6 +122,15 @@ export class AddressesService {
         }
       }
     });
+  }
+
+  /** Locks the customer's row until the transaction ends, so two addresses they save at once are handled one by one. */
+  private async lockUser(tx: StoreTransaction, userId: number): Promise<void> {
+    const storeId = requireStoreId('address');
+    // Raw SQL is not rewritten by the scoped client, so the store filter is written out here.
+    const rows = await tx.$queryRaw<Array<{ id: bigint }>>`
+      SELECT id FROM user WHERE id = ${userId} AND store_id = ${storeId} FOR UPDATE`;
+    if (rows.length === 0) throw new NotFoundException(`User not found with id: ${userId}`);
   }
 
   private async findOwned(addressId: number, caller: AuthUser) {
