@@ -21,13 +21,12 @@ export const test = base.extend<Fixtures>({
       await page.locator('input[type="email"]').fill(env.adminEmail);
       await page.locator('input[type="password"]').fill(env.adminPassword);
       await page.getByRole('button', { name: /activate location|sign in/i }).click();
-      const pinDialog = page.getByRole('dialog', { name: /employee passcode lock/i });
-      await expect(pinDialog).toBeVisible();
-      await pinDialog.getByRole('button', { name: /no pin yet/i }).click();
-      const ownerDialog = page.getByRole('dialog', { name: /owner sign in/i });
-      await ownerDialog.locator('input[type="email"]').fill(env.adminEmail);
-      await ownerDialog.locator('input[type="password"]').fill(env.adminPassword);
-      await ownerDialog.getByRole('button', { name: /^sign in$/i }).click();
+      await expect(page.getByRole('heading', { name: /enter your pin/i })).toBeVisible();
+      await page.getByRole('button', { name: /no pin yet/i }).click();
+      await expect(page.getByRole('heading', { name: /owner or manager sign in/i })).toBeVisible();
+      await page.locator('input[type="email"]').fill(env.adminEmail);
+      await page.locator('input[type="password"]').fill(env.adminPassword);
+      await page.getByRole('button', { name: /^sign in$/i }).click();
       await expect(page).toHaveURL(/\/terminal(\/staff)?$/);
     });
   },
@@ -38,7 +37,8 @@ export const test = base.extend<Fixtures>({
       await page.locator('input[type="email"]').fill(env.adminEmail);
       await page.locator('input[type="password"]').fill(env.adminPassword);
       await page.getByRole('button', { name: /sign in/i }).click();
-      await expect(page).toHaveURL(/\/super-admin/);
+      // The whole path: the sign-in page's own address also starts with /super-admin.
+      await expect(page).toHaveURL(/\/super-admin$/);
     });
   },
 

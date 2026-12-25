@@ -55,15 +55,14 @@ test.describe('ERP Admin: Staff, Multi-Lang, E-Invoice/E-Way, GSTR-2A, Balance S
     expect(einv.ewayBillRequired).toBe(true);
     expect(einv.Version).toBe('1.1');
 
-    const ewayRes = await api.post(
-      `/analytics/eway-bill/POS/${bigBill.id}`,
-      { vehicleNo: 'TS09AB1234', transportDistanceKm: 45 },
+    // The government portal issues the e-way bill number; staff type it in.
+    const ewayRes = await api.put(
+      `/analytics/einvoice/POS/${bigBill.id}/numbers`,
+      { ewayBillNo: '381000123456', vehicleNo: 'TS09AB1234' },
       adminToken,
     );
-    expect(ewayRes.status()).toBe(201);
-    const ewayBody = await ewayRes.json();
-    expect(ewayBody.irn).toBeTruthy();
-    expect(ewayBody.ewayBillNo).toBeTruthy();
+    expect(ewayRes.status()).toBe(200);
+    expect((await ewayRes.json()).ewayBillNo).toBe('381000123456');
 
     // 3. GSTR-2A Auto-Reconcile positive & missing-in-books negative
     const recRes = await api.post(
@@ -87,8 +86,10 @@ test.describe('ERP Admin: Staff, Multi-Lang, E-Invoice/E-Way, GSTR-2A, Balance S
 
     // 4. UI: Multi-Language Switcher + Balance Sheet + Ledger Book + SaaS Tenants
     await loginAsAdminUi();
-    await page.getByRole('button', { name: 'తె' }).click();
-    await page.getByRole('button', { name: 'EN' }).click();
+    await page.getByRole('button', { name: /^profile and settings/i }).click();
+    const languages = page.getByRole('group', { name: 'Language' });
+    await languages.getByRole('button', { name: 'తె' }).click();
+    await languages.getByRole('button', { name: 'EN', exact: true }).click();
 
     await page.goto('/terminal/reports');
     await expect(page.getByRole('heading', { name: 'Balance Sheet', exact: true })).toBeVisible();

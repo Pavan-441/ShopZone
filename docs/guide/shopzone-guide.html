@@ -62,7 +62,7 @@
       <div class="rule"></div>
     </div>
     <table class="meta" style="margin-top:18pt">
-      <tr><td>Version</td><td>2.15</td></tr>
+      <tr><td>Version</td><td>2.18</td></tr>
       <tr><td>Last updated</td><td>25 December 2026</td></tr>
       <tr><td>Reflects</td><td>Working copy of branch <code>feat/erp-m3-onwards</code> (includes uncommitted changes)</td></tr>
       <tr><td>Apps covered</td><td>NestJS API, React staff app, React storefront. The Flutter app is planned and only described as planned.</td></tr>
@@ -195,7 +195,7 @@
   <h3>B2. Walk-in customer at the counter</h3>
   <p>A walk-in customer has no screen of their own. The cashier serves them (B6). What they get:</p>
   <ul>
-    <li><strong>Quick cash sale:</strong> no name or phone needed. Items are charged at MRP (the cashier can lower a rate); wholesale prices never apply to walk-in sales. Pay by cash, UPI or card, or split across them.</li>
+    <li><strong>Quick cash sale:</strong> no name or phone needed. Items are charged at MRP (the cashier can lower a rate), and MRP already includes GST; wholesale prices never apply to walk-in sales. Pay by cash, UPI or card, or split across them.</li>
     <li><strong>A printed bill:</strong> 80 mm thermal receipt or A4 tax invoice, with a QR that anyone can check (B1, "Verify a bill"). It can also be shared on WhatsApp.</li>
     <li><strong>Pay later (Khata):</strong> regular customers can get a saved profile and leave part of a bill unpaid. There is no credit limit; the shop decides each time.</li>
     <li><strong>Exchange:</strong> bring items back against a completed bill and swap them (B6).</li>
@@ -208,7 +208,7 @@
   <p><strong>Where:</strong> the storefront. Sign up at <code>/signup</code> (name, email, password), or sign in at <code>/login</code>.</p>
   <table>
     <tr><th>Feature</th><th>How to use it</th></tr>
-    <tr><td>Cart</td><td>Add products; change quantities or remove items on <strong>Cart</strong>. The cart is saved to your account.</td></tr>
+    <tr><td>Cart</td><td>Add products; change quantities or remove items on <strong>Cart</strong>. The cart is saved to your account. An item the store has since taken offline is marked "No longer available online"; remove it to check out.</td></tr>
     <tr><td>Wishlist</td><td>Heart a product; see it under <strong>Wishlist</strong> on any device.</td></tr>
     <tr><td>Addresses</td><td><strong>Account → Manage addresses</strong>: add, edit, delete and set a default.</td></tr>
     <tr><td>Checkout</td><td><strong>Checkout</strong>: 1. pick the delivery address, 2. review items and apply a coupon, 3. choose payment. The server prices the cart; the screen never sets the price.</td></tr>
@@ -236,12 +236,13 @@
   <ol class="steps">
     <li>Open <code>http://localhost:5173/pos/login</code> (the title reads "POS Terminal — Location Login").</li>
     <li>Enter the store's <strong>location email and password</strong>. The platform owner sets these when creating or editing the store. Until they are set, the owner's or a manager's own email and password work.</li>
-    <li>Choose <strong>Activate Location &amp; Enter PIN</strong>. The PIN pad appears ("Terminal Locked — Enter PIN").</li>
-    <li>Each person types their PIN. The terminal opens on the <strong>Home</strong> tiles for that person's role. After 10 wrong PINs in a row the store's counters pause PIN entry for 5 minutes.</li>
+    <li>Choose <strong>Activate Location &amp; Enter PIN</strong>. The lock screen fills the page: the store's name, the time and the date on a closed shutter, and the PIN pad ("Enter your PIN") beside it.</li>
+    <li>Each person types their PIN on the screen or the keyboard; there is no button to press. The PIN is checked when typing pauses, and a wrong PIN clears itself so the next try starts empty. The terminal opens on the <strong>Home</strong> tiles for that person's role. After 10 wrong PINs in a row the store's counters pause PIN entry for 5 minutes.</li>
     <li>An owner or manager who has no PIN yet chooses <strong>No PIN yet? Owner or manager sign in</strong>, signs in with email and password, and sets a PIN in Staff &amp; PINs.</li>
-    <li>Press <strong>Lock</strong> (top bar or Home) when you step away. The next person types their PIN.</li>
+    <li>When you step away, click your <strong>profile icon</strong> (your initials, bottom left) and choose <strong>Lock</strong>. The next person types their PIN.</li>
   </ol>
-  <p><strong>Terminal Home:</strong> a greeting, the location name and today's date, a search box for tiles, and three groups of tiles: Quick actions (New POS bill, Credit accounts, Stock &amp; batches), Services, and Manage. You only see tiles your role, its permissions and the plan allow. The side rail has Home, Dashboard, POS and Reports; the top bar switches language between EN, తె and हिं.</p>
+  <p><strong>Terminal Home:</strong> a greeting, the location name and today's date, a search box for tiles, and three groups of tiles: Quick actions (New POS bill, Credit accounts, Stock &amp; batches), Services, and Manage. You only see tiles your role, its permissions and the plan allow. The side rail on the left has Home, Stats (the Dashboard), POS and Reports.</p>
+  <p><strong>Profile menu:</strong> click your initials at the bottom of the side rail, on any screen. Everyone gets <strong>Language</strong> (EN, తె, हिं), <strong>Lock</strong> (the next person types a PIN) and <strong>Sign Out Location</strong> (the counter forgets the store, so the location email and password are needed again). The owner also gets <strong>View Storefront</strong>, <strong>Store Settings</strong> and <strong>Staff &amp; PINs</strong>. Someone signed in with an email instead of a PIN sees <strong>Logout</strong> in place of Lock and Sign Out Location.</p>
   <div class="box small"><p><strong>How the counter stays tied to its store.</strong> The location sign-in gives the device a signed location token, valid for 30 days. Every PIN is sent with that token, and the server only checks PINs of the store named in it. When the token expires, the counter asks for the location email and password again. Counters activated before this change are asked once more.</p></div>
 
   <h3>B6. Cashier</h3>
@@ -253,9 +254,9 @@
   </ul>
   <h4>Make a bill</h4>
   <ol class="steps">
-    <li>Press <code>F2</code> to jump to search, then scan a barcode or type a name or SKU. You can also tap product photo tiles; each tap adds one.</li>
-    <li>Change quantity, or change a line's price on the spot if the store allows it. A walk-in cash sale starts every line at MRP and never uses wholesale prices; a shop or wholesale profile uses its own rates. Under each rate the line shows its GST, for example "incl. GST 12%: ₹10.71".</li>
-    <li>Optional: pick a customer or shop profile. A wholesale profile switches lines to wholesale rates. Add a new profile with name, shop name, mobile, email, address, and state code; GSTIN is needed for wholesale.</li>
+    <li>Press <code>F2</code> to jump to search, then scan a barcode or type a name or SKU. You can also tap product photo tiles; each tap adds one. The number on a tile is the stock: green is plenty, orange is low (at or under the product's reorder level), red is out of stock.</li>
+    <li>Change quantity, or change a line's price on the spot if the store allows it. A bill without a saved shop or customer is a cash sale: every line starts at MRP, with the GST included, and wholesale prices never apply. A shop or wholesale profile uses its own rates. Under each rate the line shows its GST, for example "incl. GST 12%: ₹10.71".</li>
+    <li>Optional: press <strong>Shop / Wholesale</strong> and pick a customer or shop profile. The lines stay at MRP until one is picked; then they switch to that customer's rates, and a wholesale profile gets the wholesale rates. Add a new profile with name, shop name, mobile, email, address, and state code; GSTIN is needed for wholesale.</li>
     <li>Optional: apply a coupon or discount; scheme rules (quantity slabs, buy X get Y) and clearance prices apply on their own, and the line shows which one. Only the best offer counts. With "buy 2 get 1", bill 3 units and the customer pays for 2.</li>
     <li>Take payment. The amount fills to 100%. Use <strong>Cash 100%</strong> or <strong>UPI 100%</strong>, or split across cash, UPI and card. If the customer pays less, the rest shows as <em>Remaining Baaki (Khata)</em> and goes on their khata. Type the cash the customer hands over and the screen shows the change; the drawer counts only what the bill cost.</li>
     <li>Press <code>F9</code> (Complete &amp; Print). Choose an 80 mm thermal receipt or A4 tax invoice, print, or share on WhatsApp.</li>
@@ -263,9 +264,9 @@
   <h4>After the bill</h4>
   <table>
     <tr><th>Need</th><th>What to do</th></tr>
-    <tr><td>Park a bill</td><td><code>F8</code> (Hold). No stock or bill number is used. Find it in Held bills and <strong>Recall</strong> it to finish.</td></tr>
+    <tr><td>Park a bill</td><td><code>F8</code> (Hold). No stock or bill number is used. While any bill is on hold, a <strong>Held bills</strong> button with their number shows at the top of the screen. It opens them in the same popup as Recent bills: <strong>Recall</strong> one to finish it, with its customer and rates, or <strong>Discard</strong> it.</td></tr>
     <tr><td>Customer wants to change a finished bill</td><td><strong>Recent bills</strong> (button at the top of the POS screen) opens a popup of the latest bills, with search. Choose <strong>Edit</strong>. The bill reloads; add or change items, then <strong>Update &amp; Print</strong>. The bill number stays the same; stock and Khata are redone. This works only until the shift is closed; after that use Exchange.</td></tr>
-    <tr><td>Swap items</td><td>Recent bills popup → <strong>Exchange</strong> on a completed bill: choose the items coming back and the new ones going out. Only items on that bill, up to the quantity billed, can come back. When money goes back, pick cash, UPI, card or khata; what the bill still owes on khata is reduced first.</td></tr>
+    <tr><td>Swap items</td><td>Recent bills popup → <strong>Exchange</strong> on a completed bill: choose the items coming back and the new ones going out. Only items on that bill, up to the quantity billed, can come back. New items cost MRP on a cash bill, and the customer's own rate on a customer's bill. When money goes back, pick cash, UPI, card or khata; what the bill still owes on khata is reduced first.</td></tr>
     <tr><td>Cancel a bill</td><td><strong>Void</strong>. Stock goes back to its batches, khata is reversed, the cash comes out of the drawer, and the action is recorded in Staff Activity.</td></tr>
     <tr><td>Collect money owed</td><td><strong>Collect Baaki</strong> inside POS. It is never more than the customer owes, and cash is added to your shift.</td></tr>
   </table>
@@ -278,11 +279,13 @@
   <p><strong>Default access:</strong> Products, Stock &amp; batches, Suppliers &amp; purchases, Returns.</p>
   <table>
     <tr><th>Task</th><th>Where and how</th></tr>
-    <tr><td>Add or edit a product</td><td><strong>Products</strong>: name, SKU, barcode, price, wholesale price and minimum wholesale quantity, HSN, GST %, unit, reorder level.</td></tr>
+    <tr><td>Add or edit a product</td><td><strong>Products</strong>: name, SKU, barcode, price, wholesale price and minimum wholesale quantity, HSN, GST %, unit, reorder level. The form shows what one piece costs in a cash sale (MRP), to a saved customer and at the wholesale price, and how much of each is GST.</td></tr>
+    <tr><td>Stop selling a product without deleting it</td><td><strong>Products → Active</strong> switch on each row. Switched off, the product leaves the Products list, the counter, the online shop, new purchases and the low stock list. Its stock, old bills and reports stay, and a bill already on hold with it can still be finished. Find it under <strong>Products → Switched off</strong> and switch it on again at any time.</td></tr>
+    <tr><td>Show or hide a product online</td><td><strong>Products → Online</strong> switch on each row (also "Show in online store" in the add/edit form). Green: customers can see and order it on the storefront. Grey: it disappears from the storefront, and carts holding it cannot check out until it is removed. It stays in Products, stock and the counter, where it can still be sold. New products start switched on. Every change is recorded in Staff Activity.</td></tr>
     <tr><td>Product picture</td><td>Products → edit → upload. JPEG, PNG or WebP up to 100 KB; the app shrinks large photos before uploading. You can also remove it.</td></tr>
     <tr><td>Add stock by hand</td><td><strong>Stock &amp; Batches → Add Stock Batch</strong>: batch number, expiry date, rack, purchase rate, MRP, selling price, quantity.</td></tr>
     <tr><td>Fix stock</td><td><strong>Adjust Batch</strong>: damage, expiry write-off, or a manual correction. Every change is kept in the stock history.</td></tr>
-    <tr><td>Watch stock</td><td>The same screen lists Low stock products and items Expiring within 30 days.</td></tr>
+    <tr><td>Watch stock</td><td>Stock is shown in the same colours on Products, POS and Stock &amp; Batches: green is plenty, orange is low (at or under the reorder level), red is out of stock. The <strong>Alerts</strong> tab of Stock &amp; Batches lists what is out of stock or low, and items expiring within 30 days.</td></tr>
     <tr><td>Suppliers</td><td><strong>Stock Purchase</strong>: add a supplier (GSTIN, state code, payment terms). Open its ledger to see what is owed.</td></tr>
     <tr><td>Order from a supplier</td><td><strong>New Purchase Order</strong>, then mark it Sent. A PO adds no stock and no amount owed.</td></tr>
     <tr><td>Receive goods</td><td><strong>Post Purchase Bill (GRN)</strong>: quantity, free quantity, rate, GST, expiry and the amount paid now. This creates batches, adds stock, works out GST (CGST and SGST for the same state, IGST for another state), and adds the unpaid part to what you owe the supplier.</td></tr>
@@ -439,7 +442,22 @@
   <h2>Changelog</h2>
   <table>
     <tr><th style="width:26mm">Date</th><th style="width:14mm">Version</th><th>Changes</th></tr>
+    <tr><td>25 Dec 2026</td><td>2.18</td><td>
+      Counter prices, stock colours and switching products off.
+      <ul class="small">
+        <li><strong>Added:</strong> an Active switch for every product, to take it out of every list without deleting it, and a Switched off tab to bring it back (B7).</li>
+        <li><strong>Added:</strong> stock in green, orange (low) and red (out of stock) on POS, Products and Stock &amp; Batches (B6, B7).</li>
+        <li><strong>Added:</strong> the product form and list show the GST and the final price of the cash sale (MRP), selling and wholesale prices (B7).</li>
+        <li><strong>Changed:</strong> held bills are no longer listed on the POS screen itself; a Held bills button opens them (B6).</li>
+        <li><strong>Fixed:</strong> cash sales are at MRP in every case. Before, wholesale prices could apply after pressing Shop / Wholesale without picking a shop; exchanges on a cash bill used the selling price; and GST was added on top of MRP for products whose price is "GST extra".</li>
+        <li><strong>Fixed:</strong> in a store with more than 30 customers, recalling or editing a customer's bill could lose the customer and their khata.</li>
+      </ul>
+    </td></tr>
     <tr><td>25 Dec 2026</td><td>2.15</td><td><strong>Added:</strong> the platform owner can accept or decline a store's renewal request on Platform Inquiries, and the store owner sees the outcome in Store Settings (B9, B10). A request can be accepted only once.</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.11</td><td><strong>Changed:</strong> the PIN half of the lock screen, and the owner sign-in that opens there, are blue and white like the shutter half.</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.10</td><td><strong>Changed:</strong> the counter's PIN screen is now a full-page lock screen with the store's name, time and date. A wrong PIN clears itself, the Unlock POS button is gone, and a keyboard works without clicking the field first (B5).</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.8</td><td><strong>Changed:</strong> View Storefront, Lock, Sign Out Location (or Logout) and the language buttons moved into one menu on the profile icon at the bottom left, with shortcuts to Store Settings and Staff &amp; PINs for the owner (B5).</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.7</td><td><strong>Added:</strong> an Online switch for every product on the Products screen, to show or hide it in the online storefront (B7). Hidden products can still be sold at the counter. <strong>Fixed:</strong> a deleted product left in a customer's cart can no longer be ordered.</td></tr>
     <tr><td>23 Dec 2026</td><td>2.6</td><td>Behind the scenes only: the counter screen, POS and report code is split into smaller files and the automated tests are up to date. Nothing changes in how the apps are used.</td></tr>
     <tr><td>23 Dec 2026</td><td>2.5</td><td>
       Safety and correctness review.

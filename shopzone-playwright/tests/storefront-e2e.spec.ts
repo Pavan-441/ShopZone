@@ -70,7 +70,7 @@ test.describe('Storefront E2E: Catalog, Cart, Coupons, Checkout, Invoice Verify 
 
     await page.getByRole('button', { name: /place order/i }).click();
     await expect(page).toHaveURL(/\/orders\/\d+\?placed=1/);
-    await expect(page.getByText(/ORD-2026-/)).toBeVisible();
+    await expect(page.getByText(/ORD\/\d\d-\d\d\/\d+/).first()).toBeVisible();
 
     // Verify public invoice verification link works
     const verifyLink = page.getByRole('link', { name: /verify invoice/i });
