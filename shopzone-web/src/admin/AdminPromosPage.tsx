@@ -267,6 +267,11 @@ export function AdminPromosPage() {
               <div className="field">
                 <label>Free Qty</label>
                 <input className="input" type="number" min="0" value={schemeForm.freeQty} onChange={(e) => setSchemeForm({ ...schemeForm, freeQty: e.target.value })} />
+                {schemeForm.ruleType === 'BUY_X_GET_Y' && (
+                  <span className="subtle">
+                    Free units are among those in the bill or cart: with buy 2 get 1, taking 3 costs 2.
+                  </span>
+                )}
               </div>
               <div className="field">
                 <label>Discount %</label>

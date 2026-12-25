@@ -21,7 +21,8 @@ const apiEnv = loadApiEnv();
 export const env = {
   apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8080',
   webBaseUrl: process.env.WEB_BASE_URL || 'http://localhost:5173',
+  storefrontBaseUrl: process.env.STOREFRONT_BASE_URL || 'http://localhost:5174',
   adminEmail: process.env.ADMIN_EMAIL || apiEnv.ADMIN_EMAIL || 'admin@shopzone.com',
-  adminPassword: process.env.ADMIN_PASSWORD || apiEnv.ADMIN_PASSWORD || 'admin123',
+  adminPassword: process.env.ADMIN_PASSWORD || apiEnv.ADMIN_PASSWORD || 'admin',
   webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || apiEnv.RAZORPAY_WEBHOOK_SECRET || 'test_webhook_secret',
 };

@@ -1,16 +1,17 @@
+import type { Prisma } from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
-  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { requireStoreId } from '../common/store-context';
-import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
+import { r2 } from '../common/money';
+import type { BatchAllocation } from './allocations';
 import { AdjustStockDto, CreateBatchDto } from './dto/inventory.dto';
 
 export interface FefoLineRequest {
@@ -22,81 +23,80 @@ export interface FefoLineRequest {
 export interface FefoAllocationResult {
   productId: number;
   costPriceSnapshot: number;
-  allocations: Array<{ batchId: bigint; quantity: number; unitCost: number }>;
+  allocations: BatchAllocation[];
 }
 
 interface LockedBatchRow {
   id: bigint;
   batch_number: string;
-  purchase_rate: number;
+  /** Raw SQL is not converted by the decimal extension: a DECIMAL arrives as a Prisma.Decimal, so read it with Number(). */
+  purchase_rate: Prisma.Decimal;
   available_qty: number;
 }
 
-@Injectable()
-export class InventoryService implements OnModuleInit {
-  private readonly logger = new Logger(InventoryService.name);
+/** Why units move in or out of a batch; stored with the movement. */
+export interface StockMove {
+  readonly batchId: bigint;
+  readonly qtyDelta: number;
+  readonly movementType: string;
+  readonly referenceType: string;
+  readonly referenceId?: bigint | null;
+  readonly notes?: string;
+  readonly performedBy?: number;
+}
 
+@Injectable()
+export class InventoryService {
   constructor(
     private readonly prisma: PrismaService,
-    // Start-up maintenance below runs across every store, outside any request.
-    private readonly platform: PlatformPrismaService,
     @Optional() private readonly audit?: AuditService,
   ) {}
 
   /**
-   * Backfills SKU/MRP and seeds an OPENING batch (50 units) for existing products without batches.
-   * Runs once at start-up across all stores, so it uses the platform client.
+   * Adds units to a batch or takes them out, and records the movement. The quantity changes in one atomic update that
+   * also refuses to go below zero, so simultaneous sales, returns and corrections all count. A batch that was sold out
+   * becomes sellable again when units come back; an expired or withdrawn batch keeps its status.
    */
-  async onModuleInit(): Promise<void> {
-    try {
-      const products = await this.platform.product.findMany({
-        where: { active: true },
-        include: { _count: { select: { batches: true } } },
-      });
-
-      for (const p of products) {
-        if (!p.sku || p.mrp == null) {
-          await this.platform.product.update({
-            where: { id: p.id },
-            data: {
-              ...(p.sku ? {} : { sku: `SZ-${p.id}` }),
-              ...(p.mrp == null ? { mrp: p.price } : {}),
-            },
-          });
-        }
-        if (p._count.batches === 0) {
-          const purchaseRate = Math.round(p.price * 0.75 * 100) / 100;
-          const batch = await this.platform.productBatch.create({
-            data: {
-              productId: p.id,
-              storeId: p.storeId,
-              batchNumber: 'OPENING',
-              purchaseRate,
-              mrp: p.mrp ?? p.price,
-              sellingPrice: p.price,
-              initialQty: 50,
-              availableQty: 50,
-              status: 'ACTIVE',
-            },
-          });
-          await this.platform.stockMovement.create({
-            data: {
-              storeId: p.storeId,
-              productId: p.id,
-              batchId: batch.id,
-              movementType: 'OPENING',
-              qtyDelta: 50,
-              balanceAfter: 50,
-              referenceType: 'ADJUSTMENT',
-              notes: 'Initial opening stock migration',
-            },
-          });
-        }
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Skipping inventory seed (DB unavailable at startup): ${msg}`);
+  async moveStock(tx: StoreTransaction, move: StockMove): Promise<number> {
+    const { count } = await tx.productBatch.updateMany({
+      where: {
+        id: move.batchId,
+        ...(move.qtyDelta < 0 ? { availableQty: { gte: -move.qtyDelta } } : {}),
+      },
+      data: { availableQty: { increment: move.qtyDelta } },
+    });
+    const batch = await tx.productBatch.findUnique({
+      where: { id: move.batchId },
+      select: { productId: true, availableQty: true, status: true },
+    });
+    if (!batch) throw new NotFoundException(`Batch not found with ID ${move.batchId}`);
+    if (count !== 1) {
+      throw new BadRequestException(`Cannot reduce below 0 (available: ${batch.availableQty})`);
     }
+
+    const status =
+      batch.status === 'ACTIVE' && batch.availableQty === 0
+        ? 'DEPLETED'
+        : batch.status === 'DEPLETED' && batch.availableQty > 0
+          ? 'ACTIVE'
+          : batch.status;
+    if (status !== batch.status) {
+      await tx.productBatch.updateMany({ where: { id: move.batchId }, data: { status } });
+    }
+    await tx.stockMovement.create({
+      data: {
+        productId: batch.productId,
+        batchId: move.batchId,
+        movementType: move.movementType,
+        qtyDelta: move.qtyDelta,
+        balanceAfter: batch.availableQty,
+        referenceType: move.referenceType,
+        referenceId: move.referenceId ?? null,
+        notes: move.notes?.slice(0, 300) ?? null,
+        performedBy: move.performedBy ? BigInt(move.performedBy) : null,
+      },
+    });
+    return batch.availableQty;
   }
 
   async getAvailableStockMap(productIds?: bigint[]): Promise<Map<number, number>> {
@@ -127,7 +127,8 @@ export class InventoryService implements OnModuleInit {
   }
 
   /**
-   * Allocates stock across active non-expired batches using FEFO + row-level FOR UPDATE locking.
+   * Allocates stock across active non-expired batches using FEFO + row-level FOR UPDATE locking. Lines for the same
+   * product are allocated together, so the result has every batch used for that product (share it with `takeFrom`).
    */
   async allocateFefo(
     tx: StoreTransaction,
@@ -136,7 +137,12 @@ export class InventoryService implements OnModuleInit {
     performedBy?: number,
     context?: { movementType?: string; referenceType?: string },
   ): Promise<Map<number, FefoAllocationResult>> {
-    const sorted = [...items].sort((a, b) => a.productId - b.productId);
+    const wanted = new Map<number, FefoLineRequest>();
+    for (const item of items) {
+      const seen = wanted.get(item.productId);
+      wanted.set(item.productId, seen ? { ...seen, quantity: seen.quantity + item.quantity } : item);
+    }
+    const sorted = [...wanted.values()].sort((a, b) => a.productId - b.productId);
     const results = new Map<number, FefoAllocationResult>();
 
     // Raw SQL is not rewritten by the scoped client, so the store filter is written out here.
@@ -206,7 +212,7 @@ export class InventoryService implements OnModuleInit {
 
       results.set(item.productId, {
         productId: item.productId,
-        costPriceSnapshot: Math.round((totalCost / item.quantity) * 100) / 100,
+        costPriceSnapshot: r2(totalCost / item.quantity),
         allocations,
       });
     }
@@ -229,30 +235,14 @@ export class InventoryService implements OnModuleInit {
 
     for (const item of orderItems) {
       for (const alloc of item.batchAllocations) {
-        const batch = await tx.productBatch.findUnique({ where: { id: alloc.batchId } });
-        if (!batch) continue;
-
-        const nextAvail = batch.availableQty + alloc.quantity;
-        await tx.productBatch.update({
-          where: { id: batch.id },
-          data: {
-            availableQty: nextAvail,
-            status: batch.status === 'DEPLETED' ? 'ACTIVE' : batch.status,
-          },
-        });
-
-        await tx.stockMovement.create({
-          data: {
-            productId: item.productId,
-            batchId: batch.id,
-            movementType: 'ORDER_CANCEL_RESTORE',
-            qtyDelta: alloc.quantity,
-            balanceAfter: nextAvail,
-            referenceType: 'ORDER',
-            referenceId: orderId,
-            notes: `Restored from cancelled order #${orderId}`,
-            performedBy: performedBy ? BigInt(performedBy) : null,
-          },
+        await this.moveStock(tx, {
+          batchId: alloc.batchId,
+          qtyDelta: alloc.quantity,
+          movementType: 'ORDER_CANCEL_RESTORE',
+          referenceType: 'ORDER',
+          referenceId: orderId,
+          notes: `Restored from cancelled order #${orderId}`,
+          performedBy,
         });
       }
     }
@@ -320,50 +310,36 @@ export class InventoryService implements OnModuleInit {
     });
   }
 
-  async adjustStock(dto: AdjustStockDto, performedBy?: number) {
+  async adjustStock(dto: AdjustStockDto, performedBy?: number, storeId = 1) {
     const batch = await this.prisma.productBatch.findUnique({ where: { id: dto.batchId } });
     if (!batch) throw new NotFoundException(`Batch not found with ID ${dto.batchId}`);
-
-    const nextAvail = batch.availableQty + dto.qtyDelta;
-    if (nextAvail < 0) {
-      throw new BadRequestException(`Cannot reduce below 0 (available: ${batch.availableQty})`);
+    if (Number(batch.storeId ?? 1) !== storeId) {
+      throw new ForbiddenException('Access denied: batch belongs to another store');
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.productBatch.update({
+      const nextAvail = await this.moveStock(tx, {
+        batchId: batch.id,
+        qtyDelta: dto.qtyDelta,
+        movementType: dto.movementType?.trim() || 'MANUAL_ADJUSTMENT',
+        referenceType: 'ADJUSTMENT',
+        notes: dto.notes.trim(),
+        performedBy,
+      });
+      const updated = await tx.productBatch.findUniqueOrThrow({
         where: { id: batch.id },
-        data: {
-          availableQty: nextAvail,
-          status: nextAvail === 0 ? 'DEPLETED' : 'ACTIVE',
-        },
         include: { product: { select: { id: true, name: true, sku: true, unit: true } } },
       });
-
-      await tx.stockMovement.create({
-        data: {
-          productId: batch.productId,
-          batchId: batch.id,
-          movementType: dto.movementType || 'MANUAL_ADJUSTMENT',
-          qtyDelta: dto.qtyDelta,
-          balanceAfter: nextAvail,
-          referenceType: 'ADJUSTMENT',
-          notes: dto.notes.trim(),
-          performedBy: performedBy ? BigInt(performedBy) : null,
-        },
-      });
-
-      const result = updated;
 
       await this.audit?.log({
         actorId: performedBy ?? null,
         action: 'STOCK_ADJUST',
         entityType: 'PRODUCT_BATCH',
         entityId: batch.id,
-        before: { availableQty: batch.availableQty, status: batch.status },
+        before: { availableQty: nextAvail - dto.qtyDelta, status: batch.status },
         after: { availableQty: nextAvail, status: updated.status, qtyDelta: dto.qtyDelta, notes: dto.notes.trim() },
       });
-
-      return result;
+      return updated;
     });
   }
 

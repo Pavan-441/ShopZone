@@ -21,29 +21,29 @@ export function RequireGuest({ children }: { children: React.ReactNode }) {
 }
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
-  const { isAdmin } = useAuth();
+  const { admin, isAdmin } = useAuth();
   if (!isAdmin) {
-    return <Navigate to="/admin/login" replace />;
+    return <Navigate to="/pos/login" replace />;
+  }
+  if (admin?.portal === 'super-admin') {
+    return <Navigate to="/super-admin/tenants" replace />;
   }
   return <>{children}</>;
 }
 
 export function RequireRole({ roles, children }: { roles: string[]; children: React.ReactNode }) {
   const { admin } = useAuth();
-  if (!admin) return <Navigate to="/admin/login" replace />;
+  if (!admin) return <Navigate to="/pos/login" replace />;
   if (!roles.includes(admin.role)) {
-    if (admin.role === 'CASHIER') return <Navigate to="/pos" replace />;
-    if (admin.role === 'WAREHOUSE') return <Navigate to="/admin/inventory" replace />;
-    return <Navigate to="/admin" replace />;
+    return <Navigate to="/terminal" replace />;
   }
   return <>{children}</>;
 }
 
 export function RequireSuperAdmin({ children }: { children: React.ReactNode }) {
   const { admin } = useAuth();
-  if (!admin) return <Navigate to="/super-admin/login" replace />;
-  if (admin.role !== 'ADMIN' || (admin.storeId ?? 1) !== 1) {
-    return <Navigate to="/admin" replace />;
+  if (!admin || admin.portal !== 'super-admin' || admin.role !== 'ADMIN' || (admin.storeId ?? 1) !== 1) {
+    return <Navigate to="/super-admin/login" replace />;
   }
   return <>{children}</>;
 }
@@ -57,7 +57,7 @@ export function RequireModule({
 }) {
   const { admin } = useAuth();
   const { canAccessModule } = useSettings();
-  if (!admin) return <Navigate to="/admin/login" replace />;
+  if (!admin) return <Navigate to="/pos/login" replace />;
   if (!canAccessModule(admin.role, module)) {
     return (
       <div className="card" style={{ maxWidth: 520, margin: '40px auto', padding: 24 }}>

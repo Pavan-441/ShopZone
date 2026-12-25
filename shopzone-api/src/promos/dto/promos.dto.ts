@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -66,6 +67,7 @@ export class CouponDto {
 export class ValidateCouponDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(40)
   code!: string;
 
   @Type(() => Number)
@@ -74,7 +76,7 @@ export class ValidateCouponDto {
   orderAmount!: number;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['B2C', 'POS', 'B2B'])
   channel?: string;
 }
 
@@ -91,6 +93,7 @@ export class SchemeRuleDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   category?: string;
 
   @IsString()
@@ -112,6 +115,7 @@ export class SchemeRuleDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
+  @Max(100)
   discountPct?: number;
 
   @IsOptional()

@@ -14,6 +14,7 @@ import { InventoryModule } from './inventory/inventory.module';
 import { KhataModule } from './khata/khata.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
+import { MailModule } from './mail/mail.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PosModule } from './pos/pos.module';
 import { ProductsModule } from './products/products.module';
@@ -31,6 +32,7 @@ import { WishlistModule } from './wishlist/wishlist.module';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
+    MailModule,
     AuditModule,
     PaymentsModule,
     TaxModule,

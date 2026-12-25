@@ -10,7 +10,7 @@ const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
 ];
 
 export function PosLayout() {
-  const { admin, logoutAdmin } = useAuth();
+  const { admin, logoutAdmin, clearBoundLocation } = useAuth();
   const { settings } = useSettings();
   const { lang, setLang } = useLang();
   const navigate = useNavigate();
@@ -64,6 +64,14 @@ export function PosLayout() {
             ))}
           </div>
 
+          <Link
+            to="/terminal"
+            className="btn btn-outline btn-sm"
+            style={{ background: 'transparent', color: '#fff', borderColor: 'rgba(255,255,255,0.3)' }}
+          >
+            <i className="fas fa-house" /> Home
+          </Link>
+
           {isMgr && (
             <Link
               to="/admin"
@@ -76,9 +84,23 @@ export function PosLayout() {
 
           <button
             type="button"
-            className="btn btn-danger btn-sm"
+            className="btn btn-outline btn-sm"
+            style={{ background: 'rgba(249,115,22,0.18)', color: '#fff', borderColor: 'var(--orange-500)' }}
+            title="Lock terminal & switch employee via Passcode"
             onClick={() => {
               logoutAdmin();
+              navigate('/pos/login');
+            }}
+          >
+            <i className="fas fa-lock" /> Lock
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            title="Sign out store location completely"
+            onClick={() => {
+              clearBoundLocation();
               navigate('/pos/login');
             }}
           >

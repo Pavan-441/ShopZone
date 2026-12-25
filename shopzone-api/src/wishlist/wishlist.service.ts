@@ -1,17 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Role } from '../common/enums/role.enum';
+import { priceViewer, productFor } from '../products/product-view';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class WishlistService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getWishlist(userId: number) {
+  async getWishlist(userId: number, role: Role) {
     const rows = await this.prisma.wishlistItem.findMany({
       where: { userId: BigInt(userId) },
       include: { product: true },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => r.product).filter((p) => p && p.active);
+    return rows.map((r) => r.product).filter((p) => p && p.active).map((p) => productFor(p, priceViewer(role)));
   }
 
   async addProduct(userId: number, productId: number) {

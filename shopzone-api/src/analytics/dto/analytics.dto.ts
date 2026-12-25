@@ -6,6 +6,8 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -33,6 +35,7 @@ export class CreateDraftPoDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(300)
   notes?: string;
 
   @IsArray()
@@ -42,9 +45,23 @@ export class CreateDraftPoDto {
   items!: DraftPoItemDto[];
 }
 
-export class GenerateEwayBillDto {
+/** Numbers issued by the government e-invoice / e-way bill portal. An empty text clears a number entered by mistake. */
+export class PortalNumbersDto {
+  @IsOptional()
+  @Matches(/^([0-9a-fA-F]{64})?$/, { message: 'IRN must be the 64-character code from the portal' })
+  irn?: string;
+
+  @IsOptional()
+  @Matches(/^(\d{8,20})?$/, { message: 'Acknowledgement number must be digits only' })
+  ackNo?: string;
+
+  @IsOptional()
+  @Matches(/^(\d{12})?$/, { message: 'E-way bill number must be 12 digits' })
+  ewayBillNo?: string;
+
   @IsOptional()
   @IsString()
+  @MaxLength(20)
   vehicleNo?: string;
 
   @IsOptional()

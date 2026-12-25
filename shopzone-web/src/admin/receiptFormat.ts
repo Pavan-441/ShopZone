@@ -42,7 +42,7 @@ export function paymentLabel(method: PosPayment['method']): string {
     case 'LOYALTY':
       return 'Loyalty points';
     case 'KHATA_CREDIT':
-      return 'On credit (Khata)';
+      return 'On credit (Credit Account)';
   }
 }
 

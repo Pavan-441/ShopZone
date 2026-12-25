@@ -9,18 +9,22 @@ export type OrderStatusType = (typeof ORDER_STATUS_VALUES)[number];
 export class PaymentDetailsDto {
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   gateway?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayOrderId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayPaymentId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpaySignature?: string;
 }
 
@@ -38,18 +42,22 @@ export class CreateOrderDto {
   @IsString()
   @IsNotEmpty({ message: 'Shipping address is required' })
   @MinLength(5, { message: 'Shipping address must be at least 5 characters' })
+  @MaxLength(500)
   shippingAddress!: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Valid contact phone number is required (at least 10 digits)' })
+  @MaxLength(20)
   contactPhone!: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Payment method is required' })
+  @MaxLength(20)
   paymentMethod!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   paymentId?: string;
 
   /**
@@ -63,14 +71,17 @@ export class CreateOrderDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayOrderId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayPaymentId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpaySignature?: string;
 
   @IsOptional()
@@ -80,14 +91,17 @@ export class CreateOrderDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(40)
   couponCode?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(15)
   buyerGstin?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2)
   placeOfSupplyStateCode?: string;
 }
 
@@ -126,14 +140,17 @@ export class ReviewUpiPaymentDto {
 export class CreatePaymentOrderDto {
   @IsOptional()
   @IsString()
+  @MaxLength(3)
   currency?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(40)
   couponCode?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2)
   placeOfSupplyStateCode?: string;
 }
 
@@ -147,10 +164,12 @@ export class QuoteOrderDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(40)
   couponCode?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2)
   placeOfSupplyStateCode?: string;
 }
 
@@ -158,13 +177,16 @@ export class QuoteOrderDto {
 export class VerifyPaymentDto {
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayOrderId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpayPaymentId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   razorpaySignature?: string;
 }

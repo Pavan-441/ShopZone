@@ -1,0 +1,155 @@
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+#root {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .backdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .modal {
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    width: 100% !important;
+  }
+  .a4-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Online order tax invoice (components/OnlineTaxInvoice): only ever printed, never shown on screen. */
+.online-invoice { display: none; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body.printing-invoice #root { display: none !important; }
+  body.printing-invoice .online-invoice { display: block; color: #000; font: 10pt/1.45 system-ui, 'Segoe UI', sans-serif; }
+  .online-invoice .oi-head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #000; padding-bottom: 8px; }
+  .online-invoice .oi-seller { font-size: 14pt; font-weight: 700; }
+  .online-invoice .oi-title { text-align: right; }
+  .online-invoice .oi-doc { font-size: 15pt; font-weight: 700; letter-spacing: 0.04em; }
+  .online-invoice .oi-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 10px 0; }
+  .online-invoice .oi-meta span, .online-invoice .oi-foot span { display: inline-block; min-width: 92px; color: #444; }
+  .online-invoice .oi-label { font-weight: 700; margin-bottom: 2px; }
+  .online-invoice table.oi-items { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .online-invoice .oi-items th, .online-invoice .oi-items td { border: 1px solid #999; padding: 4px 5px; text-align: left; }
+  .online-invoice .oi-items th { background: #eee; }
+  .online-invoice .num { text-align: right !important; white-space: nowrap; }
+  .online-invoice .oi-foot { display: grid; grid-template-columns: 1fr 260px; gap: 16px; margin-top: 10px; }
+  .online-invoice .oi-totals div { display: flex; justify-content: space-between; }
+  .online-invoice .oi-grand { border-top: 2px solid #000; border-bottom: 3px double #000; margin-top: 4px; padding: 3px 0; font-weight: 700; font-size: 11pt; }
+  .online-invoice .oi-note { margin-top: 14px; font-size: 8.5pt; color: #444; }
+}

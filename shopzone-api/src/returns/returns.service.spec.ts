@@ -1,214 +1,177 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Role } from '../common/enums/role.enum';
+import { runInStore } from '../common/store-context';
 import { ReturnsService } from './returns.service';
 
 describe('ReturnsService', () => {
-  const makeService = () => {
-    const prisma: any = {
-      order: {
-        findUnique: jest.fn(),
-      },
-      returnRequest: {
-        count: jest.fn().mockResolvedValue(0),
-        create: jest.fn(),
-        findMany: jest.fn(),
-        findUnique: jest.fn(),
-        update: jest.fn(),
-      },
-      returnItem: {
-        update: jest.fn(),
-      },
-      productBatch: {
-        findUnique: jest.fn(),
-        update: jest.fn(),
-      },
-      stockMovement: {
-        create: jest.fn(),
-      },
-      user: {
-        findUnique: jest.fn(),
-        update: jest.fn(),
-      },
-      partyLedger: {
-        create: jest.fn(),
-      },
-      $transaction: jest.fn(async (cb: any) => cb(prisma)),
-    };
+  const customer = { id: 5, email: 'c@test.com', name: 'Customer', role: Role.CUSTOMER };
 
-    const service = new ReturnsService(prisma);
-    return { service, prisma };
+  const makeService = () => {
+    let balance = 500;
+    const prisma: any = {
+      order: { findUniqueOrThrow: jest.fn() },
+      returnRequest: {
+        create: jest.fn(async ({ data }: any) => data),
+        findUnique: jest.fn(),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 7n }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      returnItem: { updateMany: jest.fn() },
+      product: { findMany: jest.fn().mockResolvedValue([{ id: 2n, name: 'Rice' }]) },
+      productBatch: { findUnique: jest.fn().mockResolvedValue({ availableQty: 5 }) },
+      stockMovement: { create: jest.fn() },
+      user: {
+        updateMany: jest.fn(async ({ data }: any) => {
+          balance += data.currentBalance.increment;
+          return { count: 1 };
+        }),
+        findUniqueOrThrow: jest.fn(async () => ({ currentBalance: balance })),
+      },
+      partyLedger: { create: jest.fn() },
+      $transaction: jest.fn(async (cb: any) => cb(prisma)),
+      // Row lock and document counter (see common/document-numbers): the row exists and hands out number 1.
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 10n, last_number: 1 }]),
+    };
+    const inventory: any = { moveStock: jest.fn(), allocateFefo: jest.fn() };
+    return { service: new ReturnsService(prisma, inventory), prisma, inventory };
   };
+
+  const order = (over: Record<string, unknown> = {}) => ({
+    id: 10n,
+    storeId: 1n,
+    userId: 5n,
+    orderStatus: 'DELIVERED',
+    paymentMethod: 'COD',
+    returnRequests: [],
+    orderItems: [
+      {
+        productId: 2n,
+        productName: 'Rice',
+        quantity: 2,
+        subtotal: 300,
+        batchAllocations: [{ batchId: 44n, quantity: 2, unitCost: 100 }],
+      },
+    ],
+    ...over,
+  });
+
+  const request = (over: Record<string, unknown> = {}) => ({
+    id: 7n,
+    storeId: 1n,
+    returnNumber: 'RMA-2026-00001',
+    userId: 5n,
+    status: 'REQUESTED',
+    resolution: 'REFUND_ORIGINAL',
+    refundStatus: 'NONE',
+    refundAmount: 200,
+    order: { paymentMethod: 'COD' },
+    items: [{ id: 11n, productId: 2n, batchId: 44n, qty: 2, condition: 'SEALED_RESELLABLE', refundLineAmount: 200 }],
+    ...over,
+  });
+
+  const ask = (service: ReturnsService, over: Record<string, unknown> = {}) =>
+    runInStore(1, () =>
+      service.createForOrder(10, customer, { reason: 'Damaged', items: [{ productId: 2, qty: 1 }], ...over }),
+    );
 
   it('rejects return creation when order is not DELIVERED', async () => {
     const { service, prisma } = makeService();
-    prisma.order.findUnique.mockResolvedValue({
-      id: 10n,
-      userId: 5n,
-      orderStatus: 'PROCESSING',
-      orderItems: [],
-    });
-
-    await expect(
-      service.createForOrder(
-        10,
-        { id: 5, email: 'c@test.com', role: Role.CUSTOMER },
-        { reason: 'Damaged', items: [{ productId: 1, qty: 1 }] },
-      ),
-    ).rejects.toThrow(BadRequestException);
+    prisma.order.findUniqueOrThrow.mockResolvedValue(order({ orderStatus: 'PROCESSING' }));
+    await expect(ask(service)).rejects.toThrow(BadRequestException);
   });
 
   it('rejects return creation for another user order', async () => {
     const { service, prisma } = makeService();
-    prisma.order.findUnique.mockResolvedValue({
-      id: 10n,
-      userId: 99n,
-      orderStatus: 'DELIVERED',
-      orderItems: [],
-    });
-
-    await expect(
-      service.createForOrder(
-        10,
-        { id: 5, email: 'c@test.com', role: Role.CUSTOMER },
-        { reason: 'Damaged', items: [{ productId: 1, qty: 1 }] },
-      ),
-    ).rejects.toThrow(ForbiddenException);
+    prisma.order.findUniqueOrThrow.mockResolvedValue(order({ userId: 99n }));
+    await expect(ask(service)).rejects.toThrow(ForbiddenException);
   });
 
-  it('creates return request and auto-resolves batchId from order allocations', async () => {
+  it('creates a refund to the original payment and finds the batch from the order', async () => {
     const { service, prisma } = makeService();
-    prisma.order.findUnique.mockResolvedValue({
-      id: 10n,
-      userId: 5n,
-      orderStatus: 'DELIVERED',
-      orderItems: [
-        {
-          productId: 2n,
-          productName: 'Rice',
-          quantity: 2,
-          subtotal: 300,
-          batchAllocations: [{ batchId: 44n }],
-        },
-      ],
-    });
-    prisma.returnRequest.create.mockImplementation(async ({ data }: any) => data);
-
-    const created = await service.createForOrder(
-      10,
-      { id: 5, email: 'c@test.com', role: Role.CUSTOMER },
-      { reason: 'Extra item', resolution: 'REFUND_KHATA', items: [{ productId: 2, qty: 1 }] },
-    );
-
+    prisma.order.findUniqueOrThrow.mockResolvedValue(order());
+    const created = await ask(service);
     expect(created.returnNumber).toMatch(/^RMA-\d{4}-00001$/);
+    expect(created.resolution).toBe('REFUND_ORIGINAL');
     expect(created.refundAmount).toBe(150);
-    expect(created.items.create[0].batchId).toBe(44n);
+    // The mocked `create` hands back its own input, so the nested-write shape is what comes back.
+    const nested = created as unknown as { items: { create: Array<{ batchId: bigint }> } };
+    expect(nested.items.create[0].batchId).toBe(44n);
   });
 
-  it('approving SEALED_RESELLABLE + REFUND_KHATA restores batch stock and credits customer Khata', async () => {
+  it('never credits an online order to khata, unless it was itself put on khata', async () => {
     const { service, prisma } = makeService();
-    prisma.returnRequest.findUnique.mockResolvedValue({
-      id: 7n,
-      returnNumber: 'RMA-2026-00001',
-      userId: 5n,
-      status: 'REQUESTED',
-      resolution: 'REFUND_KHATA',
-      refundAmount: 200,
-      creditNoteNo: null,
-      items: [
-        {
-          id: 11n,
-          productId: 2n,
-          batchId: 44n,
-          qty: 2,
-          condition: 'SEALED_RESELLABLE',
-        },
-      ],
-    });
-    prisma.productBatch.findUnique.mockResolvedValue({ id: 44n, availableQty: 8 });
-    prisma.user.findUnique.mockResolvedValue({ id: 5n, currentBalance: 500 });
-    prisma.returnRequest.update.mockImplementation(async ({ data }: any) => data);
-
-    const reviewed = await service.review(7, 1, { status: 'APPROVED' });
-
-    expect(prisma.productBatch.update).toHaveBeenCalledWith({
-      where: { id: 44n },
-      data: { availableQty: 10, status: 'ACTIVE' },
-    });
-    expect(prisma.stockMovement.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          movementType: 'CUSTOMER_RETURN',
-          qtyDelta: 2,
-          balanceAfter: 10,
-        }),
-      }),
-    );
-    expect(prisma.user.update).toHaveBeenCalledWith({
-      where: { id: 5n },
-      data: { currentBalance: 300 },
-    });
-    expect(prisma.partyLedger.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          partyType: 'CUSTOMER',
-          entryType: 'CREDIT',
-          amount: 200,
-          balanceAfter: 300,
-          referenceType: 'RETURN_CREDIT_NOTE',
-        }),
-      }),
-    );
-    expect(reviewed.creditNoteNo).toMatch(/^CN-\d{4}-00001$/);
+    prisma.order.findUniqueOrThrow.mockResolvedValue(order());
+    await expect(ask(service, { resolution: 'REFUND_KHATA' })).rejects.toThrow('not credited to khata');
+    prisma.order.findUniqueOrThrow.mockResolvedValue(order({ paymentMethod: 'KHATA' }));
+    expect((await ask(service)).resolution).toBe('REFUND_KHATA');
   });
 
-  it('approving DAMAGED item logs DAMAGE_EXPIRED_WRITEOFF without restoring batch qty', async () => {
+  it('counts units already in another return as no longer returnable', async () => {
     const { service, prisma } = makeService();
-    prisma.returnRequest.findUnique.mockResolvedValue({
-      id: 8n,
-      returnNumber: 'RMA-2026-00002',
-      userId: 5n,
-      status: 'REQUESTED',
-      resolution: 'REPLACEMENT',
-      refundAmount: 100,
-      creditNoteNo: null,
-      items: [
-        {
-          id: 12n,
-          productId: 2n,
-          batchId: 44n,
-          qty: 1,
-          condition: 'SEALED_RESELLABLE',
-        },
-      ],
-    });
-    prisma.productBatch.findUnique.mockResolvedValue({ id: 44n, availableQty: 5 });
-    prisma.returnRequest.update.mockImplementation(async ({ data }: any) => data);
-
-    await service.review(8, 1, {
-      status: 'COMPLETED',
-      items: [{ id: 12, condition: 'DAMAGED' }],
-    });
-
-    expect(prisma.productBatch.update).not.toHaveBeenCalled();
-    expect(prisma.stockMovement.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          movementType: 'DAMAGE_EXPIRED_WRITEOFF',
-          qtyDelta: 0,
-          balanceAfter: 5,
-        }),
-      }),
+    prisma.order.findUniqueOrThrow.mockResolvedValue(
+      order({ returnRequests: [{ items: [{ productId: 2n, batchId: 44n, qty: 1, refundLineAmount: 150 }] }] }),
     );
+    await expect(ask(service, { items: [{ productId: 2, qty: 2 }] })).rejects.toThrow('1 of 2');
   });
 
-  it('rejects reviewing an already reviewed return request', async () => {
-    const { service, prisma } = makeService();
-    prisma.returnRequest.findUnique.mockResolvedValue({
-      id: 9n,
-      status: 'APPROVED',
-      items: [],
-    });
+  it('approving sealed goods restocks them, issues a credit note and leaves the refund to be paid', async () => {
+    const { service, prisma, inventory } = makeService();
+    prisma.returnRequest.findUnique.mockResolvedValue(request());
+    await service.review(7, 1, { status: 'APPROVED' });
 
-    await expect(service.review(9, 1, { status: 'REJECTED' })).rejects.toThrow(ConflictException);
+    expect(inventory.moveStock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ batchId: 44n, qtyDelta: 2, movementType: 'CUSTOMER_RETURN' }),
+    );
+    expect(prisma.returnRequest.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 7n, status: 'REQUESTED' },
+      data: expect.objectContaining({ status: 'APPROVED', refundStatus: 'PENDING' }),
+    });
+    expect(prisma.returnRequest.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 7n },
+      data: { creditNoteNo: expect.stringMatching(/^CN\/\d{2}-\d{2}\/00001$/) },
+    });
+    expect(prisma.partyLedger.create).not.toHaveBeenCalled();
+  });
+
+  it('approving a return of an old khata order credits the customer khata', async () => {
+    const { service, prisma } = makeService();
+    prisma.returnRequest.findUnique.mockResolvedValue(
+      request({ resolution: 'REFUND_KHATA', order: { paymentMethod: 'KHATA' } }),
+    );
+    await service.review(7, 1, { status: 'APPROVED' });
+    expect(prisma.partyLedger.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        partyType: 'CUSTOMER',
+        entryType: 'CREDIT',
+        amount: 200,
+        balanceAfter: 300,
+        referenceType: 'RETURN_CREDIT_NOTE',
+      }),
+    });
+  });
+
+  it('replacing a DAMAGED item writes it off without restocking and sends new stock', async () => {
+    const { service, prisma, inventory } = makeService();
+    prisma.returnRequest.findUnique.mockResolvedValue(request({ resolution: 'REPLACEMENT' }));
+    await service.review(7, 1, { status: 'COMPLETED', items: [{ id: 11, condition: 'DAMAGED' }] });
+
+    expect(inventory.moveStock).not.toHaveBeenCalled();
+    expect(prisma.stockMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ movementType: 'DAMAGE_EXPIRED_WRITEOFF', qtyDelta: 0, balanceAfter: 5 }),
+    });
+    expect(inventory.allocateFefo.mock.calls[0][1]).toEqual([{ productId: 2, productName: 'Rice', quantity: 2 }]);
+  });
+
+  it('rejects reviewing an already reviewed return, also when another review wins the race', async () => {
+    const { service, prisma, inventory } = makeService();
+    prisma.returnRequest.findUnique.mockResolvedValue(request({ status: 'APPROVED' }));
+    await expect(service.review(7, 1, { status: 'REJECTED' })).rejects.toThrow(ConflictException);
+
+    prisma.returnRequest.findUnique.mockResolvedValue(request());
+    prisma.returnRequest.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.review(7, 1, { status: 'APPROVED' })).rejects.toThrow(ConflictException);
+    expect(inventory.moveStock).not.toHaveBeenCalled();
   });
 });

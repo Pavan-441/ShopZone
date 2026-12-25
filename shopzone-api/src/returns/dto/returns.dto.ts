@@ -11,7 +11,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-export const RETURN_RESOLUTIONS = ['REFUND_RAZORPAY', 'REFUND_KHATA', 'REPLACEMENT'] as const;
+/** REFUND_ORIGINAL: money back the way it was paid. REFUND_KHATA: only for old orders that were put on khata. */
+export const RETURN_RESOLUTIONS = ['REFUND_ORIGINAL', 'REFUND_KHATA', 'REPLACEMENT'] as const;
 export const RETURN_CONDITIONS = ['SEALED_RESELLABLE', 'DAMAGED', 'EXPIRED'] as const;
 export const REVIEW_STATUSES = ['APPROVED', 'COMPLETED', 'REJECTED'] as const;
 

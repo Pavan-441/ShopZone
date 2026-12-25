@@ -19,6 +19,7 @@ export class SupplierDto {
 
   @IsOptional()
   @IsEmail()
+  @MaxLength(120)
   email?: string;
 
   @IsOptional()
@@ -51,6 +52,7 @@ export class SupplierPaymentDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Payment mode is required' })
+  @MaxLength(20)
   paymentMode!: string;
 
   @IsOptional()

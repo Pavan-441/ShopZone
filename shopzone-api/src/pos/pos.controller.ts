@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Post,
@@ -17,7 +19,14 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
-import { CloseShiftDto, CreatePosBillDto, CreatePosCustomerDto, OpenShiftDto, VoidPosBillDto } from './dto/pos.dto';
+import {
+  CloseShiftDto,
+  CreatePosBillDto,
+  CreatePosCustomerDto,
+  ExchangePosBillDto,
+  OpenShiftDto,
+  VoidPosBillDto,
+} from './dto/pos.dto';
 import { PosService } from './pos.service';
 
 @Controller('pos')
@@ -61,6 +70,15 @@ export class PosController {
     return this.posService.createCustomer(dto, user.storeId ?? 1);
   }
 
+  @Put('customers/:id')
+  updateCustomer(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreatePosCustomerDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.posService.updateCustomer(id, dto, user.storeId ?? 1);
+  }
+
   @Get('bills')
   listBills(@Query('status') status: string | undefined, @Query('shiftId') shiftId: string | undefined, @CurrentUser() user: AuthUser) {
     return this.posService.listBills(status, shiftId ? Number(shiftId) : undefined, user.storeId ?? 1);
@@ -71,9 +89,16 @@ export class PosController {
     return this.posService.getBill(id);
   }
 
+  /** What a bill would cost right now, with the scheme or clearance price of every line. Saves nothing. */
+  @Post('quote')
+  @HttpCode(HttpStatus.OK)
+  quote(@CurrentUser() user: AuthUser, @Body() dto: CreatePosBillDto) {
+    return this.posService.quote(dto, user.storeId ?? 1);
+  }
+
   @Post('bills')
   createBill(@CurrentUser() user: AuthUser, @Body() dto: CreatePosBillDto) {
-    return this.posService.createBill(user.id, dto);
+    return this.posService.createBill(user.id, dto, user.storeId ?? 1);
   }
 
   @Put('bills/:id/complete')
@@ -82,7 +107,7 @@ export class PosController {
     @CurrentUser() user: AuthUser,
     @Body() dto: CreatePosBillDto,
   ) {
-    return this.posService.completeHeldBill(id, user.id, dto);
+    return this.posService.completeHeldBill(id, user.id, dto, user.storeId ?? 1);
   }
 
   @Put('bills/:id')
@@ -100,6 +125,15 @@ export class PosController {
     @CurrentUser() user: AuthUser,
     @Body() dto: VoidPosBillDto,
   ) {
-    return this.posService.voidBill(id, user.id, dto.reason, user.storeId ?? 1);
+    return this.posService.voidBill(id, user.id, dto.reason);
+  }
+
+  @Post('bills/:id/exchange')
+  exchangeBill(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ExchangePosBillDto,
+  ) {
+    return this.posService.exchangeBill(id, user.id, dto, user.storeId ?? 1);
   }
 }

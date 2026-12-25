@@ -51,7 +51,7 @@ Content-Type: application/json
 
 ### Adjust Batch Stock
 # Description: Record a stock adjustment (e.g., DAMAGE, AUDIT, RETURN) on a batch
-# Expected: 200 OK / 201 Created with updated batch and stock movement record
+# Expected: 201 Created with updated batch and stock movement record
 # Dependencies: Valid adminToken (ADMIN, MANAGER, WAREHOUSE)
 POST {{baseUrl}}/inventory/adjust
 Authorization: Bearer {{adminToken}}
@@ -92,3 +92,54 @@ GET {{baseUrl}}/inventory/alerts
 Authorization: Bearer {{adminToken}}
 
 ###
+
+@batchId = replace-with-a-batch-id
+
+### Take Out More Than There Is (refused)
+# Description: A batch cannot go below zero
+# Expected: 400 Bad Request starting "Cannot reduce below 0"
+# Dependencies: Valid adminToken; @batchId
+POST {{baseUrl}}/inventory/adjust
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "batchId": {{batchId}},
+  "qtyDelta": -1000000,
+  "notes": "Test"
+}
+
+###
+
+### Adjust Without a Reason (refused)
+# Description: A reason is required
+# Expected: 400 Bad Request
+# Dependencies: Valid adminToken; @batchId
+POST {{baseUrl}}/inventory/adjust
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "batchId": {{batchId}},
+  "qtyDelta": 1,
+  "notes": ""
+}
+
+###
+
+### Adjust as a Customer (refused)
+# Description: Staff only
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/inventory/adjust
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "batchId": {{batchId}},
+  "qtyDelta": 1,
+  "notes": "Test"
+}
+
+###
+

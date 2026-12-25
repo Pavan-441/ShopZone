@@ -21,6 +21,8 @@ import {
 
 interface RequestLike {
   user?: AuthUser;
+  /** Set here for public routes; read with `@ViewerRole()`. */
+  viewerRole?: AuthUser['role'];
   method: string;
   originalUrl?: string;
   headers: Record<string, string | string[] | undefined>;
@@ -70,6 +72,7 @@ export class StoreContextInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<RequestLike>();
     const identity = this.identify(request);
+    request.viewerRole = identity?.role;
     const storeId = resolveRequestStore(
       identity,
       request.headers['x-store-id'],

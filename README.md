@@ -4,7 +4,9 @@ Full-stack e-commerce & smart retail/wholesale platform: product catalog, guest/
 
 | Layer    | Stack                                        | Folder                         |
 | -------- | -------------------------------------------- | ------------------------------ |
-| Frontend | React 19, Vite, TypeScript                   | [`shopzone-web/`](shopzone-web) |
+| Counter and admin | React 19, Vite, TypeScript          | [`shopzone-web/`](shopzone-web) |
+| Online store | React 19, Vite, TypeScript               | [`online-ordering-system/`](online-ordering-system) |
+| Mobile app (early) | Flutter                            | [`shopzone_app/`](shopzone_app) |
 | Backend  | NestJS, Prisma ORM, JWT + RBAC               | [`shopzone-api/`](shopzone-api) |
 | Database | MySQL 8 (`shopzone_db`)                      | —                              |
 
@@ -13,7 +15,9 @@ Full-stack e-commerce & smart retail/wholesale platform: product catalog, guest/
 ```text
 .
 ├── shopzone-api/       NestJS REST API + Prisma schema & tests
-├── shopzone-web/       Vite + React + TypeScript storefront & admin
+├── shopzone-web/       Vite + React staff app: POS counter, store admin, Super Admin (port 5173)
+├── online-ordering-system/  Vite + React online store for customers (port 5174)
+├── shopzone_app/       Flutter app, mostly planned screens
 └── docs/
     ├── low-level-design-plan.md  ERP + Omnichannel LLD & roadmap (M0-M7)
     ├── requirements.md           Order & checkout feature spec
@@ -34,7 +38,7 @@ Full-stack e-commerce & smart retail/wholesale platform: product catalog, guest/
 cd shopzone-api
 cp .env.example .env   # set DATABASE_URL, JWT_SECRET, Razorpay keys, ADMIN_EMAIL/ADMIN_PASSWORD
 npm install
-npx prisma db push
+npx prisma migrate deploy
 npm run start:dev
 ```
 

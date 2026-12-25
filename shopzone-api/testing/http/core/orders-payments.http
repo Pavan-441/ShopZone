@@ -1,7 +1,7 @@
 ### ============================================================
 ### ORDERS & PAYMENTS
 ### ============================================================
-### Order pricing, placement (COD, Khata, UPI, Razorpay), the order lifecycle, UPI payment review and the
+### Order pricing, placement (COD, UPI, Razorpay), the order lifecycle, UPI payment review and the
 ### Razorpay webhook.
 ### Controllers: orders.controller.ts, payments.controller.ts
 ### ============================================================
@@ -17,7 +17,6 @@
 # Ids of the orders the cases below create. After each "Place Order" case copy the "id" from the response into
 # the matching variable (VS Code REST Client and IntelliJ can also chain it with a response variable).
 @codOrderId = replace-with-order-id
-@khataOrderId = replace-with-order-id
 @upiConfirmOrderId = replace-with-order-id
 @upiRejectOrderId = replace-with-order-id
 @upiShipBlockOrderId = replace-with-order-id
@@ -273,7 +272,7 @@ Content-Type: application/json
 ###
 
 ### ============================================================
-### C. CASH ON DELIVERY, KHATA AND UNSUPPORTED METHODS
+### C. CASH ON DELIVERY AND UNSUPPORTED METHODS
 ### ============================================================
 
 ### C0. Place Order (staff of another store for this customer)
@@ -331,27 +330,10 @@ Content-Type: application/json
 
 ###
 
-### C3. Place Order (Khata)
-# Description: Pay on the customer's Khata (credit) account
-# Expected: 201 Created with paymentMethod "KHATA", paymentStatus "PAID", orderStatus "PROCESSING". Copy `id` into @khataOrderId
-# Dependencies: Valid customerToken for a user with credit limit above the order total; The cart holds items (run "Refill the cart" first: every order case below empties it)
-POST {{baseUrl}}/orders
-Authorization: Bearer {{customerToken}}
-Content-Type: application/json
-
-{
-  "userId": {{customerId}},
-  "shippingAddress": "Flat 402, Green Valley Apartments, Jubilee Hills, Hyderabad, Telangana - 500033",
-  "contactPhone": "9876543210",
-  "paymentMethod": "KHATA"
-}
-
-###
-
-### C4. Place Order (Khata, not enough credit)
-# Description: Pay on Khata when the available credit is below the total
-# Expected: 400 Bad Request starting "Insufficient Khata credit"
-# Dependencies: Valid customerToken for a user with little or no credit; The cart holds items (run "Refill the cart" first: every order case below empties it)
+### C3. Place Order (Khata, refused)
+# Description: Khata is for the shop counter only
+# Expected: 400 Bad Request, "Unsupported payment method: KHATA"; the cart is unchanged
+# Dependencies: Valid customerToken; The cart holds items (run "Refill the cart" first: every order case below empties it)
 POST {{baseUrl}}/orders
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json

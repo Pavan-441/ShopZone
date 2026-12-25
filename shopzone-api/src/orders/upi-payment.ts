@@ -12,6 +12,9 @@
 
 export const UPI_METHOD = 'UPI';
 
+/** Khata is no longer accepted online; orders placed with it earlier still have to be cancelled and returned correctly. */
+export const KHATA_METHOD = 'KHATA';
+
 /** The accepted reference length. Every message, validator and pattern below is built from these two numbers. */
 export const UPI_REFERENCE_MIN_LENGTH = 12;
 export const UPI_REFERENCE_MAX_LENGTH = 22;
@@ -159,14 +162,19 @@ export function upiShippingBlock(
 
 /**
  * The payment status a cancelled order should move to, or `undefined` to leave it alone.
- * Paid orders owe a refund (REFUND_PENDING); an unconfirmed UPI order may have been paid, so it needs a check
+ * A khata order took no money, so cancelling it reverses the debt and nothing is left to refund (REVERSED).
+ * Other paid orders owe a refund (REFUND_PENDING); an unconfirmed UPI order may have been paid, so it needs a check
  * (REFUND_CHECK). Every cancel path (customer, staff, review) goes through this one rule.
  */
 export function paymentStatusAfterCancel(
   order: UpiReviewableOrder,
 ): string | undefined {
   const payment = order.paymentStatus.toUpperCase();
-  if (payment === 'PAID') return 'REFUND_PENDING';
+  if (payment === 'PAID') {
+    return order.paymentMethod.toUpperCase() === KHATA_METHOD
+      ? 'REVERSED'
+      : 'REFUND_PENDING';
+  }
   const unconfirmedUpi =
     order.paymentMethod.toUpperCase() === UPI_METHOD && payment === 'PENDING';
   return unconfirmedUpi ? REFUND_CHECK : undefined;

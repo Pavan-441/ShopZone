@@ -9,14 +9,7 @@ import {
 import { Role } from '../common/enums/role.enum';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { isPlatformAdmin } from '../common/store-scope';
-import {
-  DEFAULT_FEATURE_FLAGS,
-  DEFAULT_ROLE_PERMISSIONS,
-  FeatureFlags,
-  RolePermissions,
-  StaffModuleFlags,
-  StaffRoleKey,
-} from '../settings/settings.service';
+import { parseFlags, parseRolePermissions } from '../settings/module-flags';
 
 @Injectable()
 export class ModuleAccessGuard implements CanActivate {
@@ -25,34 +18,6 @@ export class ModuleAccessGuard implements CanActivate {
     // Guards run before a request's store is set, and this reads the caller's own store's settings by explicit id.
     private readonly prisma: PlatformPrismaService,
   ) {}
-
-  private parseFlags(raw?: string | null): FeatureFlags {
-    if (!raw) return { ...DEFAULT_FEATURE_FLAGS };
-    try {
-      return { ...DEFAULT_FEATURE_FLAGS, ...(JSON.parse(raw) as Partial<FeatureFlags>) };
-    } catch {
-      return { ...DEFAULT_FEATURE_FLAGS };
-    }
-  }
-
-  private parseRolePermissions(raw?: string | null): RolePermissions {
-    const base: RolePermissions = {
-      MANAGER: { ...DEFAULT_ROLE_PERMISSIONS.MANAGER },
-      CASHIER: { ...DEFAULT_ROLE_PERMISSIONS.CASHIER },
-      WAREHOUSE: { ...DEFAULT_ROLE_PERMISSIONS.WAREHOUSE },
-    };
-    if (!raw) return base;
-    try {
-      const parsed = JSON.parse(raw) as Partial<Record<StaffRoleKey, Partial<StaffModuleFlags>>>;
-      return {
-        MANAGER: { ...base.MANAGER, ...(parsed.MANAGER ?? {}) },
-        CASHIER: { ...base.CASHIER, ...(parsed.CASHIER ?? {}) },
-        WAREHOUSE: { ...base.WAREHOUSE, ...(parsed.WAREHOUSE ?? {}) },
-      };
-    } catch {
-      return base;
-    }
-  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const superAdminOnly = this.reflector.getAllAndOverride<boolean>(SUPER_ADMIN_ONLY_KEY, [
@@ -87,7 +52,7 @@ export class ModuleAccessGuard implements CanActivate {
       select: { featureFlagsJson: true, rolePermissionsJson: true },
     });
 
-    const flags = this.parseFlags(settings?.featureFlagsJson);
+    const flags = parseFlags(settings?.featureFlagsJson);
     if (requiredModule !== 'products' && requiredModule !== 'inventory') {
       if (flags[requiredModule] !== true) {
         throw new ForbiddenException(
@@ -113,8 +78,8 @@ export class ModuleAccessGuard implements CanActivate {
           `You do not have permission to access module: ${requiredModule}`,
         );
       }
-      const rolePerms = this.parseRolePermissions(settings?.rolePermissionsJson);
-      if (rolePerms[user.role as StaffRoleKey]?.[requiredModule] === true) {
+      const rolePerms = parseRolePermissions(settings?.rolePermissionsJson);
+      if (rolePerms[user.role][requiredModule] === true) {
         return true;
       }
       throw new ForbiddenException(

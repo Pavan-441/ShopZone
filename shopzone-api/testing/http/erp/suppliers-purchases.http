@@ -183,3 +183,86 @@ Content-Type: application/json
 }
 
 ###
+
+@otherStateSupplierId = replace-with-a-supplier-id-from-another-state
+@productId = replace-with-a-product-id
+@supplierInvoice = replace-with-a-new-invoice-number-each-run
+
+### Bill From Another State
+# Description: Goods from another state carry IGST
+# Expected: 201 Created with igstAmount 18, cgstAmount 0 and sgstAmount 0
+# Dependencies: @otherStateSupplierId, @productId. Adds 1 unit of stock and a payable
+POST {{baseUrl}}/purchases/bills
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": {{otherStateSupplierId}},
+  "supplierBillNo": "{{supplierInvoice}}",
+  "items": [
+    {
+      "productId": {{productId}},
+      "batchNumber": "HTTP-1",
+      "qty": 1,
+      "purchaseRate": 100,
+      "mrp": 150,
+      "sellingPrice": 140,
+      "gstRate": 18
+    }
+  ]
+}
+
+###
+
+### Same Supplier Invoice Twice (refused)
+# Description: One invoice is entered once
+# Expected: 409 Conflict starting "Supplier invoice"; stock and payable unchanged
+# Dependencies: The bill above
+POST {{baseUrl}}/purchases/bills
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "supplierId": {{otherStateSupplierId}},
+  "supplierBillNo": "{{supplierInvoice}}",
+  "items": [
+    {
+      "productId": {{productId}},
+      "batchNumber": "HTTP-1",
+      "qty": 1,
+      "purchaseRate": 100,
+      "mrp": 150,
+      "sellingPrice": 140,
+      "gstRate": 18
+    }
+  ]
+}
+
+###
+
+### Purchase Bill as a Customer (refused)
+# Description: Staff only
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+POST {{baseUrl}}/purchases/bills
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "supplierId": {{otherStateSupplierId}},
+  "supplierBillNo": "X",
+  "items": [
+    {
+      "productId": {{productId}},
+      "batchNumber": "HTTP-1",
+      "qty": 1,
+      "purchaseRate": 100,
+      "mrp": 150,
+      "sellingPrice": 140,
+      "gstRate": 18
+    }
+  ]
+}
+
+###
+

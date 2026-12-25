@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { createHash } from 'crypto';
+import { istMonth, istMonthRange } from '../common/document-numbers';
+import { r2 as round2 } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import { clearancePrice as clearancePriceOf } from '../promos/line-offers';
+import { field, parseJson } from '../settings/module-flags';
 import { PurchasesService } from '../purchases/purchases.service';
-import { CreateDraftPoDto, GenerateEwayBillDto, Gstr2aReconcileDto } from './dto/analytics.dto';
+import { CreateDraftPoDto, PortalNumbersDto, Gstr2aReconcileDto } from './dto/analytics.dto';
 
 export interface ExpiryRescueRule {
   daysLeft: number;
@@ -17,8 +20,28 @@ const DEFAULT_EXPIRY_RESCUE_RULES: ExpiryRescueRule[] = [
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+/** A rule from the store's settings, or null when it is not shaped like one. */
+function toRescueRule(value: unknown): ExpiryRescueRule | null {
+  const daysLeft = field(value, 'daysLeft');
+  const discountPct = field(value, 'discountPct');
+  return typeof daysLeft === 'number' && typeof discountPct === 'number'
+    ? { daysLeft, discountPct }
+    : null;
+}
+
+/**
+ * Town and PIN code for the e-invoice, read from the end of the store's address ("..., Hyderabad, Telangana - 500081").
+ * Null when the address has no PIN: the government form needs the real one, so nothing is guessed.
+ */
+function placeFromAddress(address: string | null): { Loc: string; Pin: number } | null {
+  const pin = /\b([1-9]\d{5})\b(?!.*\b[1-9]\d{5}\b)/.exec(address ?? '');
+  if (!address || !pin) return null;
+  const parts = address
+    .slice(0, pin.index)
+    .split(',')
+    .map((part) => part.replace(/[\s-]+$/, '').trim())
+    .filter(Boolean);
+  return { Loc: parts.at(-2) ?? parts.at(-1) ?? address, Pin: Number(pin[1]) };
 }
 
 @Injectable()
@@ -29,23 +52,14 @@ export class AnalyticsService {
   ) {}
 
   private parseRules(raw?: string | null): ExpiryRescueRule[] {
-    if (!raw) return DEFAULT_EXPIRY_RESCUE_RULES;
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_EXPIRY_RESCUE_RULES;
-      const valid = parsed
-        .filter(
-          (r): r is ExpiryRescueRule =>
-            typeof r === 'object' &&
-            r !== null &&
-            typeof (r as ExpiryRescueRule).daysLeft === 'number' &&
-            typeof (r as ExpiryRescueRule).discountPct === 'number',
-        )
-        .sort((a, b) => a.daysLeft - b.daysLeft);
-      return valid.length > 0 ? valid : DEFAULT_EXPIRY_RESCUE_RULES;
-    } catch {
-      return DEFAULT_EXPIRY_RESCUE_RULES;
-    }
+    const parsed = parseJson(raw);
+    const rules = Array.isArray(parsed)
+      ? parsed
+          .map(toRescueRule)
+          .filter((rule) => rule !== null)
+          .sort((a, b) => a.daysLeft - b.daysLeft)
+      : [];
+    return rules.length > 0 ? rules : DEFAULT_EXPIRY_RESCUE_RULES;
   }
 
   /**
@@ -131,7 +145,7 @@ export class AnalyticsService {
     return batches.map((b) => {
       const originalPrice = round2(b.sellingPrice || b.product.price || 0);
       const clearanceDiscountPct = Number(b.clearanceDiscountPct || 0);
-      const clearancePrice = round2(originalPrice * (1 - clearanceDiscountPct / 100));
+      const clearancePrice = clearancePriceOf(originalPrice, clearanceDiscountPct);
       return {
         batchId: Number(b.id),
         productId: Number(b.productId),
@@ -271,10 +285,10 @@ export class AnalyticsService {
 
   /**
    * P&L Report across Online Orders (non-cancelled) and POS Bills (COMPLETED),
-   * plus expiring-soon inventory value and low-stock product count.
+   * less approved returns, plus expiring-soon inventory value and low-stock product count.
    */
   async getPnlReport(now = new Date(), storeId = 1) {
-    const [orders, posBills, products] = await Promise.all([
+    const [orders, posBills, products, returns] = await Promise.all([
       this.prisma.order.findMany({
         where: { storeId: BigInt(storeId), orderStatus: { not: 'CANCELLED' } },
         include: {
@@ -304,6 +318,7 @@ export class AnalyticsService {
           },
         },
       }),
+      this.approvedReturns(storeId),
     ]);
 
     const categoryMap = new Map<string, { revenue: number; cost: number }>();
@@ -323,6 +338,20 @@ export class AnalyticsService {
         const lineCost = (item.costPriceSnapshot ?? 0) * item.quantity;
         onlineCost += lineCost;
         addCategory(item.product?.category, item.subtotal ?? 0, lineCost);
+      }
+    }
+
+    // Refunds come off revenue. Goods put back on the shelf come off cost; a replacement sent out adds its cost again.
+    for (const ret of returns) {
+      const refunded = ret.resolution === 'REPLACEMENT' ? 0 : 1;
+      for (const item of ret.items) {
+        const sold = ret.order?.orderItems.find((oi) => oi.productId === item.productId);
+        const unitsOnCost = (item.condition === 'SEALED_RESELLABLE' ? -item.qty : 0) + (refunded ? 0 : item.qty);
+        const cost = unitsOnCost * (sold?.costPriceSnapshot ?? 0);
+        const revenue = -item.refundLineAmount * refunded;
+        onlineRevenue += revenue;
+        onlineCost += cost;
+        addCategory(sold?.product.category, revenue, cost);
       }
     }
 
@@ -384,29 +413,34 @@ export class AnalyticsService {
     };
   }
 
+  /** Approved or completed returns of online orders (optionally by approval date), with the order lines they came from. */
+  private approvedReturns(storeId: number, resolvedAt?: { gte: Date; lt: Date }) {
+    return this.prisma.returnRequest.findMany({
+      where: {
+        storeId: BigInt(storeId),
+        status: { in: ['APPROVED', 'COMPLETED'] },
+        order: { orderStatus: { not: 'CANCELLED' } },
+        ...(resolvedAt ? { resolvedAt, creditNoteNo: { not: null } } : {}),
+      },
+      include: {
+        items: true,
+        order: { include: { orderItems: { include: { product: { select: { category: true } } } } } },
+      },
+      orderBy: { resolvedAt: 'asc' },
+    });
+  }
+
   /**
-   * GST Summary (GSTR-1/3B ready) for a given YYYY-MM month (defaults to current month).
+   * GST Summary (GSTR-1/3B ready) for a given YYYY-MM month in Indian time (defaults to the
+   * current month). Credit notes are negative rows in the month they were issued.
    */
   async getGstReport(month?: string, storeId = 1) {
-    const targetMonth =
-      month && month.trim()
-        ? month.trim()
-        : `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, '0')}`;
+    const targetMonth = month?.trim() || istMonth();
+    const range = istMonthRange(targetMonth);
+    if (!range) throw new BadRequestException('month must be in YYYY-MM format, 01 to 12');
+    const { start, end } = range;
 
-    const match = /^(\d{4})-(\d{2})$/.exec(targetMonth);
-    if (!match) {
-      throw new BadRequestException('month must be in YYYY-MM format');
-    }
-    const year = Number(match[1]);
-    const mon = Number(match[2]);
-    if (mon < 1 || mon > 12) {
-      throw new BadRequestException('month must be between 01 and 12');
-    }
-
-    const start = new Date(Date.UTC(year, mon - 1, 1, 0, 0, 0));
-    const end = new Date(Date.UTC(year, mon, 1, 0, 0, 0));
-
-    const [orders, posBills] = await Promise.all([
+    const [orders, posBills, creditNotes] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           storeId: BigInt(storeId),
@@ -423,11 +457,12 @@ export class AnalyticsService {
         },
         orderBy: { createdAt: 'asc' },
       }),
+      this.approvedReturns(storeId, { gte: start, lt: end }),
     ]);
 
     type GstRow = {
       id: number;
-      source: 'ONLINE' | 'POS';
+      source: 'ONLINE' | 'POS' | 'CREDIT_NOTE';
       invoiceNumber: string;
       date: string;
       buyerGstin: string | null;
@@ -495,6 +530,36 @@ export class AnalyticsService {
       });
     }
 
+    for (const note of creditNotes) {
+      const { order } = note;
+      if (!order) continue;
+      const tax = round2(
+        note.items.reduce((sum, item) => {
+          const sold = order.orderItems.find((oi) => oi.productId === item.productId);
+          return sum + (sold ? (sold.taxAmount * item.qty) / sold.quantity : 0);
+        }, 0),
+      );
+      const interState = order.igstAmount > 0;
+      const cgst = interState ? 0 : round2(tax / 2);
+      rows.push({
+        id: Number(note.id),
+        source: 'CREDIT_NOTE',
+        invoiceNumber: note.creditNoteNo ?? note.returnNumber,
+        date: (note.resolvedAt ?? note.createdAt).toISOString(),
+        buyerGstin: order.buyerGstin,
+        placeOfSupply: order.placeOfSupplyStateCode,
+        taxableAmount: round2(tax - note.refundAmount),
+        cgstAmount: round2(-cgst),
+        sgstAmount: interState ? 0 : round2(cgst - tax),
+        igstAmount: interState ? -tax : 0,
+        totalTax: -tax,
+        totalAmount: -note.refundAmount,
+        irn: null,
+        ackNo: null,
+        ewayBillNo: null,
+      });
+    }
+
     rows.sort((a, b) => a.date.localeCompare(b.date));
 
     const totalTaxable = round2(rows.reduce((s, r) => s + r.taxableAmount, 0));
@@ -508,6 +573,7 @@ export class AnalyticsService {
       month: targetMonth,
       orderCount: orders.length,
       posBillCount: posBills.length,
+      creditNoteCount: creditNotes.length,
       totalTaxable,
       totalCgst,
       totalSgst,
@@ -605,8 +671,8 @@ export class AnalyticsService {
    * and Sales Vouchers (Online + POS), filterable by date range and partyType.
    */
   async getLedgerBook(from?: string, to?: string, partyType?: string, storeId = 1) {
-    const startDate = from ? new Date(`${from}T00:00:00.000Z`) : undefined;
-    const endDate = to ? new Date(`${to}T23:59:59.999Z`) : undefined;
+    const startDate = from ? new Date(`${from}T00:00:00.000+05:30`) : undefined;
+    const endDate = to ? new Date(`${to}T23:59:59.999+05:30`) : undefined;
     const dateFilter =
       startDate || endDate
         ? {
@@ -744,20 +810,29 @@ export class AnalyticsService {
   }
 
   private formatNicDate(date: Date): string {
-    const dd = String(date.getUTCDate()).padStart(2, '0');
-    const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const yyyy = date.getUTCFullYear();
-    return `${dd}/${mm}/${yyyy}`;
+    const ist = new Date(date.getTime() + 330 * 60_000);
+    const dd = String(ist.getUTCDate()).padStart(2, '0');
+    const mm = String(ist.getUTCMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${ist.getUTCFullYear()}`;
   }
 
   /**
-   * Builds NIC E-Invoice v1.1 JSON payload for an Order or POS Bill, including E-Way Bill details when > Rs.50,000.
+   * Builds NIC E-Invoice v1.1 JSON payload for an Order or POS Bill, to upload to the government portal.
+   * The seller's GSTIN and PIN code come from the store's own settings; without them there is no export, because a made-up
+   * value would produce a document in someone else's name.
    */
   async getEinvoiceJson(source: string, id: number) {
     const kind = this.normalizeInvoiceSource(source);
     const store = await this.prisma.storeSettings.findFirst();
     const sellerState = store?.stateCode || '36';
-    const sellerGstin = store?.gstin || '36AABCS1429B1ZB';
+    const sellerGstin = store?.gstin?.trim();
+    if (!sellerGstin) {
+      throw new BadRequestException('Add your GSTIN in Settings before exporting an e-invoice');
+    }
+    const sellerPlace = placeFromAddress(store?.address ?? null);
+    if (!sellerPlace) {
+      throw new BadRequestException('Add the 6-digit PIN code to the store address in Settings before exporting an e-invoice');
+    }
     const sellerLegalName = store?.legalName || store?.storeName || 'ShopZone Retail Pvt Ltd';
 
     if (kind === 'ORDER') {
@@ -797,7 +872,7 @@ export class AnalyticsService {
           SlNo: String(idx + 1),
           PrdDesc: item.productName,
           IsServc: 'N',
-          HsnCd: item.hsnCode || item.product?.hsnCode || '21069099',
+          HsnCd: item.hsnCode || item.product?.hsnCode || '',
           Qty: qty,
           Unit: (item.product?.unit || 'PCS').toUpperCase(),
           UnitPrice: unitPrice,
@@ -832,9 +907,8 @@ export class AnalyticsService {
         SellerDtls: {
           Gstin: sellerGstin,
           LglNm: sellerLegalName,
-          Addr1: store?.address || 'Hyderabad',
-          Loc: 'Hyderabad',
-          Pin: 500001,
+          Addr1: store?.address ?? '',
+          ...sellerPlace,
           Stcd: sellerState,
         },
         BuyerDtls: {
@@ -900,7 +974,7 @@ export class AnalyticsService {
         SlNo: String(idx + 1),
         PrdDesc: item.productName,
         IsServc: 'N',
-        HsnCd: item.hsnCode || item.product?.hsnCode || '21069099',
+        HsnCd: item.hsnCode || item.product?.hsnCode || '',
         Qty: qty,
         Unit: (item.product?.unit || 'PCS').toUpperCase(),
         UnitPrice: unitPrice,
@@ -935,9 +1009,8 @@ export class AnalyticsService {
       SellerDtls: {
         Gstin: sellerGstin,
         LglNm: sellerLegalName,
-        Addr1: store?.address || 'Hyderabad',
-        Loc: 'Hyderabad',
-        Pin: 500001,
+        Addr1: store?.address ?? '',
+        ...sellerPlace,
         Stcd: sellerState,
       },
       BuyerDtls: {
@@ -969,80 +1042,45 @@ export class AnalyticsService {
   }
 
   /**
-   * Generates & persists IRN (SHA-256), AckNo, and E-Way Bill No (when > Rs.50,000 or transport details supplied).
+   * Saves the IRN, acknowledgement and e-way bill numbers that the government portal gave for an invoice. The app is not
+   * connected to the portal, so it never produces these numbers itself: staff copy them in. Only the given fields change.
    */
-  async generateEwayAndIrn(source: string, id: number, dto?: GenerateEwayBillDto) {
+  async savePortalNumbers(source: string, id: number, dto: PortalNumbersDto) {
     const kind = this.normalizeInvoiceSource(source);
-    const store = await this.prisma.storeSettings.findFirst();
-    const sellerGstin = store?.gstin || '36AABCS1429B1ZB';
-
-    if (kind === 'ORDER') {
-      const order = await this.prisma.order.findUnique({ where: { id: BigInt(id) } });
-      if (!order) throw new NotFoundException(`Order #${id} not found`);
-
-      const invoiceNumber = order.orderNumber || `ORD-${order.id}`;
-      const totalAmount = round2(order.totalAmount ?? 0);
-      const irn =
-        order.irn ||
-        createHash('sha256')
-          .update(`${sellerGstin}|${invoiceNumber}|${order.orderDate.toISOString()}|${totalAmount}`)
-          .digest('hex');
-      const ackNo = order.ackNo || `11${Date.now().toString().slice(-10)}`;
-      const needsEway = totalAmount > 50000 || Boolean(dto?.vehicleNo?.trim()) || dto?.transportDistanceKm !== undefined;
-      const ewayBillNo = order.ewayBillNo || (needsEway ? `EWB${Date.now().toString().slice(-9)}` : null);
-      const vehicleNo = dto?.vehicleNo?.trim() ? dto.vehicleNo.trim().toUpperCase() : order.vehicleNo ?? null;
-      const transportDistanceKm = dto?.transportDistanceKm ?? order.transportDistanceKm ?? null;
-
-      const updated = await this.prisma.order.update({
-        where: { id: order.id },
-        data: { irn, ackNo, ewayBillNo, vehicleNo, transportDistanceKm },
-      });
-
-      return {
-        source: 'ORDER',
-        id: Number(updated.id),
-        invoiceNumber,
-        totalAmount,
-        ewayBillRequired: totalAmount > 50000,
-        irn: updated.irn,
-        ackNo: updated.ackNo,
-        ewayBillNo: updated.ewayBillNo,
-        vehicleNo: updated.vehicleNo,
-        transportDistanceKm: updated.transportDistanceKm,
-      };
-    }
-
-    const bill = await this.prisma.posBill.findUnique({ where: { id: BigInt(id) } });
-    if (!bill) throw new NotFoundException(`POS Bill #${id} not found`);
-
-    const totalAmount = round2(bill.totalAmount ?? 0);
-    const irn =
-      bill.irn ||
-      createHash('sha256')
-        .update(`${sellerGstin}|${bill.billNumber}|${bill.createdAt.toISOString()}|${totalAmount}`)
-        .digest('hex');
-    const ackNo = bill.ackNo || `11${Date.now().toString().slice(-10)}`;
-    const needsEway = totalAmount > 50000 || Boolean(dto?.vehicleNo?.trim()) || dto?.transportDistanceKm !== undefined;
-    const ewayBillNo = bill.ewayBillNo || (needsEway ? `EWB${Date.now().toString().slice(-9)}` : null);
-    const vehicleNo = dto?.vehicleNo?.trim() ? dto.vehicleNo.trim().toUpperCase() : bill.vehicleNo ?? null;
-    const transportDistanceKm = dto?.transportDistanceKm ?? bill.transportDistanceKm ?? null;
-
-    const updated = await this.prisma.posBill.update({
-      where: { id: bill.id },
-      data: { irn, ackNo, ewayBillNo, vehicleNo, transportDistanceKm },
-    });
-
+    const data = {
+      ...(dto.irn !== undefined ? { irn: dto.irn.trim().toLowerCase() || null } : {}),
+      ...(dto.ackNo !== undefined ? { ackNo: dto.ackNo.trim() || null } : {}),
+      ...(dto.ewayBillNo !== undefined ? { ewayBillNo: dto.ewayBillNo.trim() || null } : {}),
+      ...(dto.vehicleNo !== undefined ? { vehicleNo: dto.vehicleNo.trim().toUpperCase() || null } : {}),
+      ...(dto.transportDistanceKm !== undefined ? { transportDistanceKm: dto.transportDistanceKm } : {}),
+    };
+    if (Object.keys(data).length === 0) throw new BadRequestException('Enter at least one number to save');
+    const numbers = {
+      irn: true,
+      ackNo: true,
+      ewayBillNo: true,
+      vehicleNo: true,
+      transportDistanceKm: true,
+      totalAmount: true,
+    } as const;
+    const where = { id: BigInt(id) };
+    const saved =
+      kind === 'ORDER'
+        ? await this.prisma.order.update({ where, data, select: { ...numbers, orderNumber: true } })
+        : await this.prisma.posBill.update({ where, data, select: { ...numbers, billNumber: true } });
+    const invoiceNumber = 'billNumber' in saved ? saved.billNumber : (saved.orderNumber ?? `ORD-${id}`);
+    const { irn, ackNo, ewayBillNo, vehicleNo, transportDistanceKm, totalAmount } = saved;
     return {
-      source: 'POS',
-      id: Number(updated.id),
-      invoiceNumber: updated.billNumber,
+      source: kind,
+      id,
+      invoiceNumber,
       totalAmount,
       ewayBillRequired: totalAmount > 50000,
-      irn: updated.irn,
-      ackNo: updated.ackNo,
-      ewayBillNo: updated.ewayBillNo,
-      vehicleNo: updated.vehicleNo,
-      transportDistanceKm: updated.transportDistanceKm,
+      irn,
+      ackNo,
+      ewayBillNo,
+      vehicleNo,
+      transportDistanceKm,
     };
   }
 
@@ -1052,15 +1090,9 @@ export class AnalyticsService {
   async reconcileGstr2a(dto: Gstr2aReconcileDto, storeId = 1) {
     let billDateFilter: { gte: Date; lt: Date } | undefined;
     if (dto.month?.trim()) {
-      const match = /^(\d{4})-(\d{2})$/.exec(dto.month.trim());
-      if (!match) throw new BadRequestException('month must be in YYYY-MM format');
-      const year = Number(match[1]);
-      const mon = Number(match[2]);
-      if (mon < 1 || mon > 12) throw new BadRequestException('month must be between 01 and 12');
-      billDateFilter = {
-        gte: new Date(Date.UTC(year, mon - 1, 1, 0, 0, 0)),
-        lt: new Date(Date.UTC(year, mon, 1, 0, 0, 0)),
-      };
+      const range = istMonthRange(dto.month);
+      if (!range) throw new BadRequestException('month must be in YYYY-MM format, 01 to 12');
+      billDateFilter = { gte: range.start, lt: range.end };
     }
 
     const purchaseBills = await this.prisma.purchaseBill.findMany({
@@ -1207,6 +1239,125 @@ export class AnalyticsService {
         atRiskItc,
       },
       rows,
+    };
+  }
+
+  async getOwnerOverview(storeId = 1, days = 7) {
+    const safeDays = [1, 7, 30].includes(days) ? days : 7;
+    const since = new Date();
+    since.setHours(0, 0, 0, 0);
+    if (safeDays > 1) {
+      since.setDate(since.getDate() - (safeDays - 1));
+    }
+
+    const [openShiftsRaw, closedShiftsRaw, voidedBills, periodBills, periodOrders, recentLogins, store] =
+      await Promise.all([
+        this.prisma.posShift.findMany({
+          where: { storeId: BigInt(storeId), status: 'OPEN' },
+          include: {
+            cashier: { select: { id: true, name: true, email: true, role: true } },
+            bills: {
+              where: { status: 'COMPLETED' },
+              include: { payments: true },
+            },
+          },
+          orderBy: { openedAt: 'desc' },
+        }),
+        this.prisma.posShift.findMany({
+          where: { storeId: BigInt(storeId), status: 'CLOSED' },
+          include: { cashier: { select: { id: true, name: true } } },
+          orderBy: { closedAt: 'desc' },
+          take: 5,
+        }),
+        this.prisma.posBill.findMany({
+          where: { storeId: BigInt(storeId), status: 'VOIDED', createdAt: { gte: since } },
+          select: { id: true, billNumber: true, totalAmount: true, notes: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        }),
+        this.prisma.posBill.findMany({
+          where: { storeId: BigInt(storeId), status: 'COMPLETED', createdAt: { gte: since } },
+          select: { totalAmount: true },
+        }),
+        this.prisma.order.findMany({
+          where: { storeId: BigInt(storeId), orderStatus: { not: 'CANCELLED' }, orderDate: { gte: since } },
+          select: { totalAmount: true },
+        }),
+        this.prisma.auditLog.findMany({
+          where: { storeId: BigInt(storeId), entityType: 'AUTH' },
+          orderBy: { createdAt: 'desc' },
+          take: 8,
+        }),
+        this.prisma.storeSettings.findUnique({
+          where: { id: BigInt(storeId) },
+          select: { subscriptionPlan: true, monthlyRent: true, planExpiresAt: true, rentStatus: true },
+        }),
+      ]);
+
+    const openShifts = openShiftsRaw.map((s) => {
+      let cashSales = 0;
+      let upiSales = 0;
+      let cardSales = 0;
+      for (const b of s.bills) {
+        for (const p of b.payments) {
+          if (p.method === 'CASH') cashSales += p.amount;
+          else if (p.method === 'UPI') upiSales += p.amount;
+          else if (p.method === 'CARD') cardSales += p.amount;
+        }
+      }
+      const totalSales = round2(s.bills.reduce((sum, b) => sum + b.totalAmount, 0));
+      return {
+        id: Number(s.id),
+        cashierName: s.cashier?.name || 'Staff',
+        cashierRole: s.cashier?.role || 'CASHIER',
+        openedAt: s.openedAt,
+        openingCash: round2(s.openingCash),
+        billCount: s.bills.length,
+        cashSales: round2(cashSales),
+        upiSales: round2(upiSales),
+        cardSales: round2(cardSales),
+        totalSales,
+      };
+    });
+
+    const recentClosedShifts = closedShiftsRaw.map((s) => ({
+      id: Number(s.id),
+      cashierName: s.cashier?.name || 'Staff',
+      closedAt: s.closedAt,
+      expectedCash: round2(s.expectedCash ?? 0),
+      actualCash: round2(s.actualCash ?? 0),
+      variance: round2((s.actualCash ?? 0) - (s.expectedCash ?? 0)),
+    }));
+
+    const posRevenue = round2(periodBills.reduce((s, b) => s + b.totalAmount, 0));
+    const onlineRevenue = round2(periodOrders.reduce((s, o) => s + o.totalAmount, 0));
+
+    return {
+      days: safeDays,
+      periodSummary: {
+        posRevenue,
+        posBills: periodBills.length,
+        onlineRevenue,
+        onlineOrders: periodOrders.length,
+        totalRevenue: round2(posRevenue + onlineRevenue),
+      },
+      openShifts,
+      recentClosedShifts,
+      voidedBills: voidedBills.map((v) => ({ ...v, id: Number(v.id) })),
+      recentLogins: recentLogins.map((l) => ({
+        id: Number(l.id),
+        action: l.action,
+        email: l.entityId,
+        createdAt: l.createdAt,
+      })),
+      subscription: store
+        ? {
+            plan: store.subscriptionPlan,
+            monthlyRent: store.monthlyRent,
+            planExpiresAt: store.planExpiresAt,
+            rentStatus: store.rentStatus,
+          }
+        : null,
     };
   }
 }

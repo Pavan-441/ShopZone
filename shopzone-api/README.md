@@ -130,17 +130,32 @@ rows. Stores are created by the platform owner with `POST /tenants`.
   purchase order, ...) must be checked against the current store first: use `assertRecordsInStore`
   (`src/common/store-refs.ts`). The scoped client filters queries and fills in `store_id`, but it does not look inside the
   data being written.
-- Raw SQL is not rewritten by the scoped client. The only raw query (stock locking in `inventory.service.ts`) filters on
-  `store_id` itself; do the same in any new one.
+- Raw SQL is not rewritten by the scoped client. The raw queries (row locks for stock, POS bills, orders and khata, and the
+  document counters) all filter on `store_id` themselves; do the same in any new one.
 - Order, purchase-order, purchase-bill, POS-bill and return numbers, SKUs, barcodes, coupon codes and emails are unique
   within a store, not across stores. Payment ids and Razorpay order ids stay unique across all stores.
 
 The cases in `testing/http/core/store-isolation.http` check these rules over HTTP.
 
-## Upgrading an existing database
+## Database changes (migrations)
 
-The schema is applied with `npx prisma db push`. Before pushing a version that adds unique indexes to
-`orders.payment_id` and `orders.razorpay_order_id`, check the live data for duplicates, because the push fails
+The schema is applied with migrations in `prisma/migrations`, never with `db push`:
+
+- **New database:** `npx prisma migrate deploy` creates every table.
+- **Database made earlier with `db push`:** it already matches `0_init`, so record that once with
+  `npx prisma migrate resolve --applied 0_init`, then run `npx prisma migrate deploy`.
+- **Changing the schema:** edit `schema.prisma`, then create a migration with
+  `npx prisma migrate dev --create-only --name <what-changed>`, read the SQL it wrote, and apply it with
+  `npx prisma migrate deploy`. Commit the migration folder with the schema change.
+- `npx prisma migrate status` shows whether a database is behind.
+
+Prisma always reports `addresses.is_default` as different (MySQL writes its `false` default as `b'0'`); the column is
+correct and the difference can be ignored.
+
+## Upgrading a database from before the migrations
+
+These notes are for databases older than `0_init`. Before applying a version that adds unique indexes to
+`orders.payment_id` and `orders.razorpay_order_id`, check the live data for duplicates, because the change fails
 (and blocks the deploy) if any exist:
 
 ```sql
@@ -149,10 +164,53 @@ SELECT razorpay_order_id, COUNT(*) AS n FROM orders WHERE razorpay_order_id IS N
 ```
 
 Both queries should return no rows. For a duplicate, keep the real payment's id and give each extra order a unique
-one (for example `LEGACY-<order id>`) before pushing. Back up the database first.
+one (for example `LEGACY-<order id>`) before applying it. Back up the database first.
 
 **Moving to per-store data isolation.** The same upgrade adds `store_id` to `purchase_orders`, `purchase_bills` and
 `stock_movements` and turns the unique indexes on emails, SKUs, barcodes, coupon codes and document numbers into
-per-store ones. After `npx prisma db push`, run `prisma/backfill-store-ids.sql` once so rows that already belong to stores
+per-store ones. After applying that version, run `prisma/backfill-store-ids.sql` once so rows that already belong to stores
 other than the first are not left counted as store 1's (the new column defaults to 1). Its closing queries must all
 return 0.
+
+## Rules for money, stock and sign-in
+
+- **Balances and stock** change only through `postCustomerLedger` (`src/common/customer-ledger.ts`) and
+  `InventoryService.moveStock`: one atomic update plus its ledger or movement line. Never read a balance, add to it and
+  write it back.
+- **A status change** (void, review, cancel, completing a held bill) must win a row lock or a conditional update first, so
+  two people acting at once cannot both do it.
+- **POS bills** get a GST number only when they complete; a held bill is `HOLD-...`. Header figures are always worked out
+  from the lines. Payments store what was applied (`amount`) and the cash handed over (`tenderedAmount`).
+- **Offers:** the best single scheme or clearance price per line (`src/promos/line-offers.ts`) is used by the online quote,
+  online orders and POS bills. The POS screen shows it through `POST /pos/quote`.
+- **Khata** exists only at the counter and has no credit limit. Cashiers record receipts, capped at what is owed; only a
+  Manager or Admin can adjust a balance.
+- **Sign-in:** `JWT_SECRET` must be your own (see `.env.example`). Tries are counted before the password or PIN is checked.
+  Changing a password signs that account out everywhere (`token_version`).
+- **E-invoice and e-way numbers** come from the government portal and are typed in; the API never makes them.
+- **Opening stock** is never invented at start-up. `node prisma/backfill-opening-stock.js --store <id> --qty <n>` lists what
+  a one-off backfill would do; add `--apply` to write it.
+- **Store addresses** (`/s/<slug>`) match the `slug` column only. An unknown address is a 404.
+
+## Product pictures
+
+Pictures are uploaded, not linked: `PUT /products/:id/image` with `{ "dataBase64": "..." }` (JPEG, PNG or WebP, at most
+100 KB once decoded; the type is read from the file's own bytes and SVG is refused). They are stored in the
+`product_images` table, one per product, and the product's `imageUrl` becomes `/products/:id/image?v=<version>`, which
+anyone can load (the storefront's `<img>` cannot send a login or a store header; a product id is unique across stores).
+`DELETE /products/:id/image` removes it. `imageUrl` sent to create or update a product is ignored.
+
+The admin screen shrinks any photo in the browser before uploading, so staff can pick an ordinary phone photo.
+Pictures saved earlier as web addresses keep working until a picture is uploaded for that product.
+
+## Email
+
+Password-reset codes are sent by email. Each store's emails come from its **location email** when the Super Admin has
+saved that mailbox (Tenants, Edit store, Location mailbox: server, port and app password; the password is stored
+encrypted with `MAIL_SECRET_KEY` and never returned). Stores without a saved mailbox use the platform account from
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`; the email shows the store's name and replies go to
+the location email. **Send test email** in the same dialog checks that a store's mail works.
+
+No paid provider is needed: Gmail with an app password (smtp.gmail.com, port 465) or the free tier of Brevo, Resend or
+Mailjet is enough for reset codes. With nothing configured, `OTP_WEBHOOK_URL` is used if set; otherwise development
+servers print the code in the log and production logs that it was not delivered.

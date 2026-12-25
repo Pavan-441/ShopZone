@@ -1,3 +1,4 @@
+import { runInStore } from '../common/store-context';
 import { AuditService } from './audit.service';
 
 describe('AuditService', () => {
@@ -20,15 +21,17 @@ describe('AuditService', () => {
   it('logs an audit entry with serialized BigInt payloads', async () => {
     createMock.mockResolvedValue({ id: BigInt(1), action: 'PRODUCT_UPDATE' });
 
-    await service.log({
-      actorId: 10,
-      actorRole: 'ADMIN',
-      action: 'PRODUCT_UPDATE',
-      entityType: 'PRODUCT',
-      entityId: BigInt(5),
-      before: { id: BigInt(5), price: 100 },
-      after: { id: BigInt(5), price: 120 },
-    });
+    await runInStore(1, () =>
+      service.log({
+        actorId: 10,
+        actorRole: 'ADMIN',
+        action: 'PRODUCT_UPDATE',
+        entityType: 'PRODUCT',
+        entityId: BigInt(5),
+        before: { id: BigInt(5), price: 100 },
+        after: { id: BigInt(5), price: 120 },
+      }),
+    );
 
     expect(createMock).toHaveBeenCalledWith({
       data: {

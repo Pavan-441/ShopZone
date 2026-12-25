@@ -1,16 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { SESSION_ENDED_EVENT } from '../core/api';
 import type { LoginResponse } from '../core/api';
 import type { AdminSession, SessionUser } from '../core/models';
 
 const USER_KEYS = ['isLoggedIn', 'userId', 'userName', 'userEmail', 'userRole', 'userStoreId', 'cartId', 'userToken'];
+const BOUND_KEYS = ['boundStoreId', 'boundStoreName', 'boundStoreEmail', 'boundLocationToken'];
 const ADMIN_KEYS = [
   'isAdminLoggedIn',
   'adminEmail',
+  'adminName',
   'adminRole',
   'adminStoreId',
   'adminCustomRoleId',
   'adminCustomRoleName',
   'adminCustomRolePerms',
+  'adminPortal',
   'adminToken',
 ];
 
@@ -21,11 +25,13 @@ function readUser(): SessionUser | null {
   const email = localStorage.getItem('userEmail');
   if (localStorage.getItem('isLoggedIn') !== 'true' || !token || !id || !name || !email) return null;
   const cartId = Number(localStorage.getItem('cartId'));
+  const storeId = Number(localStorage.getItem('userStoreId'));
   return {
     id,
     name,
     email,
     role: localStorage.getItem('userRole') || 'CUSTOMER',
+    storeId: Number.isFinite(storeId) && storeId > 0 ? storeId : undefined,
     cartId: cartId || undefined,
     token,
   };
@@ -48,8 +54,10 @@ function readAdmin(): AdminSession | null {
   const rawCrId = localStorage.getItem('adminCustomRoleId');
   return {
     email,
+    name: localStorage.getItem('adminName') || undefined,
     role: localStorage.getItem('adminRole') || 'ADMIN',
     storeId,
+    portal: (localStorage.getItem('adminPortal') as AdminSession['portal']) || 'admin',
     customRoleId: rawCrId ? Number(rawCrId) : null,
     customRoleName: localStorage.getItem('adminCustomRoleName') || null,
     customRolePermissions,
@@ -57,9 +65,32 @@ function readAdmin(): AdminSession | null {
   };
 }
 
+export interface BoundLocation {
+  storeId: number;
+  storeName: string;
+  email?: string;
+  /** Proof from the server that this counter was activated; sent with every PIN. */
+  token: string;
+}
+
+function readBoundLocation(): BoundLocation | null {
+  const rawId = localStorage.getItem('boundStoreId');
+  const storeId = Number(rawId);
+  const token = localStorage.getItem('boundLocationToken');
+  // Counters activated before location tokens existed have to be activated again.
+  if (!rawId || !Number.isFinite(storeId) || storeId <= 0 || !token) return null;
+  return {
+    token,
+    storeId,
+    storeName: localStorage.getItem('boundStoreName') || `Store #${storeId}`,
+    email: localStorage.getItem('boundStoreEmail') || undefined,
+  };
+}
+
 interface AuthContextValue {
   user: SessionUser | null;
   admin: AdminSession | null;
+  boundLocation: BoundLocation | null;
   isLoggedIn: boolean;
   isAdmin: boolean;
   loginPrompt: number;
@@ -67,7 +98,9 @@ interface AuthContextValue {
   updateProfile: (name: string, email: string) => void;
   promptLogin: () => void;
   logout: () => void;
-  startAdminSession: (res: LoginResponse) => void;
+  bindLocation: (storeId: number, storeName: string, token: string, email?: string) => void;
+  clearBoundLocation: () => void;
+  startAdminSession: (res: LoginResponse, portal?: AdminSession['portal']) => void;
   logoutAdmin: () => void;
 }
 
@@ -76,12 +109,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(() => readUser());
   const [admin, setAdmin] = useState<AdminSession | null>(() => readAdmin());
+  const [boundLocation, setBoundLocation] = useState<BoundLocation | null>(() => readBoundLocation());
   const [loginPrompt, setLoginPrompt] = useState(0);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === null || USER_KEYS.includes(e.key)) setUser(readUser());
       if (e.key === null || ADMIN_KEYS.includes(e.key)) setAdmin(readAdmin());
+      if (e.key === null || BOUND_KEYS.includes(e.key)) setBoundLocation(readBoundLocation());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -94,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       name: res.name,
       email: res.email || fallbackEmail,
       role: res.role || 'CUSTOMER',
+      storeId: res.storeId ?? 1,
       cartId: res.cartId,
       token: res.accessToken,
     };
@@ -122,12 +158,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const startAdminSession = useCallback((res: LoginResponse) => {
+  const startAdminSession = useCallback((res: LoginResponse, portal: AdminSession['portal'] = 'admin') => {
     const storeId = res.storeId ?? 1;
+    const identity = res.email || res.name || 'Staff';
     localStorage.setItem('isAdminLoggedIn', 'true');
-    localStorage.setItem('adminEmail', res.email);
+    localStorage.setItem('adminEmail', identity);
+    localStorage.setItem('adminName', res.name || identity);
     localStorage.setItem('adminRole', res.role || 'ADMIN');
     localStorage.setItem('adminStoreId', String(storeId));
+    localStorage.setItem('adminPortal', portal || 'admin');
     if (res.customRoleId) {
       localStorage.setItem('adminCustomRoleId', String(res.customRoleId));
     } else {
@@ -146,8 +185,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('adminToken', res.accessToken);
     setAdmin({
       email: res.email,
+      name: res.name || identity,
       role: res.role || 'ADMIN',
       storeId,
+      portal: portal || 'admin',
       customRoleId: res.customRoleId ?? null,
       customRoleName: res.customRoleName ?? null,
       customRolePermissions: res.customRolePermissions ?? null,
@@ -155,7 +196,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const bindLocation = useCallback((storeId: number, storeName: string, token: string, email?: string) => {
+    localStorage.setItem('boundStoreId', String(storeId));
+    localStorage.setItem('boundStoreName', storeName);
+    localStorage.setItem('boundLocationToken', token);
+    if (email) localStorage.setItem('boundStoreEmail', email);
+    else localStorage.removeItem('boundStoreEmail');
+    setBoundLocation({ storeId, storeName, email, token });
+  }, []);
+
   const logoutAdmin = useCallback(() => {
+    ADMIN_KEYS.forEach((k) => localStorage.removeItem(k));
+    setAdmin(null);
+  }, []);
+
+  useEffect(() => {
+    const onEnded = (e: Event) => {
+      if (e instanceof CustomEvent && e.detail === 'admin') logoutAdmin();
+    };
+    window.addEventListener(SESSION_ENDED_EVENT, onEnded);
+    return () => window.removeEventListener(SESSION_ENDED_EVENT, onEnded);
+  }, [logoutAdmin]);
+
+  const clearBoundLocation = useCallback(() => {
+    BOUND_KEYS.forEach((k) => localStorage.removeItem(k));
+    setBoundLocation(null);
     ADMIN_KEYS.forEach((k) => localStorage.removeItem(k));
     setAdmin(null);
   }, []);
@@ -165,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         admin,
+        boundLocation,
         isLoggedIn: user !== null,
         isAdmin: admin !== null,
         loginPrompt,
@@ -172,6 +238,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateProfile,
         promptLogin,
         logout,
+        bindLocation,
+        clearBoundLocation,
         startAdminSession,
         logoutAdmin,
       }}

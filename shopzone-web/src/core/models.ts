@@ -151,8 +151,10 @@ export interface SessionUser {
 
 export interface AdminSession {
   email: string;
+  name?: string;
   role: string;
   storeId?: number;
+  portal?: 'super-admin' | 'admin' | 'pos';
   customRoleId?: number | null;
   customRoleName?: string | null;
   customRolePermissions?: Partial<StaffModuleFlags> | null;
@@ -182,10 +184,11 @@ export interface CustomRole {
 export interface StaffMember {
   id: number;
   name: string;
-  email: string;
+  email?: string | null;
   phone?: string | null;
   role: StaffRole;
   active: boolean;
+  hasPasscode?: boolean;
   customRoleId?: number | null;
   customRole?: { id: number; name: string; permissionsJson?: string } | null;
 }
@@ -206,6 +209,56 @@ export interface OrderItem {
   subtotal?: number;
 }
 
+export interface OwnerOverview {
+  days: number;
+  periodSummary: {
+    posRevenue: number;
+    posBills: number;
+    onlineRevenue: number;
+    onlineOrders: number;
+    totalRevenue: number;
+  };
+  openShifts: Array<{
+    id: number;
+    cashierName: string;
+    cashierRole: string;
+    openedAt: string;
+    openingCash: number;
+    billCount: number;
+    cashSales: number;
+    upiSales: number;
+    cardSales: number;
+    totalSales: number;
+  }>;
+  recentClosedShifts: Array<{
+    id: number;
+    cashierName: string;
+    closedAt: string;
+    expectedCash: number;
+    actualCash: number;
+    variance: number;
+  }>;
+  voidedBills: Array<{
+    id: number;
+    billNumber: string;
+    totalAmount: number;
+    notes?: string | null;
+    createdAt: string;
+  }>;
+  recentLogins: Array<{
+    id: number;
+    action: string;
+    email?: string | null;
+    createdAt: string;
+  }>;
+  subscription: {
+    plan: string;
+    monthlyRent: number;
+    planExpiresAt?: string | null;
+    rentStatus: string;
+  } | null;
+}
+
 export interface Order {
   id: number;
   orderNumber?: string;
@@ -220,6 +273,7 @@ export interface Order {
   roundOff?: number;
   totalAmount: number;
   buyerGstin?: string;
+  placeOfSupplyStateCode?: string;
   verificationHash?: string;
   orderStatus: OrderStatus;
   shippingAddress: string;
@@ -354,10 +408,17 @@ export interface StoreSettings {
   monthlyRent?: number;
   planExpiresAt?: string;
   rentStatus?: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | string;
+  locationName?: string;
+  locationEmail?: string;
+  locationAddress?: string;
 }
 
 export interface TenantStore extends StoreSettings {
   stats?: { userCount: number; productCount: number; billCount: number };
+  /** The location email's own mailbox is saved, so store emails come from that address. */
+  mailboxConfigured?: boolean;
+  smtpHost?: string | null;
+  smtpPort?: number | null;
 }
 
 export interface Coupon {
@@ -431,6 +492,8 @@ export interface PosBillItem {
   mrp?: number;
   unitPrice: number;
   discountAmount: number;
+  /** The cashier's own part of `discountAmount` (without schemes and coupon). */
+  manualDiscount?: number | null;
   gstRate: number;
   taxableAmount: number;
   taxAmount: number;
@@ -443,6 +506,8 @@ export interface PosPayment {
   posBillId: number;
   method: 'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT' | 'LOYALTY';
   amount: number;
+  /** Cash the customer handed over; the change was this less `amount`. */
+  tenderedAmount?: number | null;
   referenceNo?: string;
   paidAt: string;
 }
@@ -475,6 +540,13 @@ export interface PosBill {
   shift?: PosShift;
 }
 
+export interface PosQuote {
+  lines: Array<{ productId: number; offerDiscount: number; offerLabel: string | null }>;
+  couponCode: string | null;
+  couponDiscount: number;
+  totalAmount: number;
+}
+
 export interface PosCustomerProfile {
   id: number;
   name: string;
@@ -485,9 +557,7 @@ export interface PosCustomerProfile {
   address?: string | null;
   stateCode?: string | null;
   role: string;
-  creditLimit: number;
   currentBalance: number;
-  availableCredit: number;
 }
 
 export const ORDER_STATUSES: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
@@ -607,7 +677,7 @@ export function errorMessage(err: unknown, fallback = 'Something went wrong. Ple
 }
 
 export type ReturnStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
-export type ReturnResolution = 'REFUND_RAZORPAY' | 'REFUND_KHATA' | 'REPLACEMENT';
+export type ReturnResolution = 'REFUND_ORIGINAL' | 'REFUND_KHATA' | 'REPLACEMENT';
 export type ReturnCondition = 'SEALED_RESELLABLE' | 'DAMAGED' | 'EXPIRED';
 
 export interface ReturnItem {
@@ -642,21 +712,12 @@ export interface ReturnRequest {
   items: ReturnItem[];
 }
 
-export interface KhataAccount {
-  creditLimit: number;
-  currentBalance: number;
-  availableCredit: number;
-  entries: PartyLedgerEntry[];
-}
-
 export interface CustomerKhataSummary {
   id: number;
   name: string;
   email?: string;
   role: string;
-  creditLimit: number;
   currentBalance: number;
-  availableCredit: number;
 }
 
 export interface ClearanceDeal {
@@ -730,7 +791,7 @@ export interface PnlReport {
 
 export interface GstReportRow {
   id?: number;
-  source: 'ONLINE' | 'POS';
+  source: 'ONLINE' | 'POS' | 'CREDIT_NOTE';
   invoiceNumber: string;
   date: string;
   buyerGstin?: string | null;

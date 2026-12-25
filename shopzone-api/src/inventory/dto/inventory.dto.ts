@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Min, NotEquals } from 'class-validator';
+import { IsDateString, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, NotEquals } from 'class-validator';
 
 export class CreateBatchDto {
   @Type(() => Number)
@@ -8,6 +8,7 @@ export class CreateBatchDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Batch number is required' })
+  @MaxLength(50)
   batchNumber!: string;
 
   @IsOptional()
@@ -20,6 +21,7 @@ export class CreateBatchDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(40)
   rackLocation?: string;
 
   @Type(() => Number)
@@ -55,9 +57,11 @@ export class AdjustStockDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(30)
   movementType?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Reason / notes is required for stock adjustment' })
+  @MaxLength(300)
   notes!: string;
 }

@@ -16,11 +16,11 @@ export interface AuditLogInput {
 function safeJson(value: unknown): string | null {
   if (value === undefined || value === null) return null;
   try {
-    return JSON.stringify(value, (_key, v) =>
+    return JSON.stringify(value, (_key, v: unknown) =>
       typeof v === 'bigint' ? Number(v) : v,
     );
   } catch {
-    return String(value);
+    return '"(not serialisable)"';
   }
 }
 

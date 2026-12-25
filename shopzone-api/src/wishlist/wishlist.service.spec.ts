@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { Role } from '../common/enums/role.enum';
 import { WishlistService } from './wishlist.service';
 
 describe('WishlistService', () => {
@@ -25,14 +26,24 @@ describe('WishlistService', () => {
     service = new WishlistService(prisma);
   });
 
-  it('returns active products from user wishlist', async () => {
+  it('returns active products, with the wholesale price only for B2B buyers', async () => {
+    const item = {
+      id: BigInt(1),
+      name: 'Active Item',
+      active: true,
+      wholesalePrice: 80,
+      minB2bQty: 5,
+      reorderLevel: 7,
+      preferredSupplierId: BigInt(2),
+    };
     findManyMock.mockResolvedValue([
-      { product: { id: BigInt(1), name: 'Active Item', active: true } },
+      { product: item },
       { product: { id: BigInt(2), name: 'Inactive Item', active: false } },
     ]);
 
-    const res = await service.getWishlist(7);
-    expect(res).toEqual([{ id: BigInt(1), name: 'Active Item', active: true }]);
+    const shown = { id: BigInt(1), name: 'Active Item', active: true };
+    expect(await service.getWishlist(7, Role.CUSTOMER)).toEqual([{ ...shown, wholesalePrice: null, minB2bQty: 1 }]);
+    expect(await service.getWishlist(7, Role.B2B_BUYER)).toEqual([{ ...shown, wholesalePrice: 80, minB2bQty: 5 }]);
     expect(findManyMock).toHaveBeenCalledWith({
       where: { userId: BigInt(7) },
       include: { product: true },

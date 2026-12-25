@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ShopZone Complete Guide</title>
+<style>
+  :root {
+    --navy: #13204A; --navy2: #24356E; --saffron: #C2570A; --saffron-hi: #F59A2E;
+    --ground: #F3F5F9; --line: #E1E5EE; --muted: #4F5B7A; --green: #0B6B43; --red: #A11B12; --amber: #8A4B00;
+  }
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--navy); font: 10.2pt/1.5 "Segoe UI", "Nirmala UI", system-ui, sans-serif; }
+  main { max-width: 180mm; margin: 0 auto; }
+  h1, h2, h3, h4 { line-height: 1.2; margin: 0; }
+  h1 { font-size: 26pt; font-weight: 700; }
+  h2 { font-size: 16pt; font-weight: 700; margin: 0 0 8pt; padding-bottom: 5pt; border-bottom: 2.5pt solid var(--saffron); }
+  h3 { font-size: 12pt; font-weight: 700; margin: 14pt 0 5pt; color: var(--navy2); }
+  h4 { font-size: 10.4pt; font-weight: 700; margin: 10pt 0 3pt; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 7pt; padding-left: 17pt; }
+  li { margin: 1.5pt 0; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.8pt; background: var(--ground); border: 0.5pt solid var(--line); border-radius: 3pt; padding: 0 2.5pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 9pt; font-size: 9pt; break-inside: auto; }
+  th, td { text-align: left; vertical-align: top; padding: 3.5pt 5pt; border-bottom: 0.6pt solid var(--line); }
+  th { background: var(--navy); color: #fff; font-weight: 600; }
+  tr { break-inside: avoid; }
+  .chapter { break-before: page; }
+  .muted { color: var(--muted); }
+  .small { font-size: 8.8pt; }
+  .y { color: var(--green); font-weight: 700; }
+  .n { color: var(--muted); }
+  .box { border: 0.8pt solid var(--line); border-left: 3.5pt solid var(--navy2); background: var(--ground); border-radius: 4pt; padding: 6pt 9pt; margin: 6pt 0 9pt; break-inside: avoid; }
+  .box.warn { border-left-color: var(--amber); }
+  .box.risk { border-left-color: var(--red); }
+  .box.plan { border-left-color: var(--saffron); }
+  .box > :last-child { margin-bottom: 0; }
+  .tag { display: inline-block; font-size: 7.8pt; font-weight: 700; padding: 0 5pt; border-radius: 8pt; border: 0.6pt solid currentColor; vertical-align: 1pt; }
+  .tag.sim { color: var(--amber); } .tag.plan { color: var(--saffron); } .tag.risk { color: var(--red); }
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover .band { background: var(--navy); color: #fff; padding: 26pt 24pt 22pt; border-radius: 6pt; }
+  .cover .band p { color: #D5DBEA; font-size: 11pt; margin-top: 8pt; }
+  .cover .rule { height: 4pt; width: 60pt; background: var(--saffron-hi); margin: 14pt 0 0; }
+  .meta td { border: none; padding: 2pt 10pt 2pt 0; font-size: 10pt; }
+  .meta td:first-child { color: var(--muted); width: 38mm; }
+  .toc ol { padding-left: 16pt; columns: 1; }
+  .toc li { margin: 3pt 0; }
+  .steps li { margin: 3pt 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; }
+  @media screen { body { background: var(--ground); } main { background: #fff; padding: 18mm 16mm; margin: 12px auto; box-shadow: 0 0 0 1px var(--line); } }
+</style>
+</head>
+<body>
+<main>
+
+<!-- ============ COVER ============ -->
+<section class="cover">
+  <div>
+    <div class="band">
+      <h1>ShopZone Complete Guide</h1>
+      <p>Every feature that exists today, and how each person uses it: guests, customers, wholesale buyers, counter staff, store owners and the platform owner.</p>
+      <div class="rule"></div>
+    </div>
+    <table class="meta" style="margin-top:18pt">
+      <tr><td>Version</td><td>2.5</td></tr>
+      <tr><td>Last updated</td><td>23 December 2026</td></tr>
+      <tr><td>Reflects</td><td>Working copy of branch <code>feat/erp-m3-onwards</code> (includes uncommitted changes)</td></tr>
+      <tr><td>Apps covered</td><td>NestJS API, React staff app, React storefront. The Flutter app is planned and only described as planned.</td></tr>
+    </table>
+  </div>
+  <div class="box small">
+    <p><strong>How to read this guide.</strong> Part A tells you how to get into each app. Part B has one chapter per person, with step-by-step tasks. Part C is the feature reference (the old Lessons 1–10, corrected). Part D lists what is simulated, planned or known to be risky. A feature only appears here if it exists in the code; anything else is labelled <span class="tag plan">PLANNED</span> or <span class="tag sim">SIMULATED</span>.</p>
+  </div>
+</section>
+
+<!-- ============ CONTENTS ============ -->
+<section class="chapter toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><strong>Part A. Getting in</strong>: the apps, addresses, every sign-in, plans and permissions</li>
+    <li><strong>Part B. Guide by person</strong>
+      <ol type="a">
+        <li>Online guest (not signed in)</li>
+        <li>Walk-in customer at the counter</li>
+        <li>Online customer (signed in)</li>
+        <li>Wholesale (B2B) buyer</li>
+        <li>Counter terminal: activating a location</li>
+        <li>Cashier</li>
+        <li>Warehouse / stock keeper</li>
+        <li>Manager</li>
+        <li>Store owner (store ADMIN)</li>
+        <li>Platform owner (Super Admin)</li>
+      </ol>
+    </li>
+    <li><strong>Part C. Feature reference</strong> (Lessons 1–10, corrected)</li>
+    <li><strong>Part D. Simulated, planned and known limitations</strong></li>
+    <li><strong>Changelog</strong></li>
+  </ol>
+</section>
+
+<!-- ============ PART A ============ -->
+<section class="chapter">
+  <h2>Part A. Getting in</h2>
+
+  <h3>A1. The three apps</h3>
+  <table>
+    <tr><th>App</th><th>Folder</th><th>Local address</th><th>Who uses it</th></tr>
+    <tr><td>Storefront (online shop)</td><td><code>online-ordering-system</code></td><td><code>http://localhost:5174/</code> or <code>/s/&lt;store-slug&gt;</code></td><td>Guests, customers, wholesale buyers</td></tr>
+    <tr><td>Staff app (counter and back office)</td><td><code>shopzone-web</code></td><td><code>http://localhost:5173/pos/login</code></td><td>Cashier, warehouse, manager, store owner</td></tr>
+    <tr><td>Super Admin portal</td><td><code>shopzone-web</code></td><td><code>http://localhost:5173/super-admin/login</code></td><td>Platform owner only</td></tr>
+    <tr><td>API</td><td><code>shopzone-api</code></td><td><code>http://localhost:8080</code></td><td>All apps talk to it; MySQL on port 3306</td></tr>
+  </table>
+  <p class="small muted">Old addresses such as <code>/admin/...</code> and <code>/login</code> on the staff app now redirect to <code>/pos/login</code>. The counter now lives at <code>/terminal/pos</code>.</p>
+
+  <h3>A2. Which store am I in?</h3>
+  <p>One database holds many stores. Each store has a number and a short name (slug).</p>
+  <ul>
+    <li><strong>Storefront:</strong> <code>/s/&lt;slug&gt;</code> (or a sub-domain named after the slug) opens that store's shop. The plain address <code>/</code> opens store 1, the platform's own store.</li>
+    <li><strong>Staff app:</strong> the store is fixed by the location sign-in (A3), then by the staff member's account.</li>
+    <li>Customer accounts belong to one store. The same email can have separate accounts in two stores.</li>
+  </ul>
+
+  <h3>A3. Every way to sign in</h3>
+  <table>
+    <tr><th>Who</th><th>Where</th><th>What they enter</th></tr>
+    <tr><td>Customer, wholesale buyer</td><td>Storefront <code>/login</code>, <code>/signup</code></td><td>Email and password. Sign-up always creates a normal customer.</td></tr>
+    <tr><td>Counter location (once per device)</td><td>Staff app <code>/pos/login</code></td><td>The store's <em>location</em> email and password. If the store has no location email yet, the owner's or a manager's own email and password work instead.</td></tr>
+    <tr><td>Any staff member, including the owner</td><td>The PIN pad that appears after the location sign-in</td><td>Their personal 4–8 digit PIN. The screen unlocks when typing pauses on a valid PIN. There is no default PIN.</td></tr>
+    <tr><td>Owner or manager without a PIN yet</td><td>"No PIN yet? Owner or manager sign in" on the PIN pad</td><td>Their own email and password. The owner lands on Staff &amp; PINs to set a PIN. Only accounts of the activated store are accepted. At store 1 (the platform's own store) this is the Super Admin's email and password. Owners of stores created from version 2.3 on have no email or password; they get their PIN from the platform owner.</td></tr>
+    <tr><td>Platform owner</td><td>Staff app <code>/super-admin/login</code></td><td>Super Admin email and password (from the API's <code>.env</code>). This account cannot use the counter sign-in.</td></tr>
+  </table>
+
+  <h4>Forgot password</h4>
+  <ul>
+    <li><strong>Customers:</strong> storefront login page → Forgot password → enter email → enter the 6-digit code and a new password.</li>
+    <li><strong>Owner, manager, or location login:</strong> staff app sign-in → "Forgot password?" next to the password field → same steps.</li>
+    <li>Codes last 10 minutes. An account gets at most 3 codes and 5 wrong guesses in 30 minutes; asking for a new code does not reset the wrong guesses.</li>
+  </ul>
+  <div class="box small"><p><strong>Where the code comes from.</strong> The code is emailed from the store's <em>location email</em> when the platform owner has saved that mailbox. Otherwise it comes from the platform's mail account, showing the store's name, and replies go to the location email. If no mail is set up at all, the code goes to <code>OTP_WEBHOOK_URL</code>, or on a development server to the API's log. Only in development or test mode is it also shown on screen.</p></div>
+
+  <h3>A4. What decides what you can see</h3>
+  <p>Three things must all allow a screen before it appears:</p>
+  <ol>
+    <li><strong>Your role:</strong> CUSTOMER, B2B_BUYER, CASHIER, WAREHOUSE, MANAGER or ADMIN. A staff member can also be given a <em>custom role</em> with its own module list.</li>
+    <li><strong>Your role's module permissions</strong> at this store. The owner edits these in Staff &amp; PINs or Store Settings.</li>
+    <li><strong>The store's plan.</strong> Modules the plan does not include are switched off for everyone.</li>
+  </ol>
+
+  <h4>Default module permissions by role</h4>
+  <table>
+    <tr><th>Module</th><th>Manager</th><th>Cashier</th><th>Warehouse</th></tr>
+    <tr><td>POS billing</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">No</td></tr>
+    <tr><td>Online orders</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+    <tr><td>B2B wholesale mode</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">No</td></tr>
+    <tr><td>Credit accounts (Khata)</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">No</td></tr>
+    <tr><td>Suppliers and purchases</td><td class="y">Yes</td><td class="n">No</td><td class="y">Yes</td></tr>
+    <tr><td>Returns (RMA)</td><td class="y">Yes</td><td class="n">No</td><td class="y">Yes</td></tr>
+    <tr><td>Promos and schemes</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+    <tr><td>Reports and analytics</td><td class="y">Yes</td><td class="n">No</td><td class="n">No</td></tr>
+    <tr><td>Products</td><td class="y">Yes</td><td class="n">No</td><td class="y">Yes</td></tr>
+    <tr><td>Stock and batches</td><td class="y">Yes</td><td class="n">No</td><td class="y">Yes</td></tr>
+  </table>
+  <p class="small">Always owner-only (ADMIN): Staff &amp; PINs, Customers, Staff Activity (audit), Messages, Store Settings. Owner and manager only: Dashboard.</p>
+
+  <h4>Plans</h4>
+  <table>
+    <tr><th>Module</th><th>Silver</th><th>Gold</th><th>Premium</th></tr>
+    <tr><td>POS billing, Khata</td><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+    <tr><td>Online store, purchases, returns, promos</td><td class="n">No</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+    <tr><td>B2B wholesale mode, reports and analytics</td><td class="n">No</td><td class="n">No</td><td class="y">Yes</td></tr>
+    <tr><td>Default monthly price</td><td>₹499</td><td>₹999</td><td>₹1,999</td></tr>
+  </table>
+  <p class="small muted">The platform owner can change prices (Plans &amp; Pricing) and switch individual modules on or off for any store.</p>
+</section>
+
+<!-- ============ PART B ============ -->
+<section class="chapter">
+  <h2>Part B. Guide by person</h2>
+
+  <h3>B1. Online guest (not signed in)</h3>
+  <p><strong>Where:</strong> the storefront, <code>/</code> or <code>/s/&lt;store-slug&gt;</code>.</p>
+  <table>
+    <tr><th>Feature</th><th>How to use it</th></tr>
+    <tr><td>Browse the shop</td><td>Home shows featured products. <strong>Products</strong> lists everything with search and category filters. Tap a product for details, price and similar products.</td></tr>
+    <tr><td>Fresh Deals (expiry rescue)</td><td>On Home, under "Fresh Deals (Expiry Rescue)": items close to expiry at a discount.</td></tr>
+    <tr><td>See wholesale prices</td><td>A product with a wholesale rate shows "B2B Wholesale: ₹… (Min N qty, incl. N% GST)". Only signed-in wholesale buyers are charged it. Every price shows whether GST is included.</td></tr>
+    <tr><td>Cart on this device</td><td>Add items to the cart without signing in. The cart page says it is saved on this device and asks you to log in or sign up to check out.</td></tr>
+    <tr><td>Verify a bill</td><td>Scan the QR on a bill, or open <code>/verify-invoice/&lt;code&gt;</code>. It confirms the bill is genuine and shows the store's GSTIN and the tax totals, never the customer's address.</td></tr>
+    <tr><td>Contact the store</td><td><strong>Contact</strong> page form. The message reaches that store's owner (store 1's messages reach the platform owner).</td></tr>
+    <tr><td>Information pages</td><td>Help, About, Terms, Privacy.</td></tr>
+    <tr><td>Language</td><td>English, Telugu or Hindi.</td></tr>
+  </table>
+  <div class="box small"><p><strong>Not available to guests:</strong> checkout, wishlist, orders, Khata. Guest checkout does not exist; the guest signs up first (B3).</p></div>
+
+  <h3>B2. Walk-in customer at the counter</h3>
+  <p>A walk-in customer has no screen of their own. The cashier serves them (B6). What they get:</p>
+  <ul>
+    <li><strong>Quick cash sale:</strong> no name or phone needed. Items are charged at MRP (the cashier can lower a rate); wholesale prices never apply to walk-in sales. Pay by cash, UPI or card, or split across them.</li>
+    <li><strong>A printed bill:</strong> 80 mm thermal receipt or A4 tax invoice, with a QR that anyone can check (B1, "Verify a bill"). It can also be shared on WhatsApp.</li>
+    <li><strong>Pay later (Khata):</strong> regular customers can get a saved profile and leave part of a bill unpaid. There is no credit limit; the shop decides each time.</li>
+    <li><strong>Exchange:</strong> bring items back against a completed bill and swap them (B6).</li>
+    <li><strong>Online access later:</strong> if the store saved their email on the profile, they can open the storefront, use Forgot password to set a password, and order online. Khata itself stays at the counter.</li>
+  </ul>
+</section>
+
+<section class="chapter">
+  <h3 style="margin-top:0">B3. Online customer (signed in)</h3>
+  <p><strong>Where:</strong> the storefront. Sign up at <code>/signup</code> (name, email, password), or sign in at <code>/login</code>.</p>
+  <table>
+    <tr><th>Feature</th><th>How to use it</th></tr>
+    <tr><td>Cart</td><td>Add products; change quantities or remove items on <strong>Cart</strong>. The cart is saved to your account.</td></tr>
+    <tr><td>Wishlist</td><td>Heart a product; see it under <strong>Wishlist</strong> on any device.</td></tr>
+    <tr><td>Addresses</td><td><strong>Account → Manage addresses</strong>: add, edit, delete and set a default.</td></tr>
+    <tr><td>Checkout</td><td><strong>Checkout</strong>: 1. pick the delivery address, 2. review items and apply a coupon, 3. choose payment. The server prices the cart; the screen never sets the price.</td></tr>
+    <tr><td>Payment methods</td><td>Cash on delivery; UPI to the store's UPI ID; online payment (Razorpay) <span class="tag sim">TEST MODE</span>. Khata is not available online.</td></tr>
+    <tr><td>Track orders</td><td><strong>Orders</strong> lists them. Open one for items, delivery status and payment. <strong>Tax invoice</strong> prints an A4 GST invoice: seller GSTIN, invoice number (for example <code>ORD/26-27/00001</code>), place of supply, and the taxable value and CGST/SGST or IGST of every line.</td></tr>
+    <tr><td>Cancel</td><td>From the order page, before the order ships. Stock goes back to the exact batches it came from.</td></tr>
+    <tr><td>Return or replace</td><td>On a delivered order, <strong>Request Return / Replacement</strong>: choose items and quantities, and a refund to the way you paid or a replacement. Units already in another return cannot be returned again. Follow progress under <strong>Account → My Returns</strong>.</td></tr>
+    <tr><td>Profile and password</td><td><strong>Account → Profile details</strong> and <strong>Change password</strong> (asks for the current one, then signs you out on every device).</td></tr>
+  </table>
+
+  <h3>B4. Wholesale (B2B) buyer</h3>
+  <p>A wholesale buyer is a customer account the store has marked as wholesale. You cannot sign up as one; ask the store.</p>
+  <ol class="steps">
+    <li>The cashier or owner creates your shop profile at the counter (POS → customer → <strong>Wholesale</strong>), with your GSTIN, which is required for wholesale.</li>
+    <li>If they saved your email, open the storefront, choose Forgot password and set a password. You can now sign in.</li>
+    <li>Order at least the product's minimum wholesale quantity and the wholesale rate applies automatically. The order is marked as a B2B sale. Wholesale rates include GST; the invoice shows the taxable value and GST of every line.</li>
+    <li>Wholesale prices are shown only to signed-in wholesale buyers and staff. Khata is for bills made at the counter.</li>
+  </ol>
+  <p>Everything in B3 also applies. The store must be on the Premium plan (or have B2B mode switched on).</p>
+</section>
+
+<section class="chapter">
+  <h3 style="margin-top:0">B5. Counter terminal: activating a location</h3>
+  <p>Each counter computer is activated once, then staff unlock it with their PINs.</p>
+  <ol class="steps">
+    <li>Open <code>http://localhost:5173/pos/login</code> (the title reads "POS Terminal — Location Login").</li>
+    <li>Enter the store's <strong>location email and password</strong>. The platform owner sets these when creating or editing the store. Until they are set, the owner's or a manager's own email and password work.</li>
+    <li>Choose <strong>Activate Location &amp; Enter PIN</strong>. The PIN pad appears ("Terminal Locked — Enter PIN").</li>
+    <li>Each person types their PIN. The terminal opens on the <strong>Home</strong> tiles for that person's role. After 10 wrong PINs in a row the store's counters pause PIN entry for 5 minutes.</li>
+    <li>An owner or manager who has no PIN yet chooses <strong>No PIN yet? Owner or manager sign in</strong>, signs in with email and password, and sets a PIN in Staff &amp; PINs.</li>
+    <li>Press <strong>Lock</strong> (top bar or Home) when you step away. The next person types their PIN.</li>
+  </ol>
+  <p><strong>Terminal Home:</strong> a greeting, the location name and today's date, a search box for tiles, and three groups of tiles: Quick actions (New POS bill, Credit accounts, Stock &amp; batches), Services, and Manage. You only see tiles your role, its permissions and the plan allow. The side rail has Home, Dashboard, POS and Reports; the top bar switches language between EN, తె and हिं.</p>
+  <div class="box small"><p><strong>How the counter stays tied to its store.</strong> The location sign-in gives the device a signed location token, valid for 30 days. Every PIN is sent with that token, and the server only checks PINs of the store named in it. When the token expires, the counter asks for the location email and password again. Counters activated before this change are asked once more.</p></div>
+
+  <h3>B6. Cashier</h3>
+  <p><strong>Default access:</strong> POS billing, Credit accounts (Khata), wholesale pricing at the counter. Everything below is on <strong>POS Billing</strong> (<code>/terminal/pos</code>).</p>
+  <h4>Shift</h4>
+  <ul>
+    <li><strong>Open Shift</strong> with the opening cash in the drawer. One open shift per cashier.</li>
+    <li><strong>Close Shift</strong>: count the cash and enter it. ShopZone compares it with the expected cash (opening cash plus cash sales) and flags any shortage or excess. Only cash payments change the expected drawer.</li>
+  </ul>
+  <h4>Make a bill</h4>
+  <ol class="steps">
+    <li>Press <code>F2</code> to jump to search, then scan a barcode or type a name or SKU. You can also tap product photo tiles; each tap adds one.</li>
+    <li>Change quantity, or change a line's price on the spot if the store allows it. A walk-in cash sale starts every line at MRP and never uses wholesale prices; a shop or wholesale profile uses its own rates. Under each rate the line shows its GST, for example "incl. GST 12%: ₹10.71".</li>
+    <li>Optional: pick a customer or shop profile. A wholesale profile switches lines to wholesale rates. Add a new profile with name, shop name, mobile, email, address, and state code; GSTIN is needed for wholesale.</li>
+    <li>Optional: apply a coupon or discount; scheme rules (quantity slabs, buy X get Y) and clearance prices apply on their own, and the line shows which one. Only the best offer counts. With "buy 2 get 1", bill 3 units and the customer pays for 2.</li>
+    <li>Take payment. The amount fills to 100%. Use <strong>Cash 100%</strong> or <strong>UPI 100%</strong>, or split across cash, UPI and card. If the customer pays less, the rest shows as <em>Remaining Baaki (Khata)</em> and goes on their khata. Type the cash the customer hands over and the screen shows the change; the drawer counts only what the bill cost.</li>
+    <li>Press <code>F9</code> (Complete &amp; Print). Choose an 80 mm thermal receipt or A4 tax invoice, print, or share on WhatsApp.</li>
+  </ol>
+  <h4>After the bill</h4>
+  <table>
+    <tr><th>Need</th><th>What to do</th></tr>
+    <tr><td>Park a bill</td><td><code>F8</code> (Hold). No stock or bill number is used. Find it in Held bills and <strong>Recall</strong> it to finish.</td></tr>
+    <tr><td>Customer wants to change a finished bill</td><td><strong>Recent bills</strong> (button at the top of the POS screen) opens a popup of the latest bills, with search. Choose <strong>Edit</strong>. The bill reloads; add or change items, then <strong>Update &amp; Print</strong>. The bill number stays the same; stock and Khata are redone. This works only until the shift is closed; after that use Exchange.</td></tr>
+    <tr><td>Swap items</td><td>Recent bills popup → <strong>Exchange</strong> on a completed bill: choose the items coming back and the new ones going out. Only items on that bill, up to the quantity billed, can come back. When money goes back, pick cash, UPI, card or khata; what the bill still owes on khata is reduced first.</td></tr>
+    <tr><td>Cancel a bill</td><td><strong>Void</strong>. Stock goes back to its batches, khata is reversed, the cash comes out of the drawer, and the action is recorded in Staff Activity.</td></tr>
+    <tr><td>Collect money owed</td><td><strong>Collect Baaki</strong> inside POS. It is never more than the customer owes, and cash is added to your shift.</td></tr>
+  </table>
+  <h4>Credit accounts (Khata)</h4>
+  <p>See each customer's balance and history. Cashiers record payments received; only a manager or owner can correct a balance, always with a reason.</p>
+</section>
+
+<section class="chapter">
+  <h3 style="margin-top:0">B7. Warehouse / stock keeper</h3>
+  <p><strong>Default access:</strong> Products, Stock &amp; batches, Suppliers &amp; purchases, Returns.</p>
+  <table>
+    <tr><th>Task</th><th>Where and how</th></tr>
+    <tr><td>Add or edit a product</td><td><strong>Products</strong>: name, SKU, barcode, price, wholesale price and minimum wholesale quantity, HSN, GST %, unit, reorder level.</td></tr>
+    <tr><td>Product picture</td><td>Products → edit → upload. JPEG, PNG or WebP up to 100 KB; the app shrinks large photos before uploading. You can also remove it.</td></tr>
+    <tr><td>Add stock by hand</td><td><strong>Stock &amp; Batches → Add Stock Batch</strong>: batch number, expiry date, rack, purchase rate, MRP, selling price, quantity.</td></tr>
+    <tr><td>Fix stock</td><td><strong>Adjust Batch</strong>: damage, expiry write-off, or a manual correction. Every change is kept in the stock history.</td></tr>
+    <tr><td>Watch stock</td><td>The same screen lists Low stock products and items Expiring within 30 days.</td></tr>
+    <tr><td>Suppliers</td><td><strong>Stock Purchase</strong>: add a supplier (GSTIN, state code, payment terms). Open its ledger to see what is owed.</td></tr>
+    <tr><td>Order from a supplier</td><td><strong>New Purchase Order</strong>, then mark it Sent. A PO adds no stock and no amount owed.</td></tr>
+    <tr><td>Receive goods</td><td><strong>Post Purchase Bill (GRN)</strong>: quantity, free quantity, rate, GST, expiry and the amount paid now. This creates batches, adds stock, works out GST (CGST and SGST for the same state, IGST for another state), and adds the unpaid part to what you owe the supplier.</td></tr>
+    <tr><td>Pay a supplier</td><td>Supplier → <strong>Pay</strong>: amount and mode (for example NEFT).</td></tr>
+    <tr><td>Inspect returns</td><td><strong>Returns (RMA)</strong> → Review: <em>sealed and resellable</em> goes back to stock; <em>damaged</em> or <em>expired</em> is written off; choose a refund (a credit note is issued) or a replacement (new stock goes out). After sending the money, press <strong>Mark refund paid</strong>.</td></tr>
+  </table>
+
+  <h3>B8. Manager</h3>
+  <p><strong>Default access:</strong> everything a cashier and a warehouse keeper can do, plus the items below.</p>
+  <table>
+    <tr><th>Feature</th><th>How to use it</th></tr>
+    <tr><td>Dashboard</td><td>Revenue, orders by status, recent orders, latest messages, a live shift and counter monitor, owner alerts and login history, and <strong>Export CSV</strong>.</td></tr>
+    <tr><td>Smart Reorder Copilot</td><td>On the Dashboard: items that are low or will run out within 7 days at the last 30 days' sales rate, a suggested quantity for 14 days, grouped by supplier. One click creates a draft purchase order.</td></tr>
+    <tr><td>Expiry rescue</td><td>On the Dashboard, run it to mark expired batches and put discounts on near-expiry batches (by default 40% within 7 days, 25% within 15, 10% within 30). They show on the storefront as Fresh Deals.</td></tr>
+    <tr><td>Online orders</td><td><strong>Online Orders</strong>: move orders through their statuses. Owner or manager: review a payment that needs checking.</td></tr>
+    <tr><td>Promos</td><td><strong>Promos &amp; GST</strong>: coupons (percent or flat, dates, usage limit, minimum order, and channel: all, online, POS or B2B) and scheme rules (quantity slab discount, buy X get Y).</td></tr>
+    <tr><td>Reports</td><td><strong>Reports &amp; P&amp;L</strong>: profit and loss with category breakdown; GST summary (GSTR-1 / 3B) with <strong>Export GSTR CSV</strong>; balance sheet; ledger book (daybook) by date and party; GSTR-2A/2B reconcile against your purchase bills. <strong>Sales Statements</strong>: the month's POS bills and online invoices as two separate registers, each with its own totals and CSV export.</td></tr>
+    <tr><td>E-invoice and e-way bill</td><td>In the GST summary rows: download e-invoice JSON for an order or POS bill, and <strong>Enter portal numbers</strong> to save the IRN and e-way bill number the government portal gave you. The export needs your GSTIN and an address with a PIN code in Settings.</td></tr>
+    <tr><td>Customer khata</td><td><strong>Credit Ledger</strong>: balances, history and corrections.</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <h3 style="margin-top:0">B9. Store owner (store ADMIN)</h3>
+  <p>The owner signs in at the counter like everyone else: location sign-in (B5), then their own PIN. The platform owner sets the owner's PIN when creating the store; the owner has no email or password. A lost PIN is reset by the platform owner (B10). The owner has every module the plan allows, plus:</p>
+  <table>
+    <tr><th>Screen</th><th>What you can do</th></tr>
+    <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> with their own modules, and edit what each role can open at this location.</td></tr>
+    <tr><td>Customers</td><td>All customer and shop profiles.</td></tr>
+    <tr><td>Staff Activity</td><td>The audit trail: who did what and when, with before and after values (product edits, stock changes, order status, Khata changes, bill voids, logins and password resets).</td></tr>
+    <tr><td>Messages</td><td>Messages sent from the storefront Contact form.</td></tr>
+    <tr><td>Store Settings</td><td><strong>Business &amp; invoice details</strong>: store and legal name, tagline, GSTIN, state code, phone, email, address, UPI ID, online invoice and POS bill prefixes (1–4 letters or digits, different from each other and from CN), footer note. These print on every bill. <strong>Feature controls</strong>: switch modules on or off within your plan. <strong>Role permissions</strong> for this location. <strong>Subscription</strong>: plan, rent and expiry date. Pay the platform owner, enter the UPI or bank reference if you have one, and choose <strong>Request renewal</strong>; the platform owner renews the store once the payment is confirmed.</td></tr>
+  </table>
+  <div class="box warn small"><p><strong>First steps for a new store:</strong> 1. Activate the counter with the location email and password, then unlock with the owner PIN the platform owner gave you; change it in Staff &amp; PINs if you like. 2. Fill in Business &amp; invoice details, especially GSTIN, state code and UPI ID. 3. Add products and opening stock. 4. Add staff with their own PINs. 5. Check which modules each role should see.</p></div>
+  <p>If the store's rent lapses or the platform owner suspends it, staff and owner sign-ins are blocked until it is renewed. Customers also cannot sign in or join that store.</p>
+
+  <h3>B10. Platform owner (Super Admin)</h3>
+  <p><strong>Where:</strong> <code>/super-admin/login</code>, then the Super Admin portal. This is store 1's ADMIN account.</p>
+  <table>
+    <tr><th>Screen</th><th>What you can do</th></tr>
+    <tr><td>Platform Overview</td><td>All stores at a glance, a plan tier breakdown, and Renewals &amp; attention needed.</td></tr>
+    <tr><td>Tenant stores</td><td><strong>New Rented Store</strong>: store name (its slug is made from this), owner name and the owner's 4–8 digit PIN, plan, monthly rent, days valid (default 30), and the location name, email and password the counters sign in with (all required). Optionally the <em>location mailbox</em> (mail server, port and app password) so the store's emails come from its location email. <strong>Edit</strong>: change plan, switch single modules, update location sign-in, set a new owner PIN when the owner lost theirs, save, replace or remove the mailbox, and <strong>Send test email</strong> to check the store's mail. Suspend or reactivate. <strong>Renew</strong>: add 30 days, after checking the store's payment.</td></tr>
+    <tr><td>Plans &amp; Pricing</td><td>Change the monthly price of Silver, Gold and Premium.</td></tr>
+    <tr><td>Platform Activity Log</td><td>Audit trail across the platform.</td></tr>
+    <tr><td>Platform Inquiries</td><td>Contact messages sent to store 1 (the storefront without a store slug), and renewal requests from store owners ("Renewal request: …"), at most one per store per day.</td></tr>
+  </table>
+</section>
+
+<!-- ============ PART C ============ -->
+<section class="chapter">
+  <h2>Part C. Feature reference (Lessons 1–10, corrected)</h2>
+
+  <h3>Lesson 1. Client, server, database and security</h3>
+  <ul>
+    <li><strong>Three layers:</strong> the React apps (screens, never trusted for prices, stock or permissions), the NestJS API on port 8080 (checks identity, stock and tax), and MySQL (<code>shopzone_db</code>) through Prisma.</li>
+    <li><strong>Passwords</strong> are stored as bcrypt hashes. Sign-ins return a signed token (JWT) carrying the user id, role and store; changing any character breaks it.</li>
+    <li><strong>Two gatekeepers:</strong> the token check (401 when missing or bad) and the role check (403 when the role is not allowed). A third check, module access, applies the store's plan and role permissions.</li>
+    <li><strong>Sign-in protection:</strong> sign-in and password-reset routes allow 25 attempts per 5 minutes per IP and route. Owner sign-in locks for 60 s after 5 failures; counter PINs pause for 5 minutes after 10. These lockouts and the reset codes are kept in the database, so a restart does not clear them. Reset codes are stored only as a hash.</li>
+    <li><strong>Token scope:</strong> every sign-in token says what it is for. Only the Super Admin portal sign-in gets platform rights; the same account unlocking a counter gets a counter token that cannot manage other stores.</li>
+    <li><strong>Separate stores:</strong> every business table carries a store id, and the API only reads and writes rows of the caller's store.</li>
+  </ul>
+
+  <h3>Lesson 2. Products, batches, FEFO and stock history</h3>
+  <p class="small">Money is stored as exact decimals: amounts to the paisa, per-unit prices and costs to 4 places, percentages to 3.</p>
+  <ul>
+    <li><strong>Products</strong> hold identity and pricing. <strong>Batches</strong> hold the physical stock: batch number, expiry, rack, purchase rate, MRP, selling price and quantity.</li>
+    <li><strong>Available stock</strong> counts only active, unexpired batches.</li>
+    <li><strong>FEFO (first expired, first out):</strong> a sale locks the product's batches, takes from the one expiring first and moves on, and refuses the sale if there is not enough. It records which batches were used, so a cancellation returns stock to exactly those batches. The cost of goods is the weighted average of those batches.</li>
+    <li><strong>Stock history</strong> records every change with its type (opening, purchase in, online sale, POS sale, cancel restore, customer return, damage or expiry write-off, damage, manual adjustment), the change, the balance after, and the source document.</li>
+  </ul>
+
+  <h3>Lesson 3. Suppliers, purchase orders, GRN and payables</h3>
+  <p>The flow is supplier, then purchase order (intent only), then purchase bill (GRN): goods in, batches created, inward GST worked out, payable raised. Free quantity is added to stock. Supplier payments go to the supplier ledger and reduce what is owed.</p>
+
+  <h3>Lesson 4. Store settings, coupons, schemes, GST and bill verification</h3>
+  <ul>
+    <li><strong>Coupons</strong> check active state, dates, usage limit, minimum order and channel. A bill-level discount is spread across lines before tax, so mixed GST rates stay correct.</li>
+    <li><strong>GST:</strong> prices can include tax, in which case the taxable value is price ÷ (1 + rate). Same state gives CGST plus SGST, half each; another state gives IGST. The total is rounded to the rupee and the round-off is shown.</li>
+    <li><strong>Bill numbers (GST rules):</strong> POS bills, online invoices and credit notes are three separate series that restart every financial year (April–March), at most 16 characters: <code>POS/26-27/00001</code>, <code>ORD/26-27/00001</code>, <code>CN/26-27/00001</code>. Bills made before this change keep their old numbers.</li>
+    <li><strong>Bill verification:</strong> every order has a numbered invoice and a random verification code behind the public <code>/verify-invoice/&lt;code&gt;</code> page.</li>
+  </ul>
+</section>
+
+<section class="chapter">
+  <h3 style="margin-top:0">Lesson 5. Counter, shifts, hold and split payment</h3>
+  <p>Covered step by step in B6. Bill, return and credit-note numbers come from a per-store counter per series and financial year, locked while a document is saved, so two bills made at the same moment never share a number. The POS prints an 80 mm receipt; online orders have their own A4 tax invoice (B3). Payment modes on a bill are cash, UPI, card, Khata credit and loyalty. Shortcuts: <code>F2</code> search, <code>F8</code> hold, <code>F9</code> complete and print.</p>
+
+  <h3>Lesson 6. Returns, Khata, B2B and the payment webhook</h3>
+  <ul>
+    <li><strong>Returns:</strong> a cancellation before shipping restores the batches. A return after delivery creates a return request that staff review (B7).</li>
+    <li><strong>Khata:</strong> counter bills left unpaid add to the balance; payments, voids and refunds reduce it. There is no limit, and online orders cannot use it.</li>
+    <li><strong>B2B:</strong> B4.</li>
+    <li><strong>Razorpay webhook:</strong> checks Razorpay's signature over the raw request. A confirmed capture marks an unpaid order as paid, even if the customer's browser closed, but only when the amount and currency match the order total; otherwise it is logged for a person to check. Captures for cancelled or unknown orders are logged for a refund.</li>
+  </ul>
+
+  <h3>Lesson 7. Expiry rescue, reorder copilot, reports and audit</h3>
+  <p>Covered in B8 (manager) and B9 (Staff Activity).</p>
+
+  <h3>Lesson 8. Shop profiles, editing bills, part payment and printing</h3>
+  <p>Covered in B6: walk-in sales without a profile, shop and wholesale profiles, editing a completed bill under the same bill number, part payment to Khata, thermal and A4 printing.</p>
+
+  <h3>Lesson 9. Balance sheet, ledger book, languages, photo POS and staff</h3>
+  <ul>
+    <li><strong>Balance sheet:</strong> assets are cash and bank collected, stock at purchase rate, and money customers owe. Liabilities are money owed to suppliers and customer credit notes. Equity is assets minus liabilities.</li>
+    <li><strong>Ledger book:</strong> sales, Khata and supplier entries in date order, filterable by date and party type.</li>
+    <li><strong>Languages:</strong> English, Telugu and Hindi on the counter and the storefront.</li>
+    <li><strong>Staff:</strong> logins are now PIN-based for the counter, with custom roles (B9).</li>
+  </ul>
+
+  <h3>Lesson 10. Settings, feature switches, plans and many stores</h3>
+  <ul>
+    <li><strong>Settings and switches:</strong> B9.</li>
+    <li><strong>Plans and the Super Admin portal:</strong> A4 and B10.</li>
+    <li><strong>Store pages:</strong> each store gets its own storefront at <code>/s/&lt;slug&gt;</code>.</li>
+    <li><strong>Lockout:</strong> an expired or suspended store blocks staff sign-in, every staff request and new online orders until it is renewed. Customers can still see their past orders.</li>
+  </ul>
+</section>
+
+<!-- ============ PART D ============ -->
+<section class="chapter">
+  <h2>Part D. Simulated, planned and known limitations</h2>
+
+  <h3>D1. Simulated: looks real, is not</h3>
+  <table>
+    <tr><th>Feature</th><th>What actually happens</th></tr>
+    <tr><td>Online payment (Razorpay)</td><td>Runs in sandbox or test mode. <code>PAYMENT_MODE</code> is <code>disabled</code> in the local setup.</td></tr>
+    <tr><td>Password reset codes</td><td>Emailed only once mail is set up (a store mailbox or the platform account, A3); not sent by SMS.</td></tr>
+  </table>
+
+  <h3>D2. Planned, not built yet</h3>
+  <div class="box plan">
+    <p><strong>ShopZone Business app (Flutter)</strong>, folder <code>shopzone_app</code>: one app for Android and iOS phones, plus Flutter web on Windows PCs for the counter. Tablets are not a target. Today it has the theme, money formatting, the phone and desktop layouts and every route as a placeholder. No screen works yet.</p>
+    <ul class="small">
+      <li>Phase 1: device activation, PIN lock, generated API client, builds.</li>
+      <li>Phase 2: counter billing, payment, receipts, shifts.</li>
+      <li>Phase 3: phone features (approvals, stock check, receiving goods), push notifications, camera scanning, Bluetooth printing.</li>
+      <li>Phase 4: works offline.</li>
+      <li>Phase 5: back office and Super Admin move to Flutter. The React staff app is then retired.</li>
+    </ul>
+    <p class="small">The storefront stays in React and the API stays in NestJS.</p>
+  </div>
+
+  <h3>D3. Known limitations and risks</h3>
+  <table>
+    <tr><th>Area</th><th>Issue</th></tr>
+    <tr><td>Brute-force limits</td><td>PINs are 4–8 digits; a short PIN is guessable within the lockout limits over a long time. Prefer 6-digit PINs.</td></tr>
+    <tr><td>Product pictures</td><td>Public by design (the storefront shows them), and stored in the database, which makes backups larger.</td></tr>
+    <tr><td>Guest checkout</td><td>Not available.</td></tr>
+  </table>
+</section>
+
+<!-- ============ CHANGELOG ============ -->
+<section class="chapter">
+  <h2>Changelog</h2>
+  <table>
+    <tr><th style="width:26mm">Date</th><th style="width:14mm">Version</th><th>Changes</th></tr>
+    <tr><td>23 Dec 2026</td><td>2.5</td><td>
+      Safety and correctness review.
+      <ul class="small">
+        <li><strong>Khata</strong> is for the counter only and has no credit limit. Customers can no longer change their own balance.</li>
+        <li><strong>Accounts:</strong> managers cannot edit owners; cashiers cannot change staff accounts or a customer's sign-in email; changing a password signs out every device; stricter limits on wrong passwords, PINs and codes.</li>
+        <li><strong>POS:</strong> change is no longer counted as cash in the drawer; exchanges pay money back and redo the tax; held bills use no bill number; returned stock goes to the right batches.</li>
+        <li><strong>Offers:</strong> schemes and clearance prices are really charged, online and at the counter.</li>
+        <li><strong>Returns:</strong> nothing can be returned twice; each refund has a credit note and shows whether it has been paid. Reports subtract returns and use Indian dates.</li>
+        <li><strong>Tax:</strong> purchases from another state record IGST; e-invoice and e-way numbers are typed in from the portal, never made up.</li>
+        <li><strong>Prices:</strong> wholesale prices are visible to wholesale buyers and staff only. Suspended stores take no new orders.</li>
+      </ul>
+    </td></tr>
+    <tr><td>18 Dec 2026</td><td>2.4</td><td>
+      POS and online billing.
+      <ul class="small">
+        <li><strong>Bill numbers:</strong> separate GST series per financial year for POS bills, online invoices and credit notes, within 16 characters.</li>
+        <li><strong>Statements:</strong> online orders get an A4 tax invoice (customer and staff can print it); Reports show separate POS and online sales registers.</li>
+        <li><strong>Walk-in sales</strong> are charged MRP and never wholesale prices. <strong>GST</strong> is shown on every POS line and on storefront prices; wholesale rates include GST.</li>
+        <li><strong>Recent bills</strong> on the POS is now a popup with search.</li>
+      </ul>
+    </td></tr>
+    <tr><td>18 Dec 2026</td><td>2.3</td><td>
+      Email and store owners.
+      <ul class="small">
+        <li><strong>Email:</strong> reset codes are emailed. A store's emails come from its location email when its mailbox is saved, otherwise from the platform mail account with replies to the location email. Free mail services are enough (Gmail app password, or the free tier of Brevo, Resend or Mailjet).</li>
+        <li><strong>New stores:</strong> no admin email or password. The platform owner sets the owner's PIN and the location sign-in, which are now required, and can reset a lost owner PIN.</li>
+      </ul>
+    </td></tr>
+    <tr><td>18 Dec 2026</td><td>2.2</td><td>
+      Review findings fixed.
+      <ul class="small">
+        <li><strong>Security:</strong> sign-in tokens carry a scope, so a counter session never has Super Admin rights; "No PIN yet" sign-in is checked on the server against the counter's store; lockouts and reset codes are kept in the database; reset codes are stored hashed, limited to 3 per 30 minutes, and a new code no longer resets the wrong-guess count.</li>
+        <li><strong>Payments:</strong> the Razorpay webhook checks the amount and currency before marking an order paid.</li>
+        <li><strong>Subscriptions:</strong> owners now request renewal; the platform owner renews after checking payment (renewal was free before).</li>
+        <li><strong>Data:</strong> money stored as exact decimals; database changes go through migrations; bill, return and credit-note numbers can no longer collide.</li>
+      </ul>
+    </td></tr>
+    <tr><td>18 Dec 2026</td><td>2.1</td><td>
+      Counter sign-in hardened.
+      <ul class="small">
+        <li><strong>Removed:</strong> the shared default owner PIN. Owners who still had it lose it on the next API start.</li>
+        <li><strong>Added:</strong> location token checked by the server on every PIN; a 5-minute pause after 10 wrong PINs per store; "No PIN yet? Owner or manager sign in" on the PIN pad (the Super Admin uses it for store 1).</li>
+        <li><strong>Changed:</strong> password reset codes are shown on screen only in development or test mode.</li>
+      </ul>
+    </td></tr>
+    <tr><td>18 Dec 2026</td><td>2.0</td><td>
+      Rewritten as a complete feature and how-to guide for every person, including guests and walk-in customers.
+      <ul class="small">
+        <li><strong>Added:</strong> location sign-in and PIN unlock; Terminal Home; staff PINs and custom roles; forgot password for owners, managers and customers; product pictures; per-store storefront at <code>/s/&lt;slug&gt;</code>; Super Admin portal (overview, tenants, plans and pricing, activity log, inquiries); bill exchange; GSTR-2A reconcile; e-invoice JSON; webhook now marks orders paid.</li>
+        <li><strong>Corrected:</strong> the storefront moved to <code>online-ordering-system</code>; <code>/admin/*</code> pages moved to <code>/terminal/*</code>; the Super Admin signs in at <code>/super-admin/login</code> only.</li>
+        <li><strong>Labelled:</strong> e-way bill, IRN, payments, reset codes and self-renewal as simulated; the Flutter app as planned; known risks listed.</li>
+      </ul>
+    </td></tr>
+    <tr><td>9 Dec 2026</td><td>1.0</td><td>Lessons 1–10 curriculum (architecture and ERP).</td></tr>
+  </table>
+  <p class="small muted">Source: <code>docs/guide/shopzone-guide.html</code>. Rebuild steps: <code>docs/guide/README.md</code>.</p>
+</section>
+
+</main>
+</body>
+</html>

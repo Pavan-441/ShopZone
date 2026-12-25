@@ -8,6 +8,8 @@
 @baseUrl = http://localhost:8080
 @customerToken = replace-with-customer-jwt
 @adminToken = replace-with-admin-jwt
+@customerId = replace-with-the-id-from-registerCustomer
+@throwawayUserId = replace-with-the-id-of-the-second-registered-customer
 
 ### Root Health Check
 # Description: Verify API server root health status
@@ -90,14 +92,14 @@ Content-Type: application/json
 ### Admin / Staff Login (Primary)
 # Description: Authenticate an admin or staff user and obtain a JWT accessToken
 # Expected: 200 OK with accessToken and staff user details
-# Dependencies: Public (registered admin/staff credentials)
+# Dependencies: Public (an owner or manager of a store; the Super Admin is refused here, see staff-tenants.http)
 # @name adminLogin
 POST {{baseUrl}}/auth/admin/login
 Content-Type: application/json
 
 {
-  "email": "admin@shopzone.com",
-  "password": "AdminPassword@123"
+  "email": "manager@example.test",
+  "password": "replace-with-password"
 }
 
 ###
@@ -107,13 +109,13 @@ Content-Type: application/json
 ### Admin / Staff Login (Alias)
 # Description: Authenticate an admin or staff user via /admin alias route
 # Expected: 200 OK with accessToken and staff user details
-# Dependencies: Public (registered admin/staff credentials)
+# Dependencies: Public (an owner or manager of a store; the Super Admin is refused here, see staff-tenants.http)
 POST {{baseUrl}}/admin
 Content-Type: application/json
 
 {
-  "email": "admin@shopzone.com",
-  "password": "AdminPassword@123"
+  "email": "manager@example.test",
+  "password": "replace-with-password"
 }
 
 ###
@@ -145,27 +147,134 @@ Authorization: Bearer {{customerToken}}
 
 ###
 
-### Update User By ID
-# Description: Update name, email, or password for a user
-# Expected: 200 OK with updated user details
-# Dependencies: Valid customerToken (self) or adminToken (ADMIN, MANAGER)
-PUT {{baseUrl}}/users/1
+### Update My Profile
+# Description: A customer changes their own name
+# Expected: 200 OK with signInAgain false
+# Dependencies: Valid customerToken; @customerId
+PUT {{baseUrl}}/users/{{customerId}}
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "name": "Aarav Sharma Updated",
+  "name": "Aarav Sharma",
+  "email": "aarav.sharma@example.com"
+}
+
+###
+
+### Change My Password Without the Current One (refused)
+# Description: A stolen session must not be able to take the account
+# Expected: 400 Bad Request, "Your current password is not correct"
+# Dependencies: Valid customerToken; @customerId
+PUT {{baseUrl}}/users/{{customerId}}
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "name": "Aarav Sharma",
   "email": "aarav.sharma@example.com",
-  "password": "NewPassword@123"
+  "password": "Password@123"
+}
+
+###
+
+### Change My Password
+# Description: Set the same password again, so customerLogin still works on the next run
+# Expected: 200 OK with signInAgain true; the token used here now gets 401, so run customerLogin again
+# Dependencies: Valid customerToken; @customerId
+PUT {{baseUrl}}/users/{{customerId}}
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "name": "Aarav Sharma",
+  "email": "aarav.sharma@example.com",
+  "password": "Password@123",
+  "currentPassword": "Password@123"
 }
 
 ###
 
 ### Delete User By ID
-# Description: Delete a user account by ID
-# Expected: 200 OK with deletion confirmation
-# Dependencies: Valid adminToken (ADMIN only)
-DELETE {{baseUrl}}/users/2
+# Description: Deactivates the second customer registered above
+# Expected: 200 OK with "Deleted Successfully"
+# Dependencies: Valid adminToken (ADMIN); @throwawayUserId. The account stays deactivated
+DELETE {{baseUrl}}/users/{{throwawayUserId}}
 Authorization: Bearer {{adminToken}}
+
+###
+
+### ============================================================
+### COUNTER SIGN-IN (location token, PIN, owner without a PIN)
+### ============================================================
+
+### Activate a Counter (Location Login)
+# Description: Sign in with the store's location email and password; returns a location token for this device
+# Expected: 200 OK with locationToken, storeId and storeName
+# Dependencies: Public
+# @name locationLogin
+POST {{baseUrl}}/auth/location/login
+Content-Type: application/json
+
+{
+  "email": "pos.location@example.com",
+  "password": "location-password"
+}
+
+###
+
+### Unlock the Counter with a PIN
+# Description: Staff PIN plus the counter's location token; only PINs of the token's store are checked
+# Expected: 200 OK with a counter-scoped accessToken; 401 "Wrong PIN"; MANUAL: 429 after 6 wrong PINs on one counter within 15 minutes, even with correct PINs in between
+# Dependencies: locationLogin
+POST {{baseUrl}}/auth/staff/passcode
+Content-Type: application/json
+
+{
+  "passcode": "482915",
+  "locationToken": "{{locationLogin.response.body.locationToken}}"
+}
+
+###
+
+### Unlock with a Forged Location Token (Negative)
+# Description: A PIN without a real location token is refused before any PIN is checked
+# Expected: 401 "This counter is not activated..."
+# Dependencies: Public
+POST {{baseUrl}}/auth/staff/passcode
+Content-Type: application/json
+
+{
+  "passcode": "482915",
+  "locationToken": "forged"
+}
+
+###
+
+### Owner or Manager Sign-In at a Counter (No PIN Yet)
+# Description: Email and password of an owner or manager of the counter's store; used to set a first PIN
+# Expected: 200 OK with a counter-scoped accessToken (never platform rights); 401 for another store's account
+# Dependencies: locationLogin
+POST {{baseUrl}}/auth/counter/owner-login
+Content-Type: application/json
+
+{
+  "email": "owner@example.com",
+  "password": "owner-password",
+  "locationToken": "{{locationLogin.response.body.locationToken}}"
+}
+
+###
+
+### Request a Customer Password Reset Code
+# Description: Issues a 6-digit code (stored hashed); at most 3 codes per 30 minutes per account
+# Expected: 200 OK with the same message whether or not the account exists; devOtp only when NODE_ENV is development or test
+# Dependencies: Public
+POST {{baseUrl}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "aarav.sharma@example.com"
+}
 
 ###

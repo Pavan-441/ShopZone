@@ -7,7 +7,6 @@ import { AppModule } from './app.module';
 import { GlobalHttpExceptionFilter } from './common/filters/http-exception.filter';
 import {
   assertBootConfig,
-  authRateLimitMiddleware,
   securityHeadersMiddleware,
 } from './common/security/boot-security';
 
@@ -24,7 +23,6 @@ async function bootstrap() {
   app.disable('x-powered-by');
   app.set('trust proxy', Number(config.get<string>('TRUST_PROXY_HOPS', '0')));
   app.use(securityHeadersMiddleware);
-  app.use(authRateLimitMiddleware);
   // Razorpay signs the exact bytes of a webhook, so keep them for that one route (re-serialised JSON may differ).
   app.use(
     json({
@@ -39,13 +37,19 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: '5mb' }));
 
   const origins = config
-    .get<string>('FRONTEND_ORIGIN', 'http://localhost:5173,http://localhost:4200')
+    .get<string>('FRONTEND_ORIGIN', 'http://localhost:5173,http://localhost:5174,http://localhost:4200')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
 
   app.enableCors({
-    origin: origins,
+    origin: (origin, callback) => {
+      if (!origin || origins.includes(origin) || /^https?:\/\/[a-z0-9-]+\.localhost:(5173|5174|4200)$/i.test(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS blocked for origin: ${origin}`));
+      }
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-User-Role', 'x-store-id', 'X-Store-Id'],

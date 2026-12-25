@@ -5,6 +5,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -20,8 +21,8 @@ import { Role } from '../common/enums/role.enum';
 import { AnalyticsService } from './analytics.service';
 import {
   CreateDraftPoDto,
-  GenerateEwayBillDto,
   Gstr2aReconcileDto,
+  PortalNumbersDto,
 } from './dto/analytics.dto';
 
 @Controller('analytics')
@@ -93,13 +94,15 @@ export class AnalyticsController {
     return this.analyticsService.getEinvoiceJson(source, id);
   }
 
-  @Post('eway-bill/:source/:id')
-  generateEwayBill(
+  /** Records the numbers the government portal issued; nothing is generated here. */
+  @Put('einvoice/:source/:id/numbers')
+  @Roles(Role.ADMIN, Role.MANAGER)
+  savePortalNumbers(
     @Param('source') source: string,
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto?: GenerateEwayBillDto,
+    @Body() dto: PortalNumbersDto,
   ) {
-    return this.analyticsService.generateEwayAndIrn(source, id, dto);
+    return this.analyticsService.savePortalNumbers(source, id, dto);
   }
 
   @Post('gstr2a/reconcile')
@@ -120,5 +123,17 @@ export class DealsController {
     // The store of this request: the signed-in caller's own store, or the one a visitor named with x-store-id.
     const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
     return this.analyticsService.getClearanceDeals(new Date(), storeId);
+  }
+}
+
+@Controller('admin/owner-overview')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN, Role.MANAGER)
+export class OwnerOverviewController {
+  constructor(private readonly analyticsService: AnalyticsService) {}
+
+  @Get()
+  getOverview(@CurrentUser() caller: AuthUser, @Query('days') days?: string) {
+    return this.analyticsService.getOwnerOverview(caller.storeId ?? 1, days ? Number(days) : 7);
   }
 }

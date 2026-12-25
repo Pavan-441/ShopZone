@@ -49,10 +49,10 @@ export interface PaymentOrderSession {
   readonly keyId: string;
 }
 
-/** The webhook only acknowledges: it never changes an order (see `handleRazorpayWebhook`). */
+/** What the webhook did: `updated` is true only when it marked an unpaid order as paid (see `handleRazorpayWebhook`). */
 export interface WebhookAck {
   readonly ok: true;
-  readonly updated: false;
+  readonly updated: boolean;
   readonly orderId?: number;
   readonly idempotent?: boolean;
   readonly reason?: string;
@@ -69,8 +69,8 @@ const MIN_AMOUNT_SUBUNITS = 100;
  *  2. `verifyPayment`       – after the customer pays, the signature Razorpay returns is checked.
  *  3. `assertPaymentCoversOrder` – when the shop order is placed, the payment must be real, unused and
  *     exactly equal to the server-computed order total. The order is created already PAID.
- *  4. `handleRazorpayWebhook` – Razorpay's own server-to-server notification. It only raises an alert in
- *     the logs; see its comment for why it cannot create or repair orders.
+ *  4. `handleRazorpayWebhook` – Razorpay's own server-to-server notification. It marks an existing
+ *     unpaid order as paid when the amount matches, and otherwise only logs; it never creates an order.
  *
  * Behaviour depends on `PAYMENT_MODE` (see `payment-mode.ts`; unset means `disabled`). Secrets have no
  * defaults: a missing key means the corresponding feature refuses to work rather than falling back to a value
@@ -221,16 +221,18 @@ export class PaymentsService {
   }
 
   /**
-   * Step 4. Razorpay's server-to-server notification. It is an alert, not a repair tool.
+   * Step 4. Razorpay's server-to-server notification.
    *
    * A shop order exists only after step 3 and is created already PAID, so a signed `payment.captured` /
-   * `order.paid` event can find nothing to update. What it can tell us is that money was captured for a
+   * `order.paid` event normally finds nothing to do. If the order exists but is still unpaid, a matching payment marks it
+   * PAID; that is the only change made here. The event can also show that money was captured for a
    * Razorpay order that has no shop order. That is normal for a few seconds while the customer's browser
    * finishes checkout, but if it persists the customer paid and closed the tab, and someone must refund the
    * payment or create the order by hand (a stored payment intent would automate this; not built yet).
    *
    * The signature is checked over the raw request bytes, in constant time. A validly signed event always
-   * gets 200 so Razorpay does not keep retrying events we deliberately ignore. Nothing is ever written.
+   * gets 200 so Razorpay does not keep retrying events we deliberately ignore. A captured payment marks its order
+   * paid only when the amount and currency match the order total; anything else is left for a person to check.
    */
   async handleRazorpayWebhook(
     body: unknown,
@@ -295,14 +297,40 @@ export class PaymentsService {
       };
     }
     if (order.paymentStatus !== 'PAID') {
-      this.logger.warn(
-        `Captured ${paymentRef} belongs to order ${orderId}, which is not marked paid; check it by hand`,
+      const mismatches = [
+        event.currency?.toUpperCase() === this.defaultCurrency
+          ? ''
+          : 'currency',
+        event.amountSubunits === toSubunits(order.totalAmount) ? '' : 'amount',
+      ].filter((name) => name !== '');
+      if (mismatches.length > 0) {
+        // Names only, so amounts stay out of the logs.
+        this.logger.warn(
+          `Captured ${paymentRef} for order ${orderId} does not match the order (${mismatches.join(', ')}); not marked paid, check it by hand`,
+        );
+        return {
+          ok: true,
+          updated: false,
+          orderId,
+          reason: `Payment does not match the order: ${mismatches.join(', ')}`,
+        };
+      }
+      await this.prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: 'PAID',
+          ...(event.razorpayPaymentId && !order.paymentId
+            ? { paymentId: event.razorpayPaymentId }
+            : {}),
+        },
+      });
+      this.logger.log(
+        `Webhook reconciled order ${orderId} to PAID (${paymentRef})`,
       );
       return {
         ok: true,
-        updated: false,
+        updated: true,
         orderId,
-        reason: 'Order is not marked paid; no automatic change made',
       };
     }
     return { ok: true, updated: false, idempotent: true, orderId };

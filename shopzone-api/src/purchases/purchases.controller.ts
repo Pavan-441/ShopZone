@@ -28,8 +28,12 @@ export class PurchasesController {
   }
 
   @Put('orders/:id/status')
-  updateOrderStatus(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePoStatusDto) {
-    return this.purchasesService.updateOrderStatus(id, dto.status);
+  updateOrderStatus(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdatePoStatusDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.purchasesService.updateOrderStatus(id, dto.status, caller.storeId ?? 1);
   }
 
   @Get('bills')

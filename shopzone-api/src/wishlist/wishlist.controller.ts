@@ -11,7 +11,7 @@ export class WishlistController {
 
   @Get()
   getWishlist(@CurrentUser() caller: AuthUser) {
-    return this.wishlistService.getWishlist(caller.id);
+    return this.wishlistService.getWishlist(caller.id, caller.role);
   }
 
   @Post(':productId')

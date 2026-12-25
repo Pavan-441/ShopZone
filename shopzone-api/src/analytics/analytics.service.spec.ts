@@ -122,6 +122,7 @@ describe('AnalyticsService (M6)', () => {
           },
         ]),
       },
+      returnRequest: { findMany: jest.fn().mockResolvedValue([]) },
       posBill: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -178,14 +179,14 @@ describe('AnalyticsService (M6)', () => {
     expect(gst.rows).toHaveLength(2);
   });
 
-  it('builds NIC E-Invoice v1.1 JSON and generates IRN + E-Way Bill when > Rs.50,000', async () => {
+  it('builds NIC E-Invoice v1.1 JSON and stores only the numbers the portal gave', async () => {
     const prisma = {
       storeSettings: {
         findFirst: jest.fn().mockResolvedValue({
           gstin: '36AABCS1429B1ZB',
           legalName: 'ShopZone Retail Pvt Ltd',
           stateCode: '36',
-          address: 'Hyderabad',
+          address: 'MG Road, Hyderabad, Telangana - 500081',
         }),
       },
       posBill: {
@@ -224,8 +225,10 @@ describe('AnalyticsService (M6)', () => {
           ],
         }),
         update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-          id: 55n,
           billNumber: 'POS-2026-00055',
+          totalAmount: 59000,
+          irn: null,
+          ackNo: null,
           ...data,
         })),
       },
@@ -239,16 +242,75 @@ describe('AnalyticsService (M6)', () => {
     expect(einv.ValDtls.TotInvVal).toBe(59000);
     expect(einv.ItemList).toHaveLength(1);
     expect(einv.EwbDtls.VehNo).toBe('TS09AB1234');
+    expect(einv.SellerDtls).toMatchObject({ Gstin: '36AABCS1429B1ZB', Loc: 'Hyderabad', Pin: 500081 });
+    expect(einv.Irn).toBeNull();
 
-    const generated = await service.generateEwayAndIrn('POS', 55, {
-      vehicleNo: 'ts09xy9999',
-      transportDistanceKm: 120,
-    });
-    expect(generated.ewayBillRequired).toBe(true);
-    expect(generated.irn).toHaveLength(64);
-    expect(generated.ewayBillNo).toMatch(/^EWB\d+/);
-    expect(generated.vehicleNo).toBe('TS09XY9999');
-    expect(generated.transportDistanceKm).toBe(120);
+    const saved = await service.savePortalNumbers('POS', 55, { ewayBillNo: ' 381000123456 ', vehicleNo: 'ts09xy9999' });
+    expect(prisma.posBill.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { ewayBillNo: '381000123456', vehicleNo: 'TS09XY9999' } }),
+    );
+    expect(saved).toMatchObject({ source: 'POS', invoiceNumber: 'POS-2026-00055', ewayBillRequired: true, irn: null });
+    await expect(service.savePortalNumbers('POS', 55, {})).rejects.toThrow('at least one number');
+  });
+
+  it('refuses an e-invoice when the store has no GSTIN or PIN code instead of making one up', async () => {
+    const findFirst = jest.fn().mockResolvedValue({ gstin: null, address: 'Hyderabad - 500081' });
+    const service = new AnalyticsService({ storeSettings: { findFirst } } as unknown as PrismaService, purchasesService);
+    await expect(service.getEinvoiceJson('POS', 55)).rejects.toThrow('GSTIN');
+    findFirst.mockResolvedValue({ gstin: '36AABCS1429B1ZB', address: 'Hyderabad' });
+    await expect(service.getEinvoiceJson('POS', 55)).rejects.toThrow('PIN code');
+  });
+
+  it('takes an approved return off revenue, cost and the GST of the month of its credit note', async () => {
+    const sold = {
+      productId: 1n,
+      quantity: 2,
+      subtotal: 118,
+      taxAmount: 18,
+      costPriceSnapshot: 40,
+      product: { category: 'Beverages' },
+    };
+    const order = {
+      id: 1n,
+      orderNumber: 'ORD-001',
+      orderDate: new Date('2026-11-20T10:00:00Z'),
+      buyerGstin: null,
+      placeOfSupplyStateCode: '36',
+      cgstAmount: 9,
+      sgstAmount: 9,
+      igstAmount: 0,
+      totalAmount: 118,
+      orderItems: [sold],
+    };
+    const creditNote = {
+      id: 4n,
+      returnNumber: 'RMA-2026-00001',
+      creditNoteNo: 'CN/26-27/00001',
+      resolution: 'REFUND_ORIGINAL',
+      refundAmount: 59,
+      resolvedAt: new Date('2026-12-03T10:00:00Z'),
+      items: [{ productId: 1n, qty: 1, condition: 'SEALED_RESELLABLE', refundLineAmount: 59 }],
+      order,
+    };
+    const orders = jest.fn().mockResolvedValue([order]);
+    const none = { findMany: jest.fn().mockResolvedValue([]) };
+    const service = new AnalyticsService(
+      {
+        order: { findMany: orders },
+        posBill: none,
+        product: none,
+        returnRequest: { findMany: jest.fn().mockResolvedValue([creditNote]) },
+      } as unknown as PrismaService,
+      purchasesService,
+    );
+
+    const pnl = await service.getPnlReport(new Date('2026-12-08T12:00:00Z'));
+    expect(pnl).toMatchObject({ onlineRevenue: 59, onlineCost: 40, grossProfit: 19 });
+
+    orders.mockResolvedValue([]);
+    const gst = await service.getGstReport('2026-12');
+    expect(gst).toMatchObject({ creditNoteCount: 1, totalTaxable: -50, totalTax: -9, totalAmount: -59 });
+    expect(gst.rows[0]).toMatchObject({ source: 'CREDIT_NOTE', invoiceNumber: 'CN/26-27/00001' });
   });
 
   it('reconciles GSTR-2A/2B entries into MATCHED, MISMATCHED, MISSING_IN_BOOKS, and MISSING_IN_PORTAL', async () => {

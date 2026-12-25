@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsNumber,
@@ -12,6 +13,8 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+
+import { POS_PAYMENT_METHODS, REFUND_METHODS, type PosPaymentMethod } from '../pos-money';
 
 export class OpenShiftDto {
   @Type(() => Number)
@@ -66,12 +69,11 @@ export class PosBillItemInputDto {
 }
 
 export class PosPaymentInputDto {
-  @IsString()
-  @MaxLength(20)
-  method!: string; // CASH | UPI | CARD | KHATA_CREDIT | LOYALTY
+  @IsIn(POS_PAYMENT_METHODS, { message: 'Payment method must be CASH, UPI, CARD or KHATA_CREDIT' })
+  method!: PosPaymentMethod;
 
   @Type(() => Number)
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   amount!: number;
 
@@ -155,8 +157,9 @@ export class CreatePosCustomerDto {
   @MaxLength(20)
   phone!: string;
 
+  /** Cannot be changed here for a customer who signs in with a password. */
   @IsOptional()
-  @IsString()
+  @IsEmail({}, { message: 'Email must be a valid email address' })
   @MaxLength(255)
   email?: string;
 
@@ -178,10 +181,45 @@ export class CreatePosCustomerDto {
   @IsOptional()
   @IsBoolean()
   isWholesale?: boolean;
+}
+
+export class ExchangeReturnLineDto {
+  @Type(() => Number)
+  @IsInt()
+  productId!: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  qty!: number;
+}
+
+export class ExchangePosBillDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ExchangeReturnLineDto)
+  returnItems!: ExchangeReturnLineDto[];
 
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  creditLimit?: number;
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PosBillItemInputDto)
+  newItems?: PosBillItemInputDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PosPaymentInputDto)
+  payments?: PosPaymentInputDto[];
+
+  /** How money owed back to the customer is given. Whatever this bill still has on khata is reduced first. Default CASH. */
+  @IsOptional()
+  @IsIn(REFUND_METHODS, { message: 'refundMethod must be CASH, UPI, CARD or KHATA_CREDIT' })
+  refundMethod?: PosPaymentMethod;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  notes?: string;
 }

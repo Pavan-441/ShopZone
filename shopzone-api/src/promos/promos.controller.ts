@@ -52,16 +52,16 @@ export class PromosController {
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
-  updateCoupon(@Param('id', ParseIntPipe) id: number, @Body() dto: CouponDto) {
-    return this.promosService.updateCoupon(id, dto);
+  updateCoupon(@Param('id', ParseIntPipe) id: number, @Body() dto: CouponDto, @CurrentUser() caller: AuthUser) {
+    return this.promosService.updateCoupon(id, dto, caller.storeId ?? 1);
   }
 
   @Delete('coupons/:id')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
-  deleteCoupon(@Param('id', ParseIntPipe) id: number) {
-    return this.promosService.deleteCoupon(id);
+  deleteCoupon(@Param('id', ParseIntPipe) id: number, @CurrentUser() caller: AuthUser) {
+    return this.promosService.deleteCoupon(id, caller.storeId ?? 1);
   }
 
   @Get('schemes')
@@ -84,7 +84,7 @@ export class PromosController {
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
-  deleteScheme(@Param('id', ParseIntPipe) id: number) {
-    return this.promosService.deleteScheme(id);
+  deleteScheme(@Param('id', ParseIntPipe) id: number, @CurrentUser() caller: AuthUser) {
+    return this.promosService.deleteScheme(id, caller.storeId ?? 1);
   }
 }

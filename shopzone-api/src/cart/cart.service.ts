@@ -3,6 +3,7 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { priceViewer, productFor } from '../products/product-view';
 import { CartItemDto } from './dto/cart.dto';
 
 @Injectable()
@@ -23,7 +24,7 @@ export class CartService {
         },
       },
     });
-    return cart?.cartItems ?? [];
+    return (cart?.cartItems ?? []).map((item) => this.shown(item, caller));
   }
 
   async addItem(dto: CartItemDto, caller: AuthUser) {
@@ -61,7 +62,7 @@ export class CartService {
         data: { quantity: existing.quantity + dto.quantity },
         include: { products: true },
       });
-      return { message: 'Quantity updated successfully', item: updated };
+      return { message: 'Quantity updated successfully', item: this.shown(updated, caller) };
     }
 
     const created = await this.prisma.cartItem.create({
@@ -72,7 +73,7 @@ export class CartService {
       },
       include: { products: true },
     });
-    return { message: 'Product added to cart successfully', item: created };
+    return { message: 'Product added to cart successfully', item: this.shown(created, caller) };
   }
 
   async updateItem(id: number, quantity: number, caller: AuthUser) {
@@ -97,7 +98,7 @@ export class CartService {
       data: { quantity },
       include: { products: true },
     });
-    return { message: 'CartItem quantity updated successfully', item: updated };
+    return { message: 'CartItem quantity updated successfully', item: this.shown(updated, caller) };
   }
 
   async removeItem(id: number, caller: AuthUser) {
@@ -112,6 +113,11 @@ export class CartService {
 
     await this.prisma.cartItem.delete({ where: { id } });
     return { message: 'Deleted Successfully' };
+  }
+
+  /** A cart line with only the product details this caller may see. */
+  private shown<T extends { products: Parameters<typeof productFor>[0] | null }>(item: T, caller: AuthUser) {
+    return { ...item, products: item.products && productFor(item.products, priceViewer(caller.role)) };
   }
 
   private assertOwnerOrAdmin(targetUserId: number, caller: AuthUser): void {

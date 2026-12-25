@@ -4,6 +4,10 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
+import { jwtSecret } from '../common/security/jwt-secret';
+import { isRole, type TokenScope } from '../common/store-scope';
+import { isStoreOpen } from '../common/store-status';
+import { parseCustomRole } from '../settings/module-flags';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 
 export interface JwtPayload {
@@ -11,6 +15,9 @@ export interface JwtPayload {
   email: string;
   role: Role;
   storeId?: number;
+  scope?: TokenScope;
+  /** The account's token version when this was issued; missing on older tokens, which count as version 0. */
+  tv?: number;
 }
 
 @Injectable()
@@ -23,7 +30,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: config.get<string>('JWT_SECRET', 'shopzone-dev-jwt-secret-change-in-production-2026'),
+      secretOrKey: jwtSecret(config),
     });
   }
 
@@ -37,12 +44,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         role: true,
         active: true,
         storeId: true,
+        tokenVersion: true,
         customRoleId: true,
         customRole: { select: { id: true, name: true, permissionsJson: true } },
       },
     });
-    if (!user || !user.active) {
+    if (!user || !user.active || !isRole(user.role)) {
       throw new UnauthorizedException('User account is inactive or no longer exists');
+    }
+    if ((payload.tv ?? 0) !== user.tokenVersion) {
+      throw new UnauthorizedException('Your password was changed. Please sign in again.');
     }
     const storeId = Number(user.storeId ?? 1);
     if (storeId > 1 && user.role !== Role.CUSTOMER && user.role !== Role.B2B_BUYER) {
@@ -50,31 +61,22 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         where: { id: BigInt(storeId) },
         select: { rentStatus: true, planExpiresAt: true },
       });
-      if (store) {
-        const expired = store.planExpiresAt ? new Date() > store.planExpiresAt : false;
-        if (store.rentStatus === 'SUSPENDED' || store.rentStatus === 'EXPIRED' || expired) {
-          throw new UnauthorizedException('Store subscription expired or suspended. Contact Super Admin.');
-        }
-      }
-    }
-    let customRolePermissions: AuthUser['customRolePermissions'] = null;
-    if (user.customRole?.permissionsJson) {
-      try {
-        customRolePermissions = JSON.parse(user.customRole.permissionsJson);
-      } catch {
-        customRolePermissions = null;
+      if (!isStoreOpen(storeId, store)) {
+        throw new UnauthorizedException('Store subscription expired or suspended. Contact Super Admin.');
       }
     }
     return {
       id: Number(user.id),
       email: user.email ?? '',
       name: user.name,
-      role: user.role as Role,
+      role: user.role,
+      // Tokens from before scopes existed have none, so they carry no platform rights.
+      scope: payload.scope,
       storeId,
       homeStoreId: storeId,
       customRoleId: user.customRoleId ? Number(user.customRoleId) : null,
       customRoleName: user.customRole?.name ?? null,
-      customRolePermissions,
+      customRolePermissions: parseCustomRole(user.customRole?.permissionsJson),
     };
   }
 }

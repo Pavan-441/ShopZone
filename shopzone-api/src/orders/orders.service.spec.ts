@@ -1,3 +1,4 @@
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { Role } from '../common/enums/role.enum';
@@ -7,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PromosService } from '../promos/promos.service';
 import { SettingsService } from '../settings/settings.service';
 import { GstCalculatorService } from '../tax/gst-calculator.service';
+import type { CreateOrderDto } from './dto/order.dto';
 import { OrdersService } from './orders.service';
 
 describe('OrdersService', () => {
@@ -26,9 +28,20 @@ describe('OrdersService', () => {
     const prisma = {
       order: {
         findUnique: jest.fn().mockResolvedValue(order),
-        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...order, ...data })),
+        findUniqueOrThrow: jest.fn().mockImplementation(() => Promise.resolve(order)),
+        update: jest.fn().mockImplementation(({ data }) => {
+          Object.assign(order, data);
+          return Promise.resolve(order);
+        }),
+        updateMany: jest.fn().mockImplementation(({ data }) => {
+          Object.assign(order, data);
+          return Promise.resolve({ count: 1 });
+        }),
       },
       $transaction: jest.fn().mockImplementation((cb: (t: unknown) => unknown) => cb(prisma)),
+      // Document counter (see common/document-numbers): the series exists and hands out number 1.
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ last_number: 1 }]),
     } as unknown as PrismaService;
     const payments = { verifyPayment: jest.fn().mockReturnValue(true) } as unknown as PaymentsService;
     const inventory = {
@@ -39,7 +52,7 @@ describe('OrdersService', () => {
     const promos = { validateCoupon: jest.fn() } as unknown as PromosService;
     const settings = { get: jest.fn().mockResolvedValue({ id: 1n, stateCode: '36', invoicePrefix: 'ORD' }) } as unknown as SettingsService;
     const audit = { log: jest.fn().mockResolvedValue({}) } as unknown as AuditService;
-    return { service: new OrdersService(prisma, payments, inventory, gst, promos, settings, audit), prisma, inventory, audit };
+    return { service: new OrdersService(prisma, payments, inventory, gst, promos, settings, {} as PlatformPrismaService, audit), prisma, inventory, audit };
   }
 
   it('cancels a pending COD order with trimmed reason', async () => {
@@ -72,23 +85,24 @@ describe('OrdersService', () => {
     await expect(service.updateStatus(50, 'PROCESSING')).rejects.toThrow(BadRequestException);
   });
 
-  it('applies B2B wholesale price, channel B2B, and KHATA debit on createOrder', async () => {
+  it('charges a B2B buyer the wholesale price on a COD order and leaves their khata alone', async () => {
     const b2bBuyer = { id: 10, email: 'b2b@test.com', name: 'B2B Buyer', role: Role.B2B_BUYER };
     const prisma: any = {
       user: {
         findUnique: jest.fn().mockResolvedValue({
           id: 10n,
           role: 'B2B_BUYER',
-          creditLimit: 5000,
+          storeId: 1n,
           currentBalance: 1000,
         }),
-        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn(),
       },
       cart: {
         findFirst: jest.fn().mockResolvedValue({
           id: 3n,
           cartItems: [
             {
+              id: 9n,
               productId: 101n,
               quantity: 10,
               products: {
@@ -104,70 +118,64 @@ describe('OrdersService', () => {
           ],
         }),
       },
-      storeSettings: {
-        update: jest.fn().mockResolvedValue({ id: 1n, nextInvoiceSeq: 2 }),
-      },
       order: {
         create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 77n, ...data })),
         findUniqueOrThrow: jest.fn().mockImplementation(({ where }) =>
-          Promise.resolve({ id: where.id, channel: 'B2B', paymentMethod: 'KHATA', paymentStatus: 'PAID', totalAmount: 400 }),
+          Promise.resolve({ id: where.id, channel: 'B2B', paymentMethod: 'COD', paymentStatus: 'PENDING', totalAmount: 400 }),
         ),
       },
       orderItem: {
         create: jest.fn().mockResolvedValue({ id: 1n }),
       },
       cartItem: {
-        deleteMany: jest.fn().mockResolvedValue({}),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       partyLedger: {
         create: jest.fn().mockResolvedValue({}),
       },
       $transaction: jest.fn().mockImplementation((cb: (t: unknown) => unknown) => cb(prisma)),
+      // Document counter (see common/document-numbers): the series exists and hands out number 1.
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ last_number: 1 }]),
     };
     const payments = { verifyPayment: jest.fn() } as unknown as PaymentsService;
     const inventory = { allocateFefo: jest.fn().mockResolvedValue(new Map()) } as unknown as InventoryService;
     const gst = new GstCalculatorService();
-    const promos = { validateCoupon: jest.fn() } as unknown as PromosService;
+    const promos = {
+      validateCoupon: jest.fn(),
+      lineOffers: jest.fn((lines: unknown[]) => Promise.resolve(lines.map(() => ({ discount: 0, label: null })))),
+    } as unknown as PromosService;
     const settings = { get: jest.fn().mockResolvedValue({ id: 1n, stateCode: '36', invoicePrefix: 'ORD' }) } as unknown as SettingsService;
     const audit = { log: jest.fn() } as unknown as AuditService;
 
-    const svc = new OrdersService(prisma, payments, inventory, gst, promos, settings, audit);
-    const res = await svc.createOrder(
-      {
-        userId: 10,
-        shippingAddress: '123 Market Rd',
-        contactPhone: '9876543210',
-        paymentMethod: 'KHATA',
-      } as any,
-      b2bBuyer,
-    );
+    const svc = new OrdersService(prisma, payments, inventory, gst, promos, settings, {} as PlatformPrismaService, audit);
+    const request: CreateOrderDto = {
+      userId: 10,
+      shippingAddress: '123 Market Rd',
+      contactPhone: '9876543210',
+      paymentMethod: 'COD',
+    };
+    const res = await svc.createOrder(request, b2bBuyer);
 
     expect(res.channel).toBe('B2B');
-    expect(res.paymentMethod).toBe('KHATA');
-    expect(res.paymentStatus).toBe('PAID');
     expect(prisma.order.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           channel: 'B2B',
           totalAmount: 400,
-          paymentMethod: 'KHATA',
-          paymentStatus: 'PAID',
+          paymentMethod: 'COD',
+          paymentStatus: 'PENDING',
         }),
       }),
     );
-    expect(prisma.user.update).toHaveBeenCalledWith({
-      where: { id: 10n },
-      data: { currentBalance: 1400 },
-    });
-    expect(prisma.partyLedger.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        partyType: 'CUSTOMER',
-        partyId: 10n,
-        entryType: 'DEBIT',
-        amount: 400,
-        balanceAfter: 1400,
-        referenceType: 'ORDER',
-      }),
-    });
+    // The cart lines are claimed with the quantity that was priced, so a second submit finds nothing to order.
+    expect(prisma.cartItem.deleteMany).toHaveBeenCalledWith({ where: { OR: [{ id: 9n, quantity: 10 }] } });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    expect(prisma.partyLedger.create).not.toHaveBeenCalled();
+
+    // Khata is for the shop counter only.
+    prisma.order.create.mockClear();
+    await expect(svc.createOrder({ ...request, paymentMethod: 'KHATA' }, b2bBuyer)).rejects.toThrow(BadRequestException);
+    expect(prisma.order.create).not.toHaveBeenCalled();
   });
 });

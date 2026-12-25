@@ -1,0 +1,866 @@
+export type OrderStatus = 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUND_CHECK' | 'REVERSED';
+/** KHATA appears only on old orders; it can no longer be chosen online. */
+export type PaymentMethod = 'RAZORPAY' | 'COD' | 'KHATA' | 'UPI';
+
+export interface Product {
+  id: number;
+  name: string;
+  description?: string;
+  price: number;
+  wholesalePrice?: number | null;
+  minB2bQty?: number;
+  imageUrl?: string;
+  category?: string;
+  sku?: string;
+  barcode?: string;
+  unit?: string;
+  secondaryUnit?: string | null;
+  conversionFactor?: number;
+  hsnCode?: string;
+  gstRate?: number;
+  taxInclusive?: boolean;
+  mrp?: number;
+  reorderLevel?: number;
+  availableStock?: number;
+}
+
+export interface ProductBatch {
+  id: number;
+  productId: number;
+  batchNumber: string;
+  mfgDate?: string;
+  expiryDate?: string;
+  rackLocation?: string;
+  purchaseRate: number;
+  mrp: number;
+  sellingPrice: number;
+  initialQty: number;
+  availableQty: number;
+  status: string;
+  product?: { id: number; name: string; sku?: string; unit?: string };
+}
+
+export interface StockMovement {
+  id: number;
+  productId: number;
+  batchId?: number;
+  movementType: string;
+  qtyDelta: number;
+  balanceAfter: number;
+  referenceType?: string;
+  referenceId?: number;
+  notes?: string;
+  createdAt: string;
+  product?: { id: number; name: string; sku?: string };
+  batch?: { id: number; batchNumber: string };
+}
+
+export interface InventoryAlerts {
+  lowStock: Array<{ id: number; name: string; sku?: string; reorderLevel: number; availableStock: number }>;
+  expiringSoon: ProductBatch[];
+}
+
+export interface Supplier {
+  id: number;
+  name: string;
+  contactPerson?: string;
+  phone: string;
+  email?: string;
+  gstin?: string;
+  stateCode: string;
+  address?: string;
+  paymentTermsDays: number;
+  currentPayable: number;
+}
+
+export interface PartyLedgerEntry {
+  id: number;
+  partyType: 'CUSTOMER' | 'SUPPLIER';
+  partyId: number;
+  entryType: 'DEBIT' | 'CREDIT';
+  amount: number;
+  balanceAfter: number;
+  paymentMode?: string;
+  referenceType?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  poNumber: string;
+  supplierId: number;
+  status: string;
+  expectedDate?: string;
+  notes?: string;
+  totalEstimated: number;
+  createdAt: string;
+  supplier?: { id: number; name: string; phone: string };
+  items: Array<{
+    id: number;
+    productId: number;
+    orderedQty: number;
+    receivedQty: number;
+    expectedRate: number;
+    product?: { id: number; name: string; sku?: string; unit?: string };
+  }>;
+}
+
+export interface PurchaseBill {
+  id: number;
+  billNumber: string;
+  supplierBillNo: string;
+  supplierId: number;
+  purchaseOrderId?: number;
+  billDate: string;
+  subtotal: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  paymentStatus: string;
+  supplier?: { id: number; name: string; gstin?: string };
+  purchaseOrder?: { id: number; poNumber: string };
+  items: Array<{
+    id: number;
+    productId: number;
+    batchNumber: string;
+    qty: number;
+    freeQty: number;
+    purchaseRate: number;
+    lineTotal: number;
+    product?: { id: number; name: string; sku?: string };
+  }>;
+}
+
+export interface CartItem {
+  id: number;
+  quantity: number;
+  products: Product;
+}
+
+export interface SessionUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  storeId?: number;
+  cartId?: number;
+  token: string;
+}
+
+export interface AdminSession {
+  email: string;
+  role: string;
+  storeId?: number;
+  customRoleId?: number | null;
+  customRoleName?: string | null;
+  customRolePermissions?: Partial<StaffModuleFlags> | null;
+  token: string;
+}
+
+export interface UserRecord {
+  id: number;
+  name: string;
+  email: string;
+  role?: string;
+  storeId?: number;
+}
+
+export type StaffRole = 'CASHIER' | 'WAREHOUSE' | 'MANAGER' | 'ADMIN';
+
+export interface CustomRole {
+  id: number;
+  storeId: number;
+  name: string;
+  description?: string | null;
+  permissions: Partial<StaffModuleFlags>;
+  userCount?: number;
+  createdAt?: string;
+}
+
+export interface StaffMember {
+  id: number;
+  name: string;
+  email: string;
+  phone?: string | null;
+  role: StaffRole;
+  active: boolean;
+  customRoleId?: number | null;
+  customRole?: { id: number; name: string; permissionsJson?: string } | null;
+}
+
+export interface OrderItem {
+  id?: number;
+  productId?: number;
+  product?: Product;
+  productName?: string;
+  productPrice?: number;
+  productImageUrl?: string;
+  hsnCode?: string;
+  gstRate?: number;
+  taxableAmount?: number;
+  taxAmount?: number;
+  discountAmount?: number;
+  quantity: number;
+  subtotal?: number;
+}
+
+export interface Order {
+  id: number;
+  orderNumber?: string;
+  user?: UserRecord;
+  orderDate: string;
+  subtotalAmount?: number;
+  discountAmount?: number;
+  couponCode?: string;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  roundOff?: number;
+  totalAmount: number;
+  buyerGstin?: string;
+  placeOfSupplyStateCode?: string;
+  verificationHash?: string;
+  orderStatus: OrderStatus;
+  shippingAddress: string;
+  contactPhone: string;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  paymentId?: string;
+  razorpayOrderId?: string;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  orderItems?: OrderItem[];
+}
+
+export interface CheckoutPayload {
+  userId: number;
+  shippingAddress: string;
+  contactPhone: string;
+  paymentMethod: PaymentMethod;
+  couponCode?: string;
+  buyerGstin?: string;
+  placeOfSupplyStateCode?: string;
+  paymentId?: string;
+  /** For `paymentMethod: 'UPI'`: the reference (UTR) from the customer's UPI app after paying. */
+  upiReference?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  razorpaySignature?: string;
+  paymentDetails?: {
+    gateway?: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    razorpaySignature?: string;
+  };
+}
+
+/**
+ * What an order for the cart would cost right now, priced by the API (wholesale price breaks, coupon, GST and
+ * whole-rupee rounding). `totalAmount` is the only figure the checkout may show as "payable" or pay.
+ */
+export interface OrderQuote {
+  subtotalAmount: number;
+  discountAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  roundOff: number;
+  totalAmount: number;
+  couponCode: string | null;
+  channel: 'B2B' | 'B2C';
+  /** The UPI id of the store this order goes to; null when it takes no UPI. */
+  upiId: string | null;
+  /** Scheme and clearance prices, already included in `discountAmount`. */
+  offers: Array<{ productId: number; label: string; discount: number }>;
+}
+
+/**
+ * A payment session from the API. `amount` is in paise. `mode` decides the checkout: `sandbox` shows the
+ * built-in "Simulate payment" dialog, `live` opens Razorpay's real checkout using `keyId`.
+ */
+export interface PaymentOrderResponse {
+  gateway: string;
+  mode?: 'sandbox' | 'live';
+  razorpayOrderId: string;
+  amount: number;
+  amountInSubunits?: number;
+  currency: string;
+  keyId?: string;
+}
+
+export interface ContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  createdAt?: string;
+}
+
+export interface AddressFields {
+  fullName: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  pinCode: string;
+}
+
+export interface AddressInput extends AddressFields {
+  makeDefault?: boolean;
+}
+
+export interface SavedAddress extends AddressFields {
+  id: number;
+  defaultAddress: boolean;
+}
+
+export interface FeatureFlags {
+  pos: boolean;
+  onlineStore: boolean;
+  b2bMode: boolean;
+  khata: boolean;
+  purchases: boolean;
+  returns: boolean;
+  promos: boolean;
+  analytics: boolean;
+}
+
+export type StaffRoleKey = 'MANAGER' | 'CASHIER' | 'WAREHOUSE';
+
+export interface StaffModuleFlags extends FeatureFlags {
+  products: boolean;
+  inventory: boolean;
+}
+
+export type RolePermissions = Record<StaffRoleKey, StaffModuleFlags>;
+
+export interface StoreSettings {
+  id: number;
+  storeName: string;
+  legalName: string;
+  gstin?: string;
+  stateCode: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  /** Staff only: the public `GET /settings` leaves these out. */
+  invoicePrefix?: string;
+  posPrefix?: string;
+  tagline?: string;
+  footerNote?: string;
+  upiId?: string;
+  subscriptionPlan?: 'SILVER' | 'GOLD' | 'PREMIUM' | string;
+  featureFlags?: FeatureFlags;
+  rolePermissions?: RolePermissions;
+  ownerName?: string;
+  monthlyRent?: number;
+  planExpiresAt?: string;
+  rentStatus?: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | string;
+}
+
+export interface TenantStore extends StoreSettings {
+  stats?: { userCount: number; productCount: number; billCount: number };
+}
+
+export interface Coupon {
+  id: number;
+  code: string;
+  type: 'PERCENT' | 'FLAT';
+  value: number;
+  minOrderAmount: number;
+  maxDiscount?: number;
+  usageLimit?: number;
+  usedCount: number;
+  channel: string;
+  active: boolean;
+}
+
+export interface SchemeRule {
+  id: number;
+  name: string;
+  productId?: number;
+  category?: string;
+  ruleType: 'QTY_SLAB_DISCOUNT' | 'BUY_X_GET_Y';
+  minQty: number;
+  freeQty: number;
+  discountPct: number;
+  channel: string;
+  active: boolean;
+  product?: { id: number; name: string; sku?: string };
+}
+
+export interface InvoiceVerification {
+  verified: boolean;
+  orderNumber: string;
+  orderDate: string;
+  orderStatus: string;
+  paymentStatus: string;
+  subtotalAmount?: number;
+  discountAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  roundOff?: number;
+  totalAmount: number;
+  storeName: string;
+  storeGstin?: string;
+  itemCount: number;
+}
+
+export interface PosShift {
+  id: number;
+  cashierId: number;
+  openedAt: string;
+  closedAt?: string;
+  openingCash: number;
+  expectedCash?: number;
+  actualCash?: number;
+  variance?: number;
+  status: 'OPEN' | 'CLOSED';
+  notes?: string;
+  cashier?: { id: number; name: string; email: string };
+  _count?: { bills: number };
+}
+
+export interface PosBillItem {
+  id: number;
+  posBillId: number;
+  productId: number;
+  batchId?: number;
+  productName: string;
+  hsnCode?: string;
+  qty: number;
+  mrp?: number;
+  unitPrice: number;
+  discountAmount: number;
+  gstRate: number;
+  taxableAmount: number;
+  taxAmount: number;
+  lineTotal: number;
+  unitCost: number;
+}
+
+export interface PosPayment {
+  id: number;
+  posBillId: number;
+  method: 'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT' | 'LOYALTY';
+  amount: number;
+  referenceNo?: string;
+  paidAt: string;
+}
+
+export interface PosBill {
+  id: number;
+  billNumber: string;
+  shiftId: number;
+  customerId?: number;
+  customerName?: string;
+  customerPhone?: string;
+  buyerGstin?: string;
+  status: 'HELD' | 'COMPLETED' | 'VOIDED' | 'RETURNED';
+  subtotal: number;
+  discountAmount: number;
+  couponCode?: string;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  roundOff: number;
+  totalAmount: number;
+  paidAmount?: number;
+  dueAmount?: number;
+  totalCost: number;
+  verificationHash?: string;
+  notes?: string;
+  createdAt: string;
+  items: PosBillItem[];
+  payments: PosPayment[];
+  shift?: PosShift;
+}
+
+export interface PosCustomerProfile {
+  id: number;
+  name: string;
+  businessName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  address?: string | null;
+  stateCode?: string | null;
+  role: string;
+  currentBalance: number;
+}
+
+export const ORDER_STATUSES: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
+
+export const STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Order placed',
+  PROCESSING: 'Processing',
+  SHIPPED: 'Shipped',
+  DELIVERED: 'Delivered',
+  CANCELLED: 'Cancelled',
+};
+
+export const PAYMENT_LABEL: Record<string, string> = {
+  PENDING: 'Pending',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+  REFUND_PENDING: 'Refund pending',
+  REFUND_CHECK: 'Check for refund',
+  REVERSED: 'Khata entry reversed',
+  KHATA: 'ShopZone Khata',
+};
+
+export const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  COD: 'Cash on delivery',
+  UPI: 'UPI',
+  KHATA: 'ShopZone Khata',
+  RAZORPAY: 'Online (Razorpay)',
+};
+
+export function paymentMethodLabel(method: string): string {
+  return PAYMENT_METHOD_LABEL[method] ?? method;
+}
+
+/**
+ * The payment status as people should read it. A UPI payment stays "Pending" until staff confirm the money
+ * arrived, which is clearer as "Awaiting verification"; an unpaid cancelled order was never collected.
+ */
+export function paymentStatusLabel(o: Pick<Order, 'paymentMethod' | 'paymentStatus' | 'orderStatus'>): string {
+  const cancelled = o.orderStatus === 'CANCELLED';
+  if (o.paymentStatus === 'PENDING') {
+    if (o.paymentMethod === 'UPI') return cancelled ? 'Not confirmed' : 'Awaiting verification';
+    if (cancelled) return 'Not collected';
+  }
+  return PAYMENT_LABEL[o.paymentStatus] || o.paymentStatus;
+}
+
+export function statusTone(status: string): string {
+  switch (status) {
+    case 'DELIVERED':
+    case 'PAID':
+      return 'success';
+    case 'SHIPPED':
+    case 'PROCESSING':
+      return 'info';
+    case 'CANCELLED':
+    case 'FAILED':
+      return 'danger';
+    case 'REFUND_PENDING':
+    case 'REFUND_CHECK':
+    case 'PENDING':
+    default:
+      return 'warning';
+  }
+}
+
+export function canCancelOrder(o: Order): boolean {
+  return o.orderStatus === 'PENDING' || o.orderStatus === 'PROCESSING';
+}
+
+export function formatINR(amount: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(amount || 0);
+}
+
+export function formatAddress(a: AddressFields): string {
+  return `${a.street}, ${a.city}, ${a.state} – ${a.pinCode}`;
+}
+
+export function splitAddress(raw: string): { text: string; recipient?: string } {
+  const m = raw?.match(/^(.*)\s+\(Recipient:\s*(.+)\)$/);
+  return m ? { text: m[1], recipient: m[2] } : { text: raw };
+}
+
+export function categoryIcon(cat: string): string {
+  const c = cat.toLowerCase();
+  if (c.includes('drink')) return 'fa-mug-hot';
+  if (c.includes('diar') || c.includes('dairy')) return 'fa-cheese';
+  if (c.includes('choc')) return 'fa-candy-cane';
+  if (c.includes('snack')) return 'fa-cookie-bite';
+  if (c.includes('soap') || c.includes('care')) return 'fa-pump-soap';
+  if (c.includes('station')) return 'fa-pen-ruler';
+  return 'fa-tag';
+}
+
+export function orderItemName(i: OrderItem): string {
+  return i.productName || i.product?.name || 'Product';
+}
+
+export function orderItemPrice(i: OrderItem): number {
+  return i.productPrice ?? i.product?.price ?? 0;
+}
+
+export function orderItemImage(i: OrderItem): string | undefined {
+  return i.productImageUrl || i.product?.imageUrl;
+}
+
+export function itemCount(items: { quantity: number }[]): number {
+  return items.reduce((s, i) => s + (i.quantity || 0), 0);
+}
+
+export function errorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'string' && err) return err;
+  return fallback;
+}
+
+export type ReturnStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
+export type ReturnResolution = 'REFUND_ORIGINAL' | 'REFUND_KHATA' | 'REPLACEMENT';
+
+export const RESOLUTION_LABELS: Record<ReturnResolution, string> = {
+  REFUND_ORIGINAL: 'Refund to original payment',
+  REFUND_KHATA: 'Khata credit',
+  REPLACEMENT: 'Replacement',
+};
+
+export function resolutionLabel(value: string): string {
+  return Object.entries(RESOLUTION_LABELS).find(([key]) => key === value)?.[1] ?? value;
+}
+
+export type ReturnCondition = 'SEALED_RESELLABLE' | 'DAMAGED' | 'EXPIRED';
+
+export interface ReturnItem {
+  id: number;
+  returnRequestId: number;
+  productId: number;
+  batchId?: number;
+  qty: number;
+  condition: ReturnCondition | string;
+  refundLineAmount: number;
+  product?: { id: number; name: string; sku?: string; imageUrl?: string };
+  batch?: { id: number; batchNumber: string };
+}
+
+export interface ReturnRequest {
+  id: number;
+  returnNumber: string;
+  orderId?: number;
+  posBillId?: number;
+  userId: number;
+  status: ReturnStatus | string;
+  reason: string;
+  resolution: ReturnResolution | string;
+  refundAmount: number;
+  /** PENDING: approved, and the money is still to be sent to the customer. */
+  refundStatus: 'NONE' | 'PENDING' | 'DONE';
+  creditNoteNo?: string;
+  reviewedBy?: number;
+  createdAt: string;
+  resolvedAt?: string;
+  order?: { id: number; orderNumber?: string };
+  posBill?: { id: number; billNumber: string };
+  user?: { id: number; name: string; email?: string };
+  items: ReturnItem[];
+}
+
+export interface ClearanceDeal {
+  batchId: number;
+  productId: number;
+  name: string;
+  imageUrl?: string | null;
+  category?: string | null;
+  originalPrice: number;
+  clearanceDiscountPct: number;
+  clearancePrice: number;
+  availableQty: number;
+  expiryDate?: string | null;
+  batchNumber: string;
+}
+
+export interface ExpiryRescueRunResult {
+  expiredCount: number;
+  clearanceTaggedCount: number;
+  rules: Array<{ daysLeft: number; discountPct: number }>;
+}
+
+export interface CopilotItem {
+  productId: number;
+  name: string;
+  sku?: string | null;
+  category?: string | null;
+  availableStock: number;
+  reorderLevel: number;
+  packSize: number;
+  sold30d: number;
+  avgDailySales: number;
+  daysLeft: number;
+  suggestedOrderQty: number;
+  expectedRate: number;
+}
+
+export interface CopilotSupplierGroup {
+  supplierId: number | null;
+  supplierName: string;
+  items: CopilotItem[];
+}
+
+export interface CopilotResponse {
+  generatedAt: string;
+  totalFlagged: number;
+  suppliers: CopilotSupplierGroup[];
+}
+
+export interface PnlCategoryRow {
+  category: string;
+  revenue: number;
+  cost: number;
+  profit: number;
+  marginPct: number;
+}
+
+export interface PnlReport {
+  onlineRevenue: number;
+  onlineCost: number;
+  posRevenue: number;
+  posCost: number;
+  totalRevenue: number;
+  totalCost: number;
+  grossProfit: number;
+  grossMarginPct: number;
+  expiringSoonValue: number;
+  lowStockCount: number;
+  byCategory: PnlCategoryRow[];
+}
+
+export interface GstReportRow {
+  id?: number;
+  source: 'ONLINE' | 'POS';
+  invoiceNumber: string;
+  date: string;
+  buyerGstin?: string | null;
+  placeOfSupply: string;
+  taxableAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  totalTax: number;
+  totalAmount: number;
+  irn?: string | null;
+  ackNo?: string | null;
+  ewayBillNo?: string | null;
+}
+
+export interface GstReport {
+  month: string;
+  orderCount: number;
+  posBillCount: number;
+  totalTaxable: number;
+  totalCgst: number;
+  totalSgst: number;
+  totalIgst: number;
+  totalTax: number;
+  totalAmount: number;
+  rows: GstRowOrAlias[];
+}
+
+type GstRowOrAlias = GstReportRow;
+
+export interface AuditLogEntry {
+  id: number;
+  actorId?: number | null;
+  actorRole?: string | null;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  beforeJson?: string | null;
+  afterJson?: string | null;
+  createdAt: string;
+}
+
+export interface BalanceSheetReport {
+  asOf: string;
+  assets: {
+    cashAndBank: number;
+    inventoryValuation: number;
+    customerReceivables: number;
+    totalAssets: number;
+  };
+  liabilities: {
+    supplierPayables: number;
+    customerAdvances: number;
+    totalLiabilities: number;
+  };
+  equity: {
+    netEquity: number;
+    grossProfit: number;
+    grossMarginPct: number;
+  };
+}
+
+export interface LedgerBookEntry {
+  id: string;
+  date: string;
+  source: string;
+  voucherNo: string;
+  partyName: string;
+  entryType: string;
+  paymentMode: string;
+  amount: number;
+  notes: string;
+}
+
+export interface LedgerBookResponse {
+  totalEntries: number;
+  totalCredits: number;
+  totalDebits: number;
+  netFlow: number;
+  entries: LedgerBookEntry[];
+}
+
+export interface EwayIrnResponse {
+  source: 'ORDER' | 'POS';
+  id: number;
+  invoiceNumber: string;
+  totalAmount: number;
+  ewayBillRequired: boolean;
+  irn: string | null;
+  ackNo: string | null;
+  ewayBillNo: string | null;
+  vehicleNo: string | null;
+  transportDistanceKm: number | null;
+}
+
+export interface Gstr2aEntry {
+  supplierGstin: string;
+  supplierBillNo: string;
+  billDate?: string;
+  taxableAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+}
+
+export interface Gstr2aReconcileRow {
+  status: 'MATCHED' | 'MISMATCHED' | 'MISSING_IN_BOOKS' | 'MISSING_IN_PORTAL';
+  supplierGstin: string;
+  supplierName: string | null;
+  supplierBillNo: string;
+  billDate: string | null;
+  booksTaxable: number | null;
+  booksTax: number | null;
+  booksTotal: number | null;
+  portalTaxable: number | null;
+  portalTax: number | null;
+  portalTotal: number | null;
+  taxDiff: number;
+  totalDiff: number;
+}
+
+export interface Gstr2aReconcileResponse {
+  month: string | null;
+  summary: {
+    matched: number;
+    mismatched: number;
+    missingInBooks: number;
+    missingInPortal: number;
+    eligibleItc: number;
+    atRiskItc: number;
+  };
+  rows: Gstr2aReconcileRow[];
+}

@@ -37,7 +37,7 @@ export class InventoryController {
 
   @Post('adjust')
   adjust(@Body() dto: AdjustStockDto, @CurrentUser() caller: AuthUser) {
-    return this.inventoryService.adjustStock(dto, caller.id);
+    return this.inventoryService.adjustStock(dto, caller.id, caller.storeId ?? 1);
   }
 
   @Get('movements')

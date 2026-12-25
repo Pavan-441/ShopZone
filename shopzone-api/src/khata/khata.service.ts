@@ -1,10 +1,28 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
-import { PrismaService } from '../prisma/prisma.service';
-import { AdminKhataAdjustDto, KhataRepaymentDto } from './dto/khata.dto';
+import { postCustomerLedger } from '../common/customer-ledger';
+import { Role } from '../common/enums/role.enum';
+import { r2 } from '../common/money';
+import { requireStoreId } from '../common/store-context';
+import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
+import { AdminKhataAdjustDto, KhataReceiptDto } from './dto/khata.dto';
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const CUSTOMER_ROLES: string[] = [Role.CUSTOMER, Role.B2B_BUYER];
 
+const KHATA_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  currentBalance: true,
+} as const;
+
+/** What customers owe the shop. There is no credit limit; a positive balance is owed, a negative one is an advance. */
 @Injectable()
 export class KhataService {
   constructor(
@@ -12,201 +30,140 @@ export class KhataService {
     @Optional() private readonly audit?: AuditService,
   ) {}
 
-  async getMyKhata(userId: number) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: BigInt(userId) },
-      select: { id: true, name: true, email: true, creditLimit: true, currentBalance: true },
-    });
-    if (!user) throw new NotFoundException(`User #${userId} not found`);
-
-    const entries = await this.prisma.partyLedger.findMany({
-      where: { partyType: 'CUSTOMER', partyId: user.id },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return {
-      creditLimit: r2(user.creditLimit),
-      currentBalance: r2(user.currentBalance),
-      availableCredit: r2(Math.max(0, user.creditLimit - user.currentBalance)),
-      entries,
-    };
-  }
-
-  async recordMyRepayment(userId: number, dto: KhataRepaymentDto) {
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: BigInt(userId) } });
-      if (!user) throw new NotFoundException(`User #${userId} not found`);
-
-      const amount = r2(dto.amount);
-      const nextBalance = r2(user.currentBalance - amount);
-
-      await tx.user.update({
-        where: { id: user.id },
-        data: { currentBalance: nextBalance },
-      });
-
-      const ledgerEntry = await tx.partyLedger.create({
-        data: {
-          storeId: user.storeId,
-          partyType: 'CUSTOMER',
-          partyId: user.id,
-          entryType: 'CREDIT',
-          amount,
-          balanceAfter: nextBalance,
-          paymentMode: dto.paymentMode?.trim().toUpperCase() || 'UPI',
-          referenceType: 'PAYMENT_RECEIPT',
-          notes:
-            dto.notes?.trim() ||
-            (dto.referenceNo?.trim()
-              ? `Khata repayment (Ref: ${dto.referenceNo.trim()})`
-              : 'Customer Khata repayment'),
-          createdBy: user.id,
-        },
-      });
-
-      return {
-        creditLimit: r2(user.creditLimit),
-        currentBalance: nextBalance,
-        availableCredit: r2(Math.max(0, user.creditLimit - nextBalance)),
-        ledgerEntry,
-      };
-    });
-  }
-
   async listAllCustomers(storeId = 1) {
     const users = await this.prisma.user.findMany({
-      where: { active: true, storeId: BigInt(storeId), role: { in: ['CUSTOMER', 'B2B_BUYER'] } },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        creditLimit: true,
-        currentBalance: true,
+      where: {
+        active: true,
+        storeId: BigInt(storeId),
+        role: { in: CUSTOMER_ROLES },
       },
+      select: KHATA_SELECT,
       orderBy: { name: 'asc' },
     });
-
-    return users.map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      role: u.role,
-      creditLimit: r2(u.creditLimit),
-      currentBalance: r2(u.currentBalance),
-      availableCredit: r2(Math.max(0, u.creditLimit - u.currentBalance)),
-    }));
+    return users.map((u) => ({ ...u, currentBalance: r2(u.currentBalance) }));
   }
 
-  async getCustomerKhata(userId: number) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: BigInt(userId) },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        creditLimit: true,
-        currentBalance: true,
+  async getCustomerKhata(userId: number, storeId = 1) {
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: BigInt(userId),
+        storeId: BigInt(storeId),
+        role: { in: CUSTOMER_ROLES },
       },
+      select: KHATA_SELECT,
     });
     if (!user) throw new NotFoundException(`Customer #${userId} not found`);
 
     const entries = await this.prisma.partyLedger.findMany({
       where: { partyType: 'CUSTOMER', partyId: user.id },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
-
     return {
-      user: {
-        ...user,
-        creditLimit: r2(user.creditLimit),
-        currentBalance: r2(user.currentBalance),
-        availableCredit: r2(Math.max(0, user.creditLimit - user.currentBalance)),
-      },
+      user: { ...user, currentBalance: r2(user.currentBalance) },
       entries,
     };
   }
 
-  async adjustCustomerKhata(userId: number, adminId: number, dto: AdminKhataAdjustDto) {
-    if (dto.entryType && (!dto.amount || dto.amount <= 0)) {
-      throw new BadRequestException('Amount must be positive when recording a ledger adjustment');
-    }
-
+  /**
+   * Records money received against a khata, capped at what is owed. Cash taken while the collector has an open POS shift
+   * is tied to that shift, so the drawer count at closing includes it.
+   */
+  async recordReceipt(userId: number, staffId: number, dto: KhataReceiptDto) {
     return this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: BigInt(userId) } });
-      if (!user) throw new NotFoundException(`Customer #${userId} not found`);
-
-      const nextCreditLimit =
-        dto.creditLimit !== undefined ? r2(dto.creditLimit) : r2(user.creditLimit);
-      let nextBalance = r2(user.currentBalance);
-      let ledgerEntry: any = null;
-
-      if (dto.entryType && dto.amount && dto.amount > 0) {
-        const amount = r2(dto.amount);
-        nextBalance =
-          dto.entryType === 'DEBIT'
-            ? r2(user.currentBalance + amount)
-            : r2(user.currentBalance - amount);
-
-        ledgerEntry = await tx.partyLedger.create({
-          data: {
-            partyType: 'CUSTOMER',
-            partyId: user.id,
-            entryType: dto.entryType,
-            amount,
-            balanceAfter: nextBalance,
-            paymentMode: dto.paymentMode?.trim().toUpperCase() || 'ADJUSTMENT',
-            referenceType: 'ADMIN_ADJUSTMENT',
-            notes: dto.notes?.trim() || `Admin ${dto.entryType} adjustment`,
-            createdBy: BigInt(adminId),
-          },
-        });
+      const owed = await this.lockBalance(tx, userId);
+      const amount = r2(dto.amount);
+      if (amount > owed) {
+        throw new BadRequestException(
+          owed > 0
+            ? `Amount is more than the customer owes (${owed.toFixed(2)})`
+            : 'This customer owes nothing',
+        );
       }
-
-      const updated = await tx.user.update({
-        where: { id: user.id },
-        data: {
-          creditLimit: nextCreditLimit,
-          currentBalance: nextBalance,
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          creditLimit: true,
-          currentBalance: true,
+      const shift = await tx.posShift.findFirst({
+        where: { cashierId: BigInt(staffId), status: 'OPEN' },
+        select: { id: true },
+        orderBy: { openedAt: 'desc' },
+      });
+      const { balanceAfter, ledgerEntry } = await postCustomerLedger(tx, {
+        customerId: BigInt(userId),
+        entryType: 'CREDIT',
+        amount,
+        paymentMode: dto.paymentMode,
+        referenceType: 'PAYMENT_RECEIPT',
+        notes: dto.notes?.trim() || 'Khata payment received',
+        createdBy: staffId,
+        shiftId: shift?.id,
+      });
+      await this.audit?.log({
+        actorId: staffId,
+        action: 'KHATA_RECEIPT',
+        entityType: 'USER',
+        entityId: userId,
+        before: { currentBalance: owed },
+        after: {
+          currentBalance: balanceAfter,
+          amount,
+          paymentMode: dto.paymentMode,
         },
       });
+      return { user: await this.summary(tx, userId), ledgerEntry };
+    });
+  }
 
+  async adjustCustomerKhata(
+    userId: number,
+    adminId: number,
+    dto: AdminKhataAdjustDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const before = await this.lockBalance(tx, userId);
+      const { balanceAfter, ledgerEntry } = await postCustomerLedger(tx, {
+        customerId: BigInt(userId),
+        entryType: dto.entryType,
+        amount: dto.amount,
+        paymentMode: 'ADJUSTMENT',
+        referenceType: 'ADMIN_ADJUSTMENT',
+        notes: dto.notes.trim(),
+        createdBy: adminId,
+      });
       await this.audit?.log({
         actorId: adminId,
         action: 'KHATA_ADJUST',
         entityType: 'USER',
-        entityId: user.id,
-        before: {
-          creditLimit: r2(user.creditLimit),
-          currentBalance: r2(user.currentBalance),
-        },
+        entityId: userId,
+        before: { currentBalance: before },
         after: {
-          creditLimit: nextCreditLimit,
-          currentBalance: nextBalance,
-          entryType: dto.entryType ?? null,
-          amount: dto.amount ?? null,
-          notes: dto.notes ?? null,
+          currentBalance: balanceAfter,
+          entryType: dto.entryType,
+          amount: dto.amount,
+          notes: dto.notes.trim(),
         },
       });
-
-      return {
-        user: {
-          ...updated,
-          creditLimit: r2(updated.creditLimit),
-          currentBalance: r2(updated.currentBalance),
-          availableCredit: r2(Math.max(0, updated.creditLimit - updated.currentBalance)),
-        },
-        ledgerEntry,
-      };
+      return { user: await this.summary(tx, userId), ledgerEntry };
     });
+  }
+
+  /** The customer's balance, with their row locked until the transaction ends. 404 for staff and other stores' people. */
+  private async lockBalance(
+    tx: StoreTransaction,
+    userId: number,
+  ): Promise<number> {
+    const storeId = requireStoreId('khata balance');
+    // Raw SQL is not rewritten by the scoped client, so the store filter is written out here.
+    const rows = await tx.$queryRaw<Array<{ current_balance: unknown }>>`
+      SELECT current_balance FROM user
+      WHERE id = ${userId} AND store_id = ${storeId} AND role IN ('CUSTOMER', 'B2B_BUYER')
+      FOR UPDATE`;
+    const row = rows.at(0);
+    if (!row) throw new NotFoundException(`Customer #${userId} not found`);
+    return r2(Number(row.current_balance));
+  }
+
+  private async summary(tx: StoreTransaction, userId: number) {
+    const user = await tx.user.findUniqueOrThrow({
+      where: { id: BigInt(userId) },
+      select: KHATA_SELECT,
+    });
+    return { ...user, currentBalance: r2(user.currentBalance) };
   }
 }

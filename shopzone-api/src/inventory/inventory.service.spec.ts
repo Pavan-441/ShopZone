@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { PrismaService } from '../prisma/prisma.service';
+import { runInStore } from '../common/store-context';
+import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
 import { InventoryService } from './inventory.service';
 
 describe('InventoryService (FEFO & Restoration)', () => {
@@ -12,14 +12,16 @@ describe('InventoryService (FEFO & Restoration)', () => {
       ]),
       productBatch: { update: jest.fn().mockResolvedValue({}) },
       stockMovement: { create: jest.fn().mockResolvedValue({}) },
-    } as unknown as Prisma.TransactionClient;
+    } as unknown as StoreTransaction;
 
     const service = new InventoryService({} as PrismaService);
-    const result = await service.allocateFefo(
-      tx,
-      [{ productId: 1, productName: 'Thums Up', quantity: 5 }],
-      99n,
-      7,
+    const result = await runInStore(1, () =>
+      service.allocateFefo(
+        tx,
+        [{ productId: 1, productName: 'Thums Up', quantity: 5 }],
+        99n,
+        7,
+      ),
     );
 
     const alloc = result.get(1)!;
@@ -44,11 +46,13 @@ describe('InventoryService (FEFO & Restoration)', () => {
       $queryRaw: jest.fn().mockResolvedValue([
         { id: 10n, batch_number: 'B1', purchase_rate: 30, available_qty: 2 },
       ]),
-    } as unknown as Prisma.TransactionClient;
+    } as unknown as StoreTransaction;
 
     const service = new InventoryService({} as PrismaService);
     await expect(
-      service.allocateFefo(tx, [{ productId: 1, productName: 'Milk', quantity: 5 }], 99n),
+      runInStore(1, () =>
+        service.allocateFefo(tx, [{ productId: 1, productName: 'Milk', quantity: 5 }], 99n),
+      ),
     ).rejects.toThrow(ConflictException);
   });
 
@@ -63,18 +67,42 @@ describe('InventoryService (FEFO & Restoration)', () => {
         ]),
       },
       productBatch: {
-        findUnique: jest.fn().mockResolvedValue({ id: 10n, availableQty: 0, status: 'DEPLETED' }),
-        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        // Read after the increment, so it already holds the units that came back.
+        findUnique: jest.fn().mockResolvedValue({ productId: 1n, availableQty: 3, status: 'DEPLETED' }),
       },
       stockMovement: { create: jest.fn().mockResolvedValue({}) },
-    } as unknown as Prisma.TransactionClient;
+    } as unknown as StoreTransaction;
 
     const service = new InventoryService({} as PrismaService);
     await service.restoreOrderStock(tx, 99n, 1);
 
-    expect(tx.productBatch.update).toHaveBeenCalledWith({
+    expect(tx.productBatch.updateMany).toHaveBeenNthCalledWith(1, {
       where: { id: 10n },
-      data: { availableQty: 3, status: 'ACTIVE' },
+      data: { availableQty: { increment: 3 } },
     });
+    expect(tx.productBatch.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 10n },
+      data: { status: 'ACTIVE' },
+    });
+    expect(tx.stockMovement.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ movementType: 'ORDER_CANCEL_RESTORE', qtyDelta: 3, balanceAfter: 3 }),
+    });
+  });
+
+  it('refuses to take more out of a batch than it holds', async () => {
+    const tx = {
+      productBatch: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findUnique: jest.fn().mockResolvedValue({ productId: 1n, availableQty: 2, status: 'ACTIVE' }),
+      },
+      stockMovement: { create: jest.fn() },
+    } as unknown as StoreTransaction;
+
+    const service = new InventoryService({} as PrismaService);
+    await expect(
+      service.moveStock(tx, { batchId: 10n, qtyDelta: -5, movementType: 'ADJUSTMENT', referenceType: 'MANUAL' }),
+    ).rejects.toThrow('available: 2');
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,348 @@
+### ============================================================
+### SUPER ADMIN, STAFF, ROLES & PASSWORD RESET
+### ============================================================
+### Sign-ins other than the customer's, store management, staff and custom roles
+### Controller: auth, tenants, users and settings controllers
+### ============================================================
+
+@baseUrl = http://localhost:8080
+@superAdminToken = replace-with-super-admin-jwt
+@adminToken = replace-with-store-admin-jwt
+@managerToken = replace-with-manager-jwt
+@customerToken = replace-with-customer-jwt
+@tenantId = replace-with-a-test-store-id
+@ownerId = replace-with-the-store-admin-user-id
+@cashierId = replace-with-a-cashier-user-id
+
+### Super Admin Sign-In
+# Description: Only an ADMIN of store 1
+# Expected: 200 OK with a platform accessToken
+# Dependencies: The seeded admin
+POST {{baseUrl}}/auth/super-admin/login
+Content-Type: application/json
+
+{
+  "email": "superadmin@example.test",
+  "password": "replace-with-password"
+}
+
+###
+
+### Super Admin Sign-In, Trailing Slash and Wrong Password
+# Description: Any spelling of the address counts against the same limits. Send it 6 times within a minute
+# Expected: 401 Unauthorized for the first 5, then 429 Too Many Requests (MANUAL: the 6th send)
+# Dependencies: None. Locks that email's staff sign-in for 1 minute
+POST {{baseUrl}}/auth/super-admin/login/
+Content-Type: application/json
+
+{
+  "email": "nobody@example.test",
+  "password": "replace-with-password"
+}
+
+###
+
+### Staff Sign-In
+# Description: Cashier, warehouse, manager or store owner
+# Expected: 200 OK with accessToken and storeId
+# Dependencies: A staff account
+POST {{baseUrl}}/auth/staff/login
+Content-Type: application/json
+
+{
+  "email": "cashier@example.test",
+  "password": "replace-with-password"
+}
+
+###
+
+### Staff Sign-In as the Super Admin (refused)
+# Description: The Super Admin has a separate portal
+# Expected: 401 Unauthorized
+# Dependencies: The seeded admin
+POST {{baseUrl}}/auth/staff/login
+Content-Type: application/json
+
+{
+  "email": "superadmin@example.test",
+  "password": "replace-with-password"
+}
+
+###
+
+### List Stores
+# Description: Stores a counter can choose from
+# Expected: 200 OK with id, storeName and slug
+# Dependencies: Public
+GET {{baseUrl}}/auth/stores
+
+###
+
+### Request a Staff Reset Code
+# Description: Emails a code to an owner, manager or location
+# Expected: 200 OK with the same message for any email; devOtp only in development or test
+# Dependencies: Public
+# @name staffCode
+POST {{baseUrl}}/auth/admin/forgot-password
+Content-Type: application/json
+
+{
+  "email": "manager@example.test"
+}
+
+###
+
+### Reset With a Wrong Code (refused)
+# Description: 5 wrong codes use the code up
+# Expected: 400 Bad Request, "Invalid or expired OTP"
+# Dependencies: The code above
+POST {{baseUrl}}/auth/admin/reset-password
+Content-Type: application/json
+
+{
+  "email": "manager@example.test",
+  "otp": "000000",
+  "newPassword": "NewPass123"
+}
+
+###
+
+### Reset the Staff Password
+# Description: With one account the password changes; every earlier sign-in of it ends. With accounts in several stores and no storeId, the reply has chooseStore and nothing changes: send it again with storeId
+# Expected: 200 OK
+# Dependencies: devOtp from the code above (development)
+POST {{baseUrl}}/auth/admin/reset-password
+Content-Type: application/json
+
+{
+  "email": "manager@example.test",
+  "otp": "{{staffCode.response.body.devOtp}}",
+  "newPassword": "NewPass123"
+}
+
+###
+
+### Reset a Customer Password With a Wrong Code (refused)
+# Description: Same limits as staff
+# Expected: 400 Bad Request, "Invalid or expired OTP"
+# Dependencies: Public
+POST {{baseUrl}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "email": "shopper@example.test",
+  "otp": "000000",
+  "newPassword": "NewPass123"
+}
+
+###
+
+### List Tenants
+# Description: Every store with its counts
+# Expected: 200 OK; no password hashes
+# Dependencies: Valid superAdminToken
+GET {{baseUrl}}/tenants
+Authorization: Bearer {{superAdminToken}}
+
+###
+
+### List Tenants as a Store Owner (refused)
+# Description: Platform only
+# Expected: 403 Forbidden
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/tenants
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Plan Prices
+# Description: Current monthly prices
+# Expected: 200 OK with SILVER, GOLD and PREMIUM
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/tenants/plans
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Update Tenant
+# Description: Change a store's contact number
+# Expected: 200 OK with the new phone
+# Dependencies: @tenantId. Leaves the new phone
+PUT {{baseUrl}}/tenants/{{tenantId}}
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "phone": "9000000003"
+}
+
+###
+
+### Update Tenant With a Bad Date (refused)
+# Description: planExpiresAt must be a date
+# Expected: 400 Bad Request
+# Dependencies: @tenantId
+PUT {{baseUrl}}/tenants/{{tenantId}}
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "planExpiresAt": "next week"
+}
+
+###
+
+### Renew Tenant
+# Description: Adds 30 days
+# Expected: 201 Created with a later planExpiresAt
+# Dependencies: @tenantId. The extra days stay
+POST {{baseUrl}}/tenants/{{tenantId}}/renew
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "days": 30
+}
+
+###
+
+### Send a Test Email
+# Description: Checks the store's mail settings
+# Expected: 200 OK with sent true or false and the route used
+# Dependencies: @tenantId
+POST {{baseUrl}}/tenants/{{tenantId}}/test-email
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "to": "check@example.test"
+}
+
+###
+
+### Resolve a Store Address
+# Description: Matches the store's own slug only, never its name
+# Expected: 200 OK with storeId and openForOrders
+# Dependencies: A store with slug "shopzone"
+GET {{baseUrl}}/settings/resolve/shopzone
+
+###
+
+### Resolve an Unknown Address
+# Description: Never falls back to another store
+# Expected: 404 Not Found, "There is no store at this address"
+# Dependencies: Public
+GET {{baseUrl}}/settings/resolve/no-such-store
+
+###
+
+### List Staff
+# Description: Staff of the store
+# Expected: 200 OK; hasPasscode, never the hash
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/users/staff
+Authorization: Bearer {{adminToken}}
+
+###
+
+### List Custom Roles
+# Description: Roles of the store
+# Expected: 200 OK with permissions
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/users/roles
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Create a Custom Role
+# Description: Counter work only
+# Expected: 201 Created
+# Dependencies: Valid adminToken
+# @name role
+POST {{baseUrl}}/users/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Counter Only",
+  "permissions": {
+    "pos": true
+  }
+}
+
+###
+
+@roleId = {{role.response.body.id}}
+
+### Create a Role as a Manager (refused)
+# Description: Admins only
+# Expected: 403 Forbidden
+# Dependencies: Valid managerToken
+POST {{baseUrl}}/users/roles
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "name": "X role",
+  "permissions": {}
+}
+
+###
+
+### Update the Custom Role
+# Description: Add khata
+# Expected: 200 OK with khata true
+# Dependencies: The role above
+PUT {{baseUrl}}/users/roles/{{roleId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Counter Only",
+  "permissions": {
+    "pos": true,
+    "khata": true
+  }
+}
+
+###
+
+### Delete the Custom Role
+# Description: Clean up
+# Expected: 200 OK
+# Dependencies: The role above
+DELETE {{baseUrl}}/users/roles/{{roleId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Manager Edits the Owner (refused)
+# Description: Whoever sets a password can sign in with it
+# Expected: 403 Forbidden, "Only an ADMIN can edit this account"; the owner is unchanged
+# Dependencies: @ownerId
+PUT {{baseUrl}}/users/{{ownerId}}
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "name": "Taken over",
+  "email": "attacker@example.test",
+  "password": "Attack123"
+}
+
+###
+
+### Manager Edits a Cashier
+# Description: Managers may edit customers, cashiers and warehouse staff
+# Expected: 200 OK
+# Dependencies: @cashierId
+PUT {{baseUrl}}/users/{{cashierId}}
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "name": "Example Cashier",
+  "email": "cashier@example.test"
+}
+
+###

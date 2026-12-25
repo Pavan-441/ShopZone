@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -8,6 +9,7 @@ import * as bcrypt from 'bcryptjs';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
+import { parseCustomRole } from '../settings/module-flags';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateStaffDto, CustomRoleDto, STAFF_ROLES, UpdateStaffStatusDto } from './dto/staff.dto';
 
@@ -48,6 +50,15 @@ export class UsersService {
     this.assertOwnerOrAdmin(id, caller);
     const existing = await this.prisma.user.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException(`User not found with ID ${id}`);
+    this.assertCanEdit(existing.role, id, caller);
+
+    const newPassword = dto.password || undefined;
+    if (newPassword && caller.id === id && existing.password) {
+      const known = dto.currentPassword
+        ? await bcrypt.compare(dto.currentPassword, existing.password)
+        : false;
+      if (!known) throw new BadRequestException('Your current password is not correct');
+    }
 
     const email = dto.email.trim().toLowerCase();
     const conflict = await this.prisma.user.findFirst({ where: { email } });
@@ -55,20 +66,19 @@ export class UsersService {
       throw new ConflictException('Email already in use by another account');
     }
 
-    const data: { name: string; email: string; password?: string } = {
-      name: dto.name.trim(),
-      email,
-    };
-    if (dto.password && dto.password.length > 0) {
-      data.password = await bcrypt.hash(dto.password, 10);
-    }
-
     const updated = await this.prisma.user.update({
       where: { id },
-      data,
+      data: {
+        name: dto.name.trim(),
+        email,
+        // Raising the token version signs the account out everywhere (see JwtStrategy).
+        ...(newPassword
+          ? { password: await bcrypt.hash(newPassword, 10), tokenVersion: { increment: 1 } }
+          : {}),
+      },
       select: SAFE_USER_SELECT,
     });
-    return { message: 'Updated successfully', user: updated };
+    return { message: 'Updated successfully', user: updated, signInAgain: Boolean(newPassword) };
   }
 
   async remove(id: number) {
@@ -93,7 +103,7 @@ export class UsersService {
       storeId: Number(r.storeId),
       name: r.name,
       description: r.description,
-      permissions: JSON.parse(r.permissionsJson || '{}'),
+      permissions: parseCustomRole(r.permissionsJson || '{}'),
       userCount: r._count.users,
       createdAt: r.createdAt,
     }));
@@ -120,7 +130,7 @@ export class UsersService {
       storeId: Number(created.storeId),
       name: created.name,
       description: created.description,
-      permissions: JSON.parse(created.permissionsJson || '{}'),
+      permissions: parseCustomRole(created.permissionsJson || '{}'),
       userCount: 0,
       createdAt: created.createdAt,
     };
@@ -153,7 +163,7 @@ export class UsersService {
       storeId: Number(updated.storeId),
       name: updated.name,
       description: updated.description,
-      permissions: JSON.parse(updated.permissionsJson || '{}'),
+      permissions: parseCustomRole(updated.permissionsJson || '{}'),
       createdAt: updated.createdAt,
     };
   }
@@ -167,26 +177,60 @@ export class UsersService {
     return { message: `Role "${existing.name}" deleted` };
   }
 
-  findStaff(storeId = 1) {
-    return this.prisma.user.findMany({
+  async findStaff(storeId = 1) {
+    const rows = await this.prisma.user.findMany({
       where: { storeId: BigInt(storeId), role: { in: [...STAFF_ROLES] } },
-      select: SAFE_USER_SELECT,
+      select: { ...SAFE_USER_SELECT, passcodeHash: true },
       orderBy: { id: 'asc' },
     });
+    return rows.map(({ passcodeHash, ...u }) => ({
+      ...u,
+      hasPasscode: Boolean(passcodeHash),
+    }));
+  }
+
+  private async assertPasscodeAvailable(storeId: number, passcode: string, excludeUserId?: bigint): Promise<void> {
+    const candidates = await this.prisma.user.findMany({
+      where: {
+        storeId: BigInt(storeId),
+        active: true,
+        passcodeHash: { not: null },
+        ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+      },
+      select: { id: true, passcodeHash: true },
+    });
+    for (const c of candidates) {
+      if (c.passcodeHash && (await bcrypt.compare(passcode, c.passcodeHash))) {
+        throw new ConflictException('This passcode is already assigned to another staff member in your store');
+      }
+    }
   }
 
   async createStaff(dto: CreateStaffDto, caller: AuthUser) {
-    if (dto.role === Role.ADMIN && caller.role !== Role.ADMIN) {
+    if (dto.role === String(Role.ADMIN) && caller.role !== Role.ADMIN) {
       throw new ForbiddenException('Only ADMIN can create ADMIN accounts');
     }
 
-    const email = dto.email.trim().toLowerCase();
-    const conflict = await this.prisma.user.findFirst({ where: { email } });
-    if (conflict) {
-      throw new ConflictException('Email already in use by another account');
+    const email = dto.email?.trim().toLowerCase() || null;
+    const rawPassword = dto.password?.trim() || null;
+    const rawPasscode = dto.passcode?.trim() || null;
+
+    if (!rawPasscode && (!email || !rawPassword)) {
+      throw new BadRequestException('Provide a 4-8 digit passcode, or email and password');
+    }
+
+    if (email) {
+      const conflict = await this.prisma.user.findFirst({ where: { email } });
+      if (conflict) {
+        throw new ConflictException('Email already in use by another account');
+      }
     }
 
     const storeId = caller.storeId ?? 1;
+    if (rawPasscode) {
+      await this.assertPasscodeAvailable(storeId, rawPasscode);
+    }
+
     let resolvedCustomRoleId: bigint | null = null;
     if (dto.customRoleId) {
       const cr = await this.prisma.customRole.findFirst({
@@ -196,20 +240,25 @@ export class UsersService {
       resolvedCustomRoleId = cr.id;
     }
 
-    const password = await bcrypt.hash(dto.password, 10);
-    return this.prisma.user.create({
+    const password = rawPassword ? await bcrypt.hash(rawPassword, 10) : null;
+    const passcodeHash = rawPasscode ? await bcrypt.hash(rawPasscode, 10) : null;
+
+    const created = await this.prisma.user.create({
       data: {
         storeId: BigInt(storeId),
         name: dto.name.trim(),
         email,
         password,
+        passcodeHash,
         phone: dto.phone?.trim() || null,
         role: dto.role,
         customRoleId: resolvedCustomRoleId,
         active: true,
       },
-      select: SAFE_USER_SELECT,
+      select: { ...SAFE_USER_SELECT, passcodeHash: true },
     });
+    const { passcodeHash: _ph, ...safe } = created;
+    return { ...safe, hasPasscode: Boolean(_ph) };
   }
 
   async updateStaffStatus(id: number, dto: UpdateStaffStatusDto, caller: AuthUser) {
@@ -221,15 +270,27 @@ export class UsersService {
     }
 
     if (
-      (dto.role === Role.ADMIN || existing.role === Role.ADMIN) &&
+      (dto.role === String(Role.ADMIN) || existing.role === String(Role.ADMIN)) &&
       caller.role !== Role.ADMIN
     ) {
       throw new ForbiddenException('Only ADMIN can modify or assign ADMIN accounts');
     }
 
-    const data: { active?: boolean; role?: string; customRoleId?: bigint | null } = {};
+    const data: {
+      active?: boolean;
+      role?: string;
+      customRoleId?: bigint | null;
+      passcodeHash?: string;
+      tokenVersion?: { increment: number };
+    } = {};
     if (dto.active !== undefined) data.active = dto.active;
     if (dto.role !== undefined) data.role = dto.role;
+    if (dto.passcode !== undefined) {
+      const trimmed = dto.passcode.trim();
+      await this.assertPasscodeAvailable(storeId, trimmed, existing.id);
+      data.passcodeHash = await bcrypt.hash(trimmed, 10);
+      data.tokenVersion = { increment: 1 };
+    }
     if (dto.customRoleId !== undefined) {
       if (dto.customRoleId === null) {
         data.customRoleId = null;
@@ -242,11 +303,25 @@ export class UsersService {
       }
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data,
-      select: SAFE_USER_SELECT,
+      select: { ...SAFE_USER_SELECT, passcodeHash: true },
     });
+    const { passcodeHash: _ph, ...safe } = updated;
+    return { ...safe, hasPasscode: Boolean(_ph) };
+  }
+
+  /**
+   * Who may change whose name, email and password. Everyone: their own. An ADMIN: anyone in the store. A MANAGER: only
+   * customers, cashiers and warehouse staff, never an ADMIN or another MANAGER, because whoever sets the email or
+   * password of an account can sign in as it.
+   */
+  private assertCanEdit(targetRole: string, targetId: number, caller: AuthUser): void {
+    if (caller.id === targetId || caller.role === Role.ADMIN) return;
+    const editable: string[] = [Role.CUSTOMER, Role.B2B_BUYER, Role.CASHIER, Role.WAREHOUSE];
+    if (caller.role === Role.MANAGER && editable.includes(targetRole)) return;
+    throw new ForbiddenException('Only an ADMIN can edit this account');
   }
 
   private assertOwnerOrAdmin(targetUserId: number, caller: AuthUser): void {

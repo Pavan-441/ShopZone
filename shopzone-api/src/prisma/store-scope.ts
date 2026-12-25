@@ -13,7 +13,9 @@ export type ScopeRule =
   /** The table has no store column; it belongs to a store through this chain of relations (e.g. cart -> user). */
   | { readonly kind: 'via'; readonly path: readonly string[] }
   /** The table is the store itself: its `id` is the store id (store settings). */
-  | { readonly kind: 'self' };
+  | { readonly kind: 'self' }
+  /** Not store data at all (sign-in throttling); only the platform client may touch it, the scoped client refuses. */
+  | { readonly kind: 'platformOnly' };
 
 const column: ScopeRule = { kind: 'column' };
 const via = (...path: string[]): ScopeRule => ({ kind: 'via', path });
@@ -47,10 +49,17 @@ export const SCOPE_RULES: Readonly<Record<string, ScopeRule>> = {
   PurchaseOrderItem: via('purchaseOrder'),
   PurchaseBillItem: via('purchaseBill'),
   PosBillItem: via('posBill'),
+  PosBillItemAllocation: via('posBillItem', 'posBill'),
   PosPayment: via('posBill'),
+  ProductImage: via('product'),
   ReturnItem: via('returnRequest'),
   // The store itself
   StoreSettings: { kind: 'self' },
+  // Per-store document counters, used through raw SQL that names the store explicitly
+  DocumentCounter: column,
+  // Sign-in lockouts and reset codes: platform client only
+  AuthLockout: { kind: 'platformOnly' },
+  PasswordResetCode: { kind: 'platformOnly' },
 };
 
 /**
@@ -136,6 +145,10 @@ function scopeWhere(
       return andWith(where, { id: storeId });
     case 'via':
       return andWith(where, nested(rule.path, { storeId }));
+    case 'platformOnly':
+      throw new CrossStoreAccessError(
+        `${model} (it is only reachable through the platform client)`,
+      );
   }
 }
 
@@ -189,6 +202,10 @@ export function scopeOperation(
   if (!rule)
     throw new CrossStoreAccessError(
       `${model} (no store rule is defined for it)`,
+    );
+  if (rule.kind === 'platformOnly')
+    throw new CrossStoreAccessError(
+      `${model} (it is only reachable through the platform client)`,
     );
 
   const id = BigInt(storeId);

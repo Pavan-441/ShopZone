@@ -1,3 +1,4 @@
+import { nextFyDocumentNumber } from '../common/document-numbers';
 import {
   BadRequestException,
   ConflictException,
@@ -6,11 +7,18 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, Product, User } from '@prisma/client';
+import { Order as OrderRow, Prisma, Product as ProductRow, User as UserRow } from '@prisma/client';
+import type { Numeric } from '../prisma/decimal-as-number';
+
+type Product = Numeric<ProductRow>;
+type User = Numeric<UserRow>;
 import * as crypto from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { postCustomerLedger } from '../common/customer-ledger';
 import { Role } from '../common/enums/role.enum';
+import { r2 } from '../common/money';
+import { isStoreOpen } from '../common/store-status';
 import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
@@ -21,6 +29,7 @@ import { SettingsService } from '../settings/settings.service';
 import { GstCalculatorService, InvoiceTaxSummary } from '../tax/gst-calculator.service';
 import { CreateOrderDto } from './dto/order.dto';
 import {
+  KHATA_METHOD,
   UPI_METHOD,
   UPI_REFERENCE_RULE,
   UpiReviewOutcome,
@@ -31,16 +40,26 @@ import {
   upiShippingBlock,
 } from './upi-payment';
 
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-
 const UPI_REFERENCE_REUSED = 'This UPI reference has already been used for another order';
 
+/**
+ * An order as every order route returns it. `costPriceSnapshot` (what the shop paid) is left out, because these replies go
+ * to customers too, and the product is limited to what anyone may see; margins are in the reports.
+ */
 const ORDER_INCLUDE = {
   user: { select: { id: true, name: true, email: true } },
-  orderItems: { include: { product: true }, orderBy: { id: 'asc' as const } },
-};
+  orderItems: {
+    omit: { costPriceSnapshot: true },
+    include: {
+      product: {
+        select: { id: true, name: true, sku: true, unit: true, imageUrl: true, price: true, mrp: true, category: true },
+      },
+    },
+    orderBy: { id: 'asc' as const },
+  },
+} satisfies Prisma.OrderInclude;
 
-export type OrderWithItems = Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
+export type OrderWithItems = Numeric<Prisma.OrderGetPayload<{ include: typeof ORDER_INCLUDE }>>;
 
 /** The customer's price for their cart: the figures an order placed right now would carry. */
 export interface OrderQuote {
@@ -54,6 +73,10 @@ export interface OrderQuote {
   readonly totalAmount: number;
   readonly couponCode: string | null;
   readonly channel: 'B2B' | 'B2C';
+  /** The UPI id to pay: always that of the store this order goes to. Null when the store takes no UPI. */
+  readonly upiId: string | null;
+  /** Which cart lines got a scheme or clearance price, and how much it takes off. */
+  readonly offers: ReadonlyArray<{ readonly productId: number; readonly label: string; readonly discount: number }>;
 }
 
 export interface QuoteInput {
@@ -62,14 +85,13 @@ export interface QuoteInput {
   readonly placeOfSupplyStateCode?: string;
 }
 
-type CartLine = Omit<Prisma.CartItemGetPayload<{ include: { products: true } }>, 'productId' | 'products'> & {
+type CartLine = Omit<Numeric<Prisma.CartItemGetPayload<{ include: { products: true } }>>, 'productId' | 'products'> & {
   productId: bigint;
   products: Product;
 };
 
 interface PricedCart {
   readonly user: User;
-  readonly cartId: bigint;
   readonly lines: readonly CartLine[];
   readonly unitPrices: readonly number[];
   readonly channel: 'B2B' | 'B2C';
@@ -77,6 +99,7 @@ interface PricedCart {
   readonly storeSettings: Awaited<ReturnType<SettingsService['get']>>;
   readonly posState: string;
   readonly taxSummary: InvoiceTaxSummary;
+  readonly offers: OrderQuote['offers'];
 }
 
 @Injectable()
@@ -118,6 +141,8 @@ export class OrdersService {
       totalAmount: taxSummary.totalAmount,
       couponCode: priced.couponCode,
       channel: priced.channel,
+      upiId: priced.storeSettings.upiId?.trim() || null,
+      offers: priced.offers,
     };
   }
 
@@ -134,9 +159,9 @@ export class OrdersService {
     // 'UPI' means the customer paid the shop's own UPI id and sends the reference; staff confirm it later.
     const rawMethod = dto.paymentMethod.trim().toUpperCase();
     const isGateway = rawMethod === 'RAZORPAY' || rawMethod === 'PAYMENT_GATEWAY';
-    const isKhata = rawMethod === 'KHATA';
     const isUpi = rawMethod === UPI_METHOD;
-    if (!isGateway && !isKhata && !isUpi && rawMethod !== 'COD') {
+    // Khata is for the shop counter only, so it is refused here like any other unknown method.
+    if (!isGateway && !isUpi && rawMethod !== 'COD') {
       throw new BadRequestException(`Unsupported payment method: ${dto.paymentMethod}`);
     }
     const upiReference = isUpi ? normalizeUpiReference(dto.upiReference) : undefined;
@@ -148,7 +173,6 @@ export class OrdersService {
 
     const {
       user,
-      cartId,
       lines: validItems,
       unitPrices: itemUnitPrices,
       channel: orderChannel,
@@ -189,11 +213,6 @@ export class OrdersService {
       paymentId = pId;
       razorpayOrderId = rzOrderId ?? null;
       resolvedPaymentMethod = 'RAZORPAY';
-    } else if (isKhata) {
-      paymentStatus = 'PAID';
-      orderStatus = 'PROCESSING';
-      paymentId = `KHATA-${crypto.randomUUID().toUpperCase()}`;
-      resolvedPaymentMethod = 'KHATA';
     } else if (isUpi && upiReference) {
       // The payment stays PENDING (and the order PENDING) until staff confirm the money arrived; the
       // reference is stored as the payment id so it can be matched against the bank statement.
@@ -213,17 +232,8 @@ export class OrdersService {
       if (reused) throw new ConflictException(UPI_REFERENCE_REUSED);
     }
 
-    if (isKhata) {
-      const availableCredit = r2((user.creditLimit ?? 0) - (user.currentBalance ?? 0));
-      if (availableCredit < taxSummary.totalAmount) {
-        throw new BadRequestException(
-          `Insufficient Khata credit (available: ₹${availableCredit.toFixed(2)}, required: ₹${taxSummary.totalAmount.toFixed(2)})`,
-        );
-      }
-    }
-
     // Step 3 of the payment flow: the money actually collected must equal the total computed above, and
-    // must not already have paid for another order. A no-op for COD/Khata and in sandbox mode.
+    // must not already have paid for another order. A no-op for COD and in sandbox mode.
     if (isGateway) {
       await this.payments.assertPaymentCoversOrder({
         razorpayOrderId,
@@ -233,14 +243,15 @@ export class OrdersService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const seqRow = await tx.storeSettings.update({
-        where: { id: storeSettings.id },
-        data: { nextInvoiceSeq: { increment: 1 } },
-      });
-      const seqNum = seqRow.nextInvoiceSeq - 1;
-      // Every store counts its own orders from 1; the order number is unique within a store.
-      const orderNumber = `${storeSettings.invoicePrefix || 'ORD'}-${new Date().getFullYear()}-${String(seqNum).padStart(5, '0')}`;
-      const verificationHash = crypto.createHash('sha256').update(`${orderNumber}|${user.id}|${Date.now()}`).digest('hex').slice(0, 24);
+      await this.claimCartLines(tx, validItems);
+      // Online invoices are their own GST series (separate from POS bills), restarting each financial year.
+      const orderNumber = await nextFyDocumentNumber(
+        tx,
+        Number(storeSettings.id),
+        'ONLINE_INVOICE',
+        storeSettings.invoicePrefix || 'ORD',
+      );
+      const verificationHash = crypto.randomBytes(16).toString('hex');
 
       const order = await tx.order.create({
         data: {
@@ -269,40 +280,8 @@ export class OrdersService {
         },
       });
 
-      if (isKhata) {
-        const freshUser = await tx.user.findUnique({ where: { id: user.id } });
-        const currentBal = freshUser?.currentBalance ?? user.currentBalance ?? 0;
-        const creditLim = freshUser?.creditLimit ?? user.creditLimit ?? 0;
-        if (r2(creditLim - currentBal) < taxSummary.totalAmount) {
-          throw new BadRequestException('Insufficient Khata credit');
-        }
-        const nextBalance = r2(currentBal + taxSummary.totalAmount);
-        await tx.user.update({
-          where: { id: user.id },
-          data: { currentBalance: nextBalance },
-        });
-        await tx.partyLedger.create({
-          data: {
-            storeId: user.storeId,
-            partyType: 'CUSTOMER',
-            partyId: user.id,
-            entryType: 'DEBIT',
-            amount: taxSummary.totalAmount,
-            balanceAfter: nextBalance,
-            paymentMode: 'KHATA',
-            referenceType: 'ORDER',
-            referenceId: order.id,
-            notes: `Order ${orderNumber} paid via Khata`,
-            createdBy: BigInt(caller.id),
-          },
-        });
-      }
-
       if (appliedCouponCode) {
-        await tx.coupon.updateMany({
-          where: { code: appliedCouponCode },
-          data: { usedCount: { increment: 1 } },
-        });
+        await this.promos.claimCoupon(tx, appliedCouponCode);
       }
 
       const allocMap = await this.inventory.allocateFefo(
@@ -351,7 +330,6 @@ export class OrdersService {
         }
       }
 
-      await tx.cartItem.deleteMany({ where: { cartId: cartId } });
       return tx.order.findUniqueOrThrow({
         where: { id: order.id },
         include: ORDER_INCLUDE,
@@ -359,6 +337,20 @@ export class OrdersService {
     }).catch((error: unknown) => {
       throw this.translateOrderWriteError(error, isUpi);
     });
+  }
+
+  /**
+   * Takes exactly the priced lines out of the cart, first thing in the order's transaction. A second click finds them gone,
+   * and a line changed since pricing no longer matches, so one cart can never become two orders. Anything added to the cart
+   * meanwhile stays in it.
+   */
+  private async claimCartLines(tx: StoreTransaction, lines: readonly CartLine[]): Promise<void> {
+    const { count } = await tx.cartItem.deleteMany({
+      where: { OR: lines.map((line) => ({ id: line.id, quantity: line.quantity })) },
+    });
+    if (count !== lines.length) {
+      throw new ConflictException('Your cart changed while the order was being placed. Check it and try again.');
+    }
   }
 
   /**
@@ -373,6 +365,12 @@ export class OrdersService {
     const user = await this.prisma.user.findUnique({ where: { id: input.userId } });
     if (!user) throw new NotFoundException(`User not found with id: ${input.userId}`);
 
+    // The customer's own store decides the UPI id, the GST origin state and the invoice numbering.
+    const storeSettings = await this.settings.get(Number(user.storeId ?? 1));
+    if (!isStoreOpen(Number(storeSettings.id), storeSettings)) {
+      throw new ForbiddenException('This store is not taking orders right now');
+    }
+
     const cart = await this.prisma.cart.findFirst({
       where: { userId: input.userId },
       include: { cartItems: { include: { products: true } } },
@@ -386,7 +384,7 @@ export class OrdersService {
       throw new BadRequestException('Cannot place order: Cart is empty');
     }
 
-    const isB2bBuyer = user.role === Role.B2B_BUYER;
+    const isB2bBuyer = user.role === String(Role.B2B_BUYER);
     const pricing = lines.map((item) => {
       const prod = item.products;
       const minQty = prod.minB2bQty ?? 1;
@@ -398,7 +396,18 @@ export class OrdersService {
     const unitPrices = pricing.map((p) => p.unitPrice);
     const channel = pricing.some((p) => p.wholesale) ? 'B2B' : 'B2C';
 
-    const rawTotalBeforeDiscount = lines.reduce((sum, item, idx) => sum + unitPrices[idx] * item.quantity, 0);
+    const lineOffers = await this.promos.lineOffers(
+      lines.map((item, idx) => ({
+        productId: Number(item.productId),
+        category: item.products.category,
+        unitPrice: unitPrices[idx],
+        quantity: item.quantity,
+      })),
+      channel,
+    );
+    const rawTotalBeforeDiscount = r2(
+      lines.reduce((sum, item, idx) => sum + unitPrices[idx] * item.quantity - lineOffers[idx].discount, 0),
+    );
 
     let couponDiscount = 0;
     let couponCode: string | null = null;
@@ -412,8 +421,6 @@ export class OrdersService {
       couponCode = validated.coupon.code;
     }
 
-    // The customer's own store decides the UPI id, the GST origin state and the invoice numbering.
-    const storeSettings = await this.settings.get(Number(user.storeId ?? 1));
     const posState = input.placeOfSupplyStateCode?.trim() || storeSettings.stateCode || '36';
     const taxSummary = this.gstCalculator.calculateInvoice(
       lines.map((item, idx) => ({
@@ -422,13 +429,18 @@ export class OrdersService {
         quantity: item.quantity,
         gstRate: item.products.gstRate ?? 0,
         taxInclusive: item.products.taxInclusive ?? true,
+        lineDiscount: lineOffers[idx].discount,
       })),
       storeSettings.stateCode || '36',
       posState,
       couponDiscount,
     );
 
-    return { user, cartId: cart.id, lines, unitPrices, channel, couponCode, storeSettings, posState, taxSummary };
+    const offers = lines.flatMap((item, idx) => {
+      const { label, discount } = lineOffers[idx];
+      return label !== null ? [{ productId: Number(item.productId), label, discount }] : [];
+    });
+    return { user, lines, unitPrices, channel, couponCode, storeSettings, posState, taxSummary, offers };
   }
 
   private assertCanActFor(userId: number, caller: AuthUser): void {
@@ -463,6 +475,30 @@ export class OrdersService {
     if (count !== 1) {
       throw new ConflictException('This order was just changed by someone else. Refresh and try again.');
     }
+  }
+
+  /**
+   * What every cancelled order gives back: its stock, its coupon use and, for an order from when khata was accepted online,
+   * the debt it created. Call only after `updateIfUnchanged` has won the order, so it happens once.
+   */
+  private async undoSale(
+    tx: StoreTransaction,
+    order: Pick<Numeric<OrderRow>, 'id' | 'orderNumber' | 'userId' | 'paymentMethod' | 'paymentStatus' | 'totalAmount' | 'couponCode'>,
+    actorId?: number,
+  ): Promise<void> {
+    await this.inventory.restoreOrderStock(tx, order.id, actorId);
+    if (order.couponCode) await this.promos.releaseCoupon(tx, order.couponCode);
+    if (order.paymentMethod.toUpperCase() !== KHATA_METHOD || order.paymentStatus.toUpperCase() !== 'PAID') return;
+    await postCustomerLedger(tx, {
+      customerId: order.userId,
+      entryType: 'CREDIT',
+      amount: order.totalAmount,
+      paymentMode: KHATA_METHOD,
+      referenceType: 'ORDER',
+      referenceId: order.id,
+      notes: `Order ${order.orderNumber ?? order.id} cancelled`,
+      createdBy: actorId ?? Number(order.userId),
+    });
   }
 
   /**
@@ -555,7 +591,7 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       await this.updateIfUnchanged(tx, order, { orderStatus: targetStatus, ...cancelPatch, ...codPaidPatch });
       if (targetStatus === 'CANCELLED') {
-        await this.inventory.restoreOrderStock(tx, order.id);
+        await this.undoSale(tx, order, actor?.id);
       }
       const updated = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
 
@@ -596,7 +632,7 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       // Stock goes back only after this call has won the race for the order (see updateIfUnchanged).
       await this.updateIfUnchanged(tx, order, decision.patch);
-      if (decision.restoreStock) await this.inventory.restoreOrderStock(tx, order.id, actor.id);
+      if (decision.restoreStock) await this.undoSale(tx, order, actor.id);
       const updated = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
       await this.audit?.log({
         actorId: actor.id,
@@ -641,7 +677,7 @@ export class OrdersService {
         cancellationReason: cleanReason,
         ...(refundStatus ? { paymentStatus: refundStatus } : {}),
       });
-      await this.inventory.restoreOrderStock(tx, order.id, caller.id);
+      await this.undoSale(tx, order, caller.id);
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
     });
   }

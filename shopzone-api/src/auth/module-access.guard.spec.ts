@@ -1,11 +1,13 @@
+import type { TokenScope } from '../common/store-scope';
+import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
 import { ModuleAccessGuard } from './module-access.guard';
 
-describe('ModuleAccessGuard (Kuber RBAC)', () => {
-  const createContext = (user?: { id: number; role: Role; storeId: number }): ExecutionContext =>
+describe('ModuleAccessGuard', () => {
+  const createContext = (user?: { id: number; role: Role; storeId: number; scope?: TokenScope }): ExecutionContext =>
     ({
       getHandler: () => () => {},
       getClass: () => class {},
@@ -19,15 +21,20 @@ describe('ModuleAccessGuard (Kuber RBAC)', () => {
       getAllAndOverride: jest.fn().mockImplementation((key) => key === 'superAdminOnly'),
     } as unknown as Reflector;
     const prisma = { storeSettings: { findUnique: jest.fn() } } as unknown as PrismaService;
-    const guard = new ModuleAccessGuard(reflector, prisma);
+    const guard = new ModuleAccessGuard(reflector, prisma as unknown as PlatformPrismaService);
 
     await expect(
       guard.canActivate(createContext({ id: 2, role: Role.ADMIN, storeId: 2 })),
     ).rejects.toThrow(ForbiddenException);
 
     await expect(
-      guard.canActivate(createContext({ id: 1, role: Role.ADMIN, storeId: 1 })),
+      guard.canActivate(createContext({ id: 1, role: Role.ADMIN, storeId: 1, scope: 'platform' })),
     ).resolves.toBe(true);
+
+    // The same account unlocked at a store counter carries no platform rights.
+    await expect(
+      guard.canActivate(createContext({ id: 1, role: Role.ADMIN, storeId: 1, scope: 'counter' })),
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it('denies Store Admin if Super Admin disabled the module on store plan', async () => {
@@ -42,7 +49,7 @@ describe('ModuleAccessGuard (Kuber RBAC)', () => {
         }),
       },
     } as unknown as PrismaService;
-    const guard = new ModuleAccessGuard(reflector, prisma);
+    const guard = new ModuleAccessGuard(reflector, prisma as unknown as PlatformPrismaService);
 
     await expect(
       guard.canActivate(createContext({ id: 2, role: Role.ADMIN, storeId: 2 })),
@@ -64,7 +71,7 @@ describe('ModuleAccessGuard (Kuber RBAC)', () => {
         }),
       },
     } as unknown as PrismaService;
-    const guard = new ModuleAccessGuard(reflector, prisma);
+    const guard = new ModuleAccessGuard(reflector, prisma as unknown as PlatformPrismaService);
 
     await expect(
       guard.canActivate(createContext({ id: 10, role: Role.CASHIER, storeId: 1 })),

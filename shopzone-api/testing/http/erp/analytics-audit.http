@@ -11,7 +11,7 @@
 
 ### Run Expiry Rescue Markdown Engine
 # Description: Evaluate near-expiry batches and apply clearance markdown rules
-# Expected: 200 OK / 201 Created with expired and clearance-tagged batch counts
+# Expected: 201 Created with expired and clearance-tagged batch counts
 # Dependencies: Valid adminToken (ADMIN, MANAGER)
 POST {{baseUrl}}/analytics/expiry-rescue/run
 Authorization: Bearer {{adminToken}}
@@ -84,3 +84,125 @@ GET {{baseUrl}}/admin/audit
 Authorization: Bearer {{adminToken}}
 
 ###
+
+@orderId = replace-with-an-order-id
+
+### Balance Sheet
+# Description: Assets and liabilities today
+# Expected: 200 OK with assets, liabilities and equity
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/analytics/balance-sheet
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Ledger Book
+# Description: Customer entries of a period (Indian dates)
+# Expected: 200 OK with entries and totals
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/analytics/ledger-book?from=2026-12-01&to=2026-12-31&partyType=CUSTOMER
+Authorization: Bearer {{adminToken}}
+
+###
+
+### GST Report With a Bad Month (refused)
+# Description: Months are 01 to 12
+# Expected: 400 Bad Request, "month must be in YYYY-MM format, 01 to 12"
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/analytics/gst?month=2026-13
+Authorization: Bearer {{adminToken}}
+
+###
+
+### E-Invoice Export
+# Description: The file to upload to the government portal
+# Expected: 200 OK with SellerDtls from the store's own GSTIN and PIN; 400 when either is missing in Settings
+# Dependencies: @orderId; store GSTIN and an address with a PIN code
+GET {{baseUrl}}/analytics/einvoice/ORDER/{{orderId}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Save Portal Numbers
+# Description: Numbers issued by the portal; the app never makes them up
+# Expected: 200 OK with ewayBillNo "123456789012"
+# Dependencies: @orderId
+PUT {{baseUrl}}/analytics/einvoice/ORDER/{{orderId}}/numbers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "ewayBillNo": "123456789012"
+}
+
+###
+
+### Save a Wrong E-Way Number (refused)
+# Description: It has 12 digits
+# Expected: 400 Bad Request, "E-way bill number must be 12 digits"
+# Dependencies: @orderId
+PUT {{baseUrl}}/analytics/einvoice/ORDER/{{orderId}}/numbers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "ewayBillNo": "EWB1"
+}
+
+###
+
+### Clear the Portal Number
+# Description: Clean up
+# Expected: 200 OK with ewayBillNo null
+# Dependencies: @orderId
+PUT {{baseUrl}}/analytics/einvoice/ORDER/{{orderId}}/numbers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "ewayBillNo": ""
+}
+
+###
+
+### Reconcile GSTR-2A
+# Description: Compare portal entries with purchase bills
+# Expected: 201 Created with summary and rows
+# Dependencies: Valid adminToken
+POST {{baseUrl}}/analytics/gstr2a/reconcile
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "month": "2026-12",
+  "entries": [
+    {
+      "supplierGstin": "36AABCS1429B1ZS",
+      "supplierBillNo": "INV-1",
+      "taxableAmount": 100,
+      "taxAmount": 18,
+      "totalAmount": 118
+    }
+  ]
+}
+
+###
+
+### Owner Overview
+# Description: Shifts, sales and sign-ins of the last days
+# Expected: 200 OK with periodSummary
+# Dependencies: Valid adminToken
+GET {{baseUrl}}/admin/owner-overview?days=7
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Owner Overview as a Customer (refused)
+# Description: Owners and managers only
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/admin/owner-overview
+Authorization: Bearer {{customerToken}}
+
+###
+

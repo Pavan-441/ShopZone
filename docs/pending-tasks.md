@@ -1,3 +1,6 @@
+> **Out of date:** this list was written for the earlier Angular and Spring Boot version. The code is now NestJS
+> (`shopzone-api`) and React (`shopzone-web`, `online-ordering-system`). Check an item against the code before acting on it.
+
 # 📋 ShopZone: Pending Tasks, Gaps & Bug Tracker
 
 > **Last Updated:** December 2, 2026  

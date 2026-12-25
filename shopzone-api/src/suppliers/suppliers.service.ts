@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { r2 } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
 import { SupplierDto, SupplierPaymentDto } from './dto/supplier.dto';
 
@@ -81,12 +82,12 @@ export class SuppliersService {
     if (!supplier) throw new NotFoundException(`Supplier not found with ID ${supplierId}`);
 
     return this.prisma.$transaction(async (tx) => {
-      const nextPayable = Math.round((supplier.currentPayable - dto.amount) * 100) / 100;
-
+      // Atomic, and it locks the supplier until the end, so simultaneous payments and bills all count.
       const updatedSupplier = await tx.supplier.update({
         where: { id: supplier.id },
-        data: { currentPayable: nextPayable },
+        data: { currentPayable: { decrement: dto.amount } },
       });
+      const nextPayable = r2(updatedSupplier.currentPayable);
 
       if (dto.purchaseBillId) {
         const bill = await tx.purchaseBill.findFirst({
@@ -94,11 +95,13 @@ export class SuppliersService {
         });
         // Naming a bill that is not this supplier's (or not this store's) is an error, not something to skip.
         if (!bill) throw new NotFoundException('Purchase bill not found for this supplier');
-        const nextPaid = Math.round((bill.paidAmount + dto.amount) * 100) / 100;
-        const paymentStatus = nextPaid >= bill.totalAmount ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
+        const paid = await tx.purchaseBill.update({
+          where: { id: bill.id },
+          data: { paidAmount: { increment: dto.amount } },
+        });
         await tx.purchaseBill.update({
           where: { id: bill.id },
-          data: { paidAmount: nextPaid, paymentStatus },
+          data: { paymentStatus: paid.paidAmount >= paid.totalAmount ? 'PAID' : 'PARTIAL' },
         });
       }
 

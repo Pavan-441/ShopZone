@@ -1,5 +1,7 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
+import { OnlineTaxInvoice } from './OnlineTaxInvoice';
 import { api } from '../core/api';
 import {
   errorMessage,
@@ -25,6 +27,9 @@ export function AdminOrdersPage() {
   const [tab, setTab] = useState<'ALL' | OrderStatus>('ALL');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
+  const { settings } = useSettings();
+  const [printOrder, setPrintOrder] = useState<Order | null>(null);
+  const stopPrinting = useCallback(() => setPrintOrder(null), []);
   const [saving, setSaving] = useState<number | null>(null);
   const [reviewing, setReviewing] = useState<number | null>(null);
 
@@ -100,6 +105,7 @@ export function AdminOrdersPage() {
 
   return (
     <div className="stack">
+      {printOrder && <OnlineTaxInvoice order={printOrder} store={settings} onDone={stopPrinting} />}
       <div className="page-head">
         <h1>Manage Orders</h1>
         <input
@@ -146,7 +152,10 @@ export function AdminOrdersPage() {
                             <i className={`fas ${expanded === o.id ? 'fa-chevron-up' : 'fa-chevron-down'}`} />
                           </button>
                         </td>
-                        <td><strong>#{o.id}</strong></td>
+                        <td>
+                          <strong>{o.orderNumber || `#${o.id}`}</strong>
+                          {o.orderNumber && <div className="subtle">#{o.id}</div>}
+                        </td>
                         <td>
                           <div>{o.user?.name || '—'}</div>
                           <div className="subtle">{o.user?.email}</div>
@@ -205,6 +214,11 @@ export function AdminOrdersPage() {
                               <div>
                                 <strong>Items:</strong>{' '}
                                 {(o.orderItems ?? []).map((i) => `${orderItemName(i)} × ${i.quantity} (${formatINR(orderItemPrice(i))})`).join(', ')}
+                              </div>
+                              <div className="row" style={{ gap: 8 }}>
+                                <button type="button" className="btn btn-outline btn-sm" onClick={() => setPrintOrder(o)}>
+                                  <i className="fas fa-print" /> Print tax invoice
+                                </button>
                               </div>
                               {o.paymentMethod === 'UPI' && o.paymentId && (
                                 <div>

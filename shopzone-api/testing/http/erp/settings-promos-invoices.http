@@ -256,8 +256,23 @@ Authorization: Bearer {{adminToken}}
 
 ### Verify Invoice By Hash
 # Description: Verify an invoice's authenticity using its public verification hash
-# Expected: 200 OK with invoice verification details
+# Expected: 404 Not Found, "Invoice not found or invalid verification code" (use an order's verificationHash for a 200)
 # Dependencies: Public
 GET {{baseUrl}}/invoices/verify/sample-invoice-hash-123
+
+###
+
+### Request Subscription Renewal (Store Owner)
+# Description: Sends a renewal request to the platform owner; does NOT extend the plan (no payment is taken here)
+# Expected: 201 Created with requested: true; 403 for the platform's own store; one message per store per day
+# Dependencies: Store ADMIN token of a rented store
+POST {{baseUrl}}/tenants/my/renew
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "days": 30,
+  "paymentRef": "UTR123456789"
+}
 
 ###

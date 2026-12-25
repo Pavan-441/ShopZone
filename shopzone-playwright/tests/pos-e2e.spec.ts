@@ -37,9 +37,9 @@ test.describe('POS Terminal E2E: Shifts, Shop Profiles, Multi-Unit, Partial Baak
     expect(smallShopRes.status()).toBe(201);
     const smallShop = await smallShopRes.json();
 
-    // UI: Login to Admin and open POS
+    // UI: Login to Terminal and open POS
     await loginAsAdminUi();
-    await page.goto('/admin/pos');
+    await page.goto('/terminal/pos');
 
     // Open Shift via UI
     await page.getByRole('button', { name: /open shift/i }).click();
@@ -62,7 +62,7 @@ test.describe('POS Terminal E2E: Shifts, Shop Profiles, Multi-Unit, Partial Baak
     await page.getByRole('button', { name: new RegExp(`Suresh Kirana ${ts}`) }).click();
 
     await payInput.fill('10');
-    await expect(page.getByText(/remaining baaki/i)).toBeVisible();
+    await expect(page.getByText(/remaining balance/i)).toBeVisible();
     await page.getByRole('button', { name: /complete & print \[f9\]/i }).click();
 
     // Receipt Modal opens with Thermal 80mm & A4 Invoice toggle + WhatsApp share

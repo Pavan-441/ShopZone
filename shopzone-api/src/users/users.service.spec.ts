@@ -12,6 +12,7 @@ describe('UsersService (Staff Management)', () => {
     const prisma = {
       user: {
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockImplementation(({ data }) =>
           Promise.resolve({
@@ -82,7 +83,7 @@ describe('UsersService (Staff Management)', () => {
 
   it('throws ConflictException when email already exists', async () => {
     const { service } = makeService({
-      findUnique: jest.fn().mockResolvedValue({ id: 5n, email: 'dup@shop.in' }),
+      findFirst: jest.fn().mockResolvedValue({ id: 5n, email: 'dup@shop.in' }),
     });
     await expect(
       service.createStaff(

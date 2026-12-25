@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { resolveImageUrl } from '../core/api';
 
 const FALLBACK_SVG =
   'data:image/svg+xml;utf8,' +
@@ -18,6 +19,7 @@ export function ProductImage({
   style?: CSSProperties;
 }) {
   const [broken, setBroken] = useState(false);
-  const url = !broken && src && src.trim().length > 0 ? src : FALLBACK_SVG;
+  const resolved = resolveImageUrl(src);
+  const url = !broken && resolved.length > 0 ? resolved : FALLBACK_SVG;
   return <img src={url} alt={alt} className={className} style={style} onError={() => setBroken(true)} />;
 }

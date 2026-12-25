@@ -15,44 +15,48 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
-import { AdminKhataAdjustDto, KhataRepaymentDto } from './dto/khata.dto';
+import { AdminKhataAdjustDto, KhataReceiptDto } from './dto/khata.dto';
 import { KhataService } from './khata.service';
 
-@Controller()
-@UseGuards(JwtAuthGuard, RolesGuard)
+/**
+ * Khata is a shop-counter feature. Every route is for staff: online customers have no khata, and nobody can change a
+ * balance on their own word.
+ */
+@Controller('admin/khata')
+@UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
+@RequireModule('khata')
 export class KhataController {
   constructor(private readonly khataService: KhataService) {}
 
-  @Get('khata/my')
-  getMyKhata(@CurrentUser() caller: AuthUser) {
-    return this.khataService.getMyKhata(caller.id);
-  }
-
-  @Post('khata/my/pay')
-  recordMyRepayment(@CurrentUser() caller: AuthUser, @Body() dto: KhataRepaymentDto) {
-    return this.khataService.recordMyRepayment(caller.id, dto);
-  }
-
-  @Get('admin/khata')
-  @UseGuards(ModuleAccessGuard)
+  @Get()
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
-  @RequireModule('khata')
   listAllCustomers(@CurrentUser() caller: AuthUser) {
     return this.khataService.listAllCustomers(caller.storeId ?? 1);
   }
 
-  @Get('admin/khata/:userId')
-  @UseGuards(ModuleAccessGuard)
+  @Get(':userId')
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
-  @RequireModule('khata')
-  getCustomerKhata(@Param('userId', ParseIntPipe) userId: number) {
-    return this.khataService.getCustomerKhata(userId);
+  getCustomerKhata(
+    @Param('userId', ParseIntPipe) userId: number,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.khataService.getCustomerKhata(userId, caller.storeId ?? 1);
   }
 
-  @Post('admin/khata/:userId/adjust')
-  @UseGuards(ModuleAccessGuard)
-  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
-  @RequireModule('khata')
+  /** Money received from the customer; never more than they owe. */
+  @Post(':userId/receipts')
+  @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER)
+  recordReceipt(
+    @Param('userId', ParseIntPipe) userId: number,
+    @Body() dto: KhataReceiptDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.khataService.recordReceipt(userId, caller.id, dto);
+  }
+
+  /** A correction without money. Cashiers cannot do this: it can write off a debt. */
+  @Post(':userId/adjust')
+  @Roles(Role.ADMIN, Role.MANAGER)
   adjustCustomerKhata(
     @Param('userId', ParseIntPipe) userId: number,
     @Body() dto: AdminKhataAdjustDto,

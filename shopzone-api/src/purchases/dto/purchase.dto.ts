@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -40,6 +41,7 @@ export class CreatePurchaseOrderDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(300)
   notes?: string;
 
   @IsArray()
@@ -62,6 +64,7 @@ export class PurchaseBillItemDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Batch number is required' })
+  @MaxLength(50)
   batchNumber!: string;
 
   @IsOptional()
@@ -116,6 +119,7 @@ export class CreatePurchaseBillDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Supplier invoice/bill number is required' })
+  @MaxLength(50)
   supplierBillNo!: string;
 
   @IsOptional()

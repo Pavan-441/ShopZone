@@ -10,7 +10,7 @@ export function AdminReturnsPage() {
   const [statusFilter, setStatusFilter] = useState('');
 
   const [reviewing, setReviewing] = useState<ReturnRequest | null>(null);
-  const [resolution, setResolution] = useState('REFUND_KHATA');
+  const [resolution, setResolution] = useState('REFUND_ORIGINAL');
   const [itemConditions, setItemConditions] = useState<Record<number, ReturnCondition>>({});
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -33,7 +33,7 @@ export function AdminReturnsPage() {
 
   function openReview(r: ReturnRequest) {
     setReviewing(r);
-    setResolution(r.resolution || 'REFUND_KHATA');
+    setResolution(r.resolution || 'REFUND_ORIGINAL');
     const conds: Record<number, ReturnCondition> = {};
     for (const item of r.items) {
       conds[item.id] = (item.condition as ReturnCondition) || 'SEALED_RESELLABLE';
@@ -133,7 +133,22 @@ export function AdminReturnsPage() {
                             Review
                           </button>
                         ) : (
-                          <span className="subtle">Resolved</span>
+                          r.status === 'APPROVED' ? (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() =>
+                                void api
+                                  .reviewReturn(r.id, { status: 'COMPLETED' })
+                                  .then(load)
+                                  .catch((err) => toast.error(errorMessage(err)))
+                              }
+                            >
+                              Mark refund paid / done
+                            </button>
+                          ) : (
+                            <span className="subtle">Resolved</span>
+                          )
                         )}
                       </td>
                     </tr>
@@ -193,8 +208,8 @@ export function AdminReturnsPage() {
               <div className="field">
                 <label>Resolution</label>
                 <select className="input" value={resolution} onChange={(e) => setResolution(e.target.value)}>
-                  <option value="REFUND_KHATA">REFUND_KHATA (Credit Note + Reduce Balance)</option>
-                  <option value="REFUND_RAZORPAY">REFUND_RAZORPAY</option>
+                  {reviewing.resolution === 'REFUND_KHATA' && <option value="REFUND_KHATA">Khata credit (old khata order)</option>}
+                  <option value="REFUND_ORIGINAL">Refund to original payment</option>
                   <option value="REPLACEMENT">REPLACEMENT</option>
                 </select>
               </div>

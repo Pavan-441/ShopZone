@@ -1,79 +1,28 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
+import { isStoreOpen } from '../common/store-status';
 import { UPI_ID_PATTERN } from '../common/upi-id';
-import type { StoreSettings as StoreSettingsRow } from '@prisma/client';
+import type { StoreSettings } from '@prisma/client';
+import type { Numeric } from '../prisma/decimal-as-number';
+
+type StoreSettingsRow = Numeric<StoreSettings>;
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  DEFAULT_FEATURE_FLAGS,
+  FeatureFlags,
+  PLAN_PRESETS,
+  RolePermissions,
+  StaffModuleFlags,
+  StaffRoleKey,
+  parseFlags,
+  parseRolePermissions,
+  readFeatureFlags,
+  readRolePermissions,
+} from './module-flags';
 
-export interface FeatureFlags {
-  pos: boolean;
-  onlineStore: boolean;
-  b2bMode: boolean;
-  khata: boolean;
-  purchases: boolean;
-  returns: boolean;
-  promos: boolean;
-  analytics: boolean;
-}
-
-export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
-  pos: true,
-  onlineStore: true,
-  b2bMode: true,
-  khata: true,
-  purchases: true,
-  returns: true,
-  promos: true,
-  analytics: true,
-};
-
-export type StaffRoleKey = 'MANAGER' | 'CASHIER' | 'WAREHOUSE';
-
-export interface StaffModuleFlags extends FeatureFlags {
-  products: boolean;
-  inventory: boolean;
-}
-
-export type RolePermissions = Record<StaffRoleKey, StaffModuleFlags>;
-
-export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
-  MANAGER: {
-    pos: true,
-    onlineStore: true,
-    b2bMode: true,
-    khata: true,
-    purchases: true,
-    returns: true,
-    promos: true,
-    analytics: true,
-    products: true,
-    inventory: true,
-  },
-  CASHIER: {
-    pos: true,
-    onlineStore: false,
-    b2bMode: true,
-    khata: true,
-    purchases: false,
-    returns: false,
-    promos: false,
-    analytics: false,
-    products: false,
-    inventory: false,
-  },
-  WAREHOUSE: {
-    pos: false,
-    onlineStore: false,
-    b2bMode: false,
-    khata: false,
-    purchases: true,
-    returns: true,
-    promos: false,
-    analytics: false,
-    products: true,
-    inventory: true,
-  },
-};
+export * from './module-flags';
 
 /**
  * What anyone on the internet may read about a store (its storefront and receipts need these and nothing else).
@@ -127,30 +76,6 @@ export function toPublicSettings(row: StoreSettingsRow): PublicStoreSettings {
   };
 }
 
-export const PLAN_PRESETS: Record<'SILVER' | 'GOLD' | 'PREMIUM', FeatureFlags> = {
-  SILVER: {
-    pos: true,
-    onlineStore: false,
-    b2bMode: false,
-    khata: true,
-    purchases: false,
-    returns: false,
-    promos: false,
-    analytics: false,
-  },
-  GOLD: {
-    pos: true,
-    onlineStore: true,
-    b2bMode: false,
-    khata: true,
-    purchases: true,
-    returns: true,
-    promos: true,
-    analytics: false,
-  },
-  PREMIUM: { ...DEFAULT_FEATURE_FLAGS },
-};
-
 export class UpdateStoreSettingsDto {
   @IsOptional()
   @IsString()
@@ -187,14 +112,16 @@ export class UpdateStoreSettingsDto {
   @MaxLength(120)
   email?: string;
 
+  /** Online invoice prefix: 1 to 4 letters or digits, so `ORD/26-27/00001` stays within GST's 16 characters. */
   @IsOptional()
   @IsString()
-  @MaxLength(16)
+  @Matches(/^[A-Za-z0-9]{1,4}$/, { message: 'Online invoice prefix must be 1 to 4 letters or digits' })
   invoicePrefix?: string;
 
+  /** POS bill prefix, same rules; must differ from the online prefix so the two series never share a number. */
   @IsOptional()
   @IsString()
-  @MaxLength(16)
+  @Matches(/^[A-Za-z0-9]{1,4}$/, { message: 'POS bill prefix must be 1 to 4 letters or digits' })
   posPrefix?: string;
 
   @IsOptional()
@@ -249,6 +176,7 @@ export class SettingsService implements OnModuleInit {
     private readonly prisma: PrismaService,
     // Seeding the very first store happens at start-up, with no store yet; creating stores is a platform job.
     private readonly platform: PlatformPrismaService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -257,6 +185,7 @@ export class SettingsService implements OnModuleInit {
       if (count === 0) {
         await this.platform.storeSettings.create({
           data: {
+            slug: 'shopzone',
             storeName: 'ShopZone',
             legalName: 'ShopZone Retail Pvt Ltd',
             gstin: '36AABCS1429B1ZS',
@@ -285,35 +214,6 @@ export class SettingsService implements OnModuleInit {
     }
   }
 
-  private parseFlags(raw?: string | null): FeatureFlags {
-    if (!raw) return { ...DEFAULT_FEATURE_FLAGS };
-    try {
-      const parsed = JSON.parse(raw) as Partial<FeatureFlags>;
-      return { ...DEFAULT_FEATURE_FLAGS, ...parsed };
-    } catch {
-      return { ...DEFAULT_FEATURE_FLAGS };
-    }
-  }
-
-  private parseRolePermissions(raw?: string | null): RolePermissions {
-    const base: RolePermissions = {
-      MANAGER: { ...DEFAULT_ROLE_PERMISSIONS.MANAGER },
-      CASHIER: { ...DEFAULT_ROLE_PERMISSIONS.CASHIER },
-      WAREHOUSE: { ...DEFAULT_ROLE_PERMISSIONS.WAREHOUSE },
-    };
-    if (!raw) return base;
-    try {
-      const parsed = JSON.parse(raw) as Partial<Record<StaffRoleKey, Partial<StaffModuleFlags>>>;
-      return {
-        MANAGER: { ...base.MANAGER, ...(parsed.MANAGER ?? {}) },
-        CASHIER: { ...base.CASHIER, ...(parsed.CASHIER ?? {}) },
-        WAREHOUSE: { ...base.WAREHOUSE, ...(parsed.WAREHOUSE ?? {}) },
-      };
-    } catch {
-      return base;
-    }
-  }
-
   private async findRow(storeId: number): Promise<StoreSettingsRow> {
     let row = await this.prisma.storeSettings.findUnique({ where: { id: BigInt(storeId) } });
     if (!row && storeId === 1) {
@@ -332,8 +232,28 @@ export class SettingsService implements OnModuleInit {
     const row = await this.findRow(storeId);
     return {
       ...row,
-      featureFlags: this.parseFlags(row.featureFlagsJson),
-      rolePermissions: this.parseRolePermissions(row.rolePermissionsJson),
+      featureFlags: parseFlags(row.featureFlagsJson),
+      rolePermissions: parseRolePermissions(row.rolePermissionsJson),
+    };
+  }
+
+  /**
+   * The store behind a web address (`/s/<slug>`). Only the unique `slug` column counts: a store's name can be changed by
+   * its owner to anything, so matching it would let one store take over another's address. An unknown address is a 404.
+   */
+  async resolveStoreBySlug(rawSlug: string) {
+    const store = await this.platform.storeSettings.findUnique({
+      where: { slug: rawSlug.trim().toLowerCase() },
+    });
+    if (!store?.slug) throw new NotFoundException('There is no store at this address');
+    return {
+      storeId: Number(store.id),
+      slug: store.slug,
+      storeName: store.storeName,
+      tagline: store.tagline,
+      rentStatus: store.rentStatus,
+      openForOrders: isStoreOpen(Number(store.id), store),
+      featureFlags: parseFlags(store.featureFlagsJson),
     };
   }
 
@@ -361,8 +281,8 @@ export class SettingsService implements OnModuleInit {
       ...toPublicSettings(row),
       invoicePrefix: row.invoicePrefix,
       posPrefix: row.posPrefix,
-      featureFlags: this.parseFlags(row.featureFlagsJson),
-      rolePermissions: this.parseRolePermissions(row.rolePermissionsJson),
+      featureFlags: parseFlags(row.featureFlagsJson),
+      rolePermissions: parseRolePermissions(row.rolePermissionsJson),
     };
     if (role !== 'ADMIN') return staff;
     return {
@@ -377,12 +297,12 @@ export class SettingsService implements OnModuleInit {
     };
   }
 
-  async update(dto: UpdateStoreSettingsDto, callerRole = 'ADMIN', storeId = 1) {
+  async update(dto: UpdateStoreSettingsDto, callerRole: string, storeId: number, platformAdmin: boolean, actorId?: number) {
     const wantsPlanOrFlags =
       dto.subscriptionPlan !== undefined ||
       dto.featureFlags !== undefined ||
       dto.featureFlagsJson !== undefined;
-    if (wantsPlanOrFlags && (callerRole !== 'ADMIN' || storeId !== 1)) {
+    if (wantsPlanOrFlags && !platformAdmin) {
       throw new ForbiddenException('Only Platform Super Admin can update subscription plan or store module toggles');
     }
 
@@ -411,19 +331,22 @@ export class SettingsService implements OnModuleInit {
     }
 
     if (dto.featureFlags !== undefined) {
-      nextFlags = { ...nextFlags, ...dto.featureFlags };
+      nextFlags = readFeatureFlags(dto.featureFlags, nextFlags);
     } else if (dto.featureFlagsJson !== undefined) {
-      nextFlags = this.parseFlags(dto.featureFlagsJson);
+      nextFlags = parseFlags(dto.featureFlagsJson);
     }
 
     if (dto.rolePermissions !== undefined) {
-      nextRolePerms = {
-        MANAGER: { ...nextRolePerms.MANAGER, ...(dto.rolePermissions.MANAGER ?? {}) },
-        CASHIER: { ...nextRolePerms.CASHIER, ...(dto.rolePermissions.CASHIER ?? {}) },
-        WAREHOUSE: { ...nextRolePerms.WAREHOUSE, ...(dto.rolePermissions.WAREHOUSE ?? {}) },
-      };
+      nextRolePerms = readRolePermissions(dto.rolePermissions, nextRolePerms);
     } else if (dto.rolePermissionsJson !== undefined) {
-      nextRolePerms = this.parseRolePermissions(dto.rolePermissionsJson);
+      nextRolePerms = parseRolePermissions(dto.rolePermissionsJson);
+    }
+
+    // POS and online bills are separate GST series; the same prefix would let them share numbers. CN is credit notes.
+    const nextInvoicePrefix = (dto.invoicePrefix?.trim() || current.invoicePrefix).toUpperCase();
+    const nextPosPrefix = (dto.posPrefix?.trim() || current.posPrefix).toUpperCase();
+    if (nextInvoicePrefix === nextPosPrefix || [nextInvoicePrefix, nextPosPrefix].includes('CN')) {
+      throw new BadRequestException('Online and POS bill prefixes must differ from each other and from CN (credit notes)');
     }
 
     const updated = await this.prisma.storeSettings.update({
@@ -448,6 +371,18 @@ export class SettingsService implements OnModuleInit {
       },
     });
 
+    const before = toPublicSettings(current);
+    const after = toPublicSettings(updated);
+    await this.audit?.log({
+      actorId: actorId ?? null,
+      actorRole: callerRole,
+      // The UPI id decides where customers' money goes, so a change to it stands out in the log.
+      action: before.upiId === after.upiId ? 'SETTINGS_UPDATE' : 'SETTINGS_UPI_CHANGE',
+      entityType: 'STORE_SETTINGS',
+      entityId: updated.id,
+      before,
+      after,
+    });
     return this.staffView(updated, callerRole);
   }
 }

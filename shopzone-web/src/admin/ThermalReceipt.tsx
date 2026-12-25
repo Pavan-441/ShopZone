@@ -26,12 +26,16 @@ export function ThermalReceipt({ bill, store }: ReceiptProps): ReactElement {
   const interState = bill.igstAmount > 0;
   const gstRows = summariseGst(bill.items, interState);
   const due = bill.dueAmount ?? 0;
+  const cash = bill.payments.filter((payment) => payment.tenderedAmount != null);
+  const cashGiven = cash.reduce((sum, payment) => sum + (payment.tenderedAmount ?? 0), 0);
+  const change = cash.reduce((sum, payment) => sum + (payment.tenderedAmount ?? 0) - payment.amount, 0);
   const paid = bill.paidAmount ?? Math.max(0, bill.totalAmount - due);
 
   return (
     <div className="tr-paper">
       <header className="tr-center">
         <div className="tr-store">{store?.storeName || 'ShopZone'}</div>
+        {store?.legalName && store.legalName !== store?.storeName && <div className="tr-meta">{store.legalName}</div>}
         {store?.tagline && <div>{store.tagline}</div>}
         {store?.address && <div>{store.address}</div>}
         {store?.phone && <div>Ph: {store.phone}</div>}
@@ -41,51 +45,63 @@ export function ThermalReceipt({ bill, store }: ReceiptProps): ReactElement {
       <hr className="tr-rule" />
       <div className="tr-center tr-title">{bill.status === 'VOIDED' ? '*** VOIDED ***' : 'TAX INVOICE'}</div>
       {bill.status === 'RETURNED' && <div className="tr-center tr-strong">*** RETURNED ***</div>}
-      <Row label="Bill No" value={bill.billNumber} />
-      <Row label="Date" value={formatReceiptDate(bill.createdAt)} />
-      {bill.customerName && <Row label="Customer" value={bill.customerName} />}
-      {bill.customerPhone && <Row label="Phone" value={bill.customerPhone} />}
-      {bill.buyerGstin && <Row label="Buyer GSTIN" value={bill.buyerGstin} />}
+      <div className="tr-info">
+        <Row label="Bill No" value={bill.billNumber} />
+        <Row label="Date" value={formatReceiptDate(bill.createdAt)} />
+        {bill.customerName && <Row label="Customer" value={bill.customerName} />}
+        {bill.buyerGstin && <Row label="Buyer GSTIN" value={bill.buyerGstin} />}
+      </div>
 
       <hr className="tr-rule" />
-      <div className="tr-row tr-strong">
-        <span>Item</span>
-        <span>Amount (Rs)</span>
-      </div>
-      <hr className="tr-rule tr-thin" />
-
-      {bill.items.map((item) => (
-        <div className="tr-item" key={item.id}>
-          <div className="tr-item-name">{item.productName}</div>
-          <div className="tr-row">
-            <span>
-              {formatQty(item.qty)} x {formatMoney(item.unitPrice)}
-            </span>
-            <span className="tr-strong">{formatMoney(item.lineTotal)}</span>
-          </div>
-          <div className="tr-meta">
-            {[
-              item.hsnCode ? `HSN ${item.hsnCode}` : '',
-              `GST ${item.gstRate}%`,
-              item.discountAmount > 0 ? `Disc -${formatMoney(item.discountAmount)}` : '',
-            ]
-              .filter(Boolean)
-              .join('  ')}
-          </div>
-        </div>
-      ))}
+      <table className="tr-items">
+        <thead>
+          <tr>
+            <th>S.No</th>
+            <th>Product</th>
+            <th>Qty</th>
+            <th>Price</th>
+            <th>Tax</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {bill.items.map((item, idx) => (
+            <tr key={item.id}>
+              <td>{idx + 1}</td>
+              <td>
+                <div className="tr-item-name">{item.productName}</div>
+                {(item.hsnCode || item.discountAmount > 0) && (
+                  <div className="tr-meta">
+                    {[
+                      item.hsnCode ? `HSN:${item.hsnCode}` : '',
+                      item.discountAmount > 0 ? `Disc:-${formatMoney(item.discountAmount)}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </div>
+                )}
+              </td>
+              <td>{formatQty(item.qty)}</td>
+              <td>{formatMoney(item.unitPrice)}</td>
+              <td>{formatMoney(item.taxAmount)}</td>
+              <td className="tr-strong">{formatMoney(item.lineTotal)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
       <hr className="tr-rule" />
       <Row label="Items / Qty" value={`${bill.items.length} / ${formatQty(totalUnits(bill.items))}`} />
-      <Row label="Taxable value" value={formatMoney(bill.subtotal)} />
+      <Row label="Taxable Value" value={formatMoney(bill.subtotal)} />
       {bill.cgstAmount > 0 && <Row label="CGST" value={formatMoney(bill.cgstAmount)} />}
       {bill.sgstAmount > 0 && <Row label="SGST" value={formatMoney(bill.sgstAmount)} />}
       {bill.igstAmount > 0 && <Row label="IGST" value={formatMoney(bill.igstAmount)} />}
-      {bill.roundOff !== 0 && <Row label="Round off" value={formatMoney(bill.roundOff)} />}
+      {bill.discountAmount > 0 && <Row label="Discount" value={`-${formatMoney(bill.discountAmount)}`} />}
+      {bill.roundOff !== 0 && <Row label="Round Off" value={formatMoney(bill.roundOff)} />}
 
       <hr className="tr-rule tr-double" />
       <div className="tr-row tr-total">
-        <span>TOTAL</span>
+        <span>TOTAL (Rs)</span>
         <span>{formatMoney(bill.totalAmount)}</span>
       </div>
       <hr className="tr-rule tr-double" />
@@ -95,18 +111,24 @@ export function ThermalReceipt({ bill, store }: ReceiptProps): ReactElement {
       )}
       {bill.couponCode && <div className="tr-center">Coupon: {bill.couponCode}</div>}
 
-      {/* Credit is shown once, as BAAKI DUE below, not also as a payment line. */}
+      {/* Credit is shown once, as BALANCE DUE below, not also as a payment line. */}
       {bill.payments
         .filter((payment) => payment.method !== 'KHATA_CREDIT')
         .map((payment) => (
           <Row key={payment.id} label={paymentLabel(payment.method)} value={formatMoney(payment.amount)} />
         ))}
-      {bill.payments.length > 0 && <Row label="Paid now" value={formatMoney(paid)} strong />}
-      {due > 0 && (
-        <div className="tr-due">
-          <Row label="BAAKI DUE" value={formatMoney(due)} strong />
-        </div>
+      {change > 0 && (
+        <>
+          <Row label="Cash given" value={formatMoney(cashGiven)} />
+          <Row label="Change" value={formatMoney(change)} />
+        </>
       )}
+      {(bill.payments.length > 0 || paid > 0 || due > 0) && (
+        <Row label="Paid now" value={formatMoney(paid)} strong />
+      )}
+      <div className={due > 0 ? 'tr-due' : undefined}>
+        <Row label={due > 0 ? 'BALANCE DUE' : 'Balance'} value={formatMoney(due)} strong={due > 0} />
+      </div>
 
       {gstRows.length > 0 && (
         <>

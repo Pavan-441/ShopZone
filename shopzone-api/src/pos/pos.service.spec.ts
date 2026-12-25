@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { GstCalculatorService } from '../tax/gst-calculator.service';
+import { runInStore } from '../common/store-context';
 import { PosService } from './pos.service';
 
 describe('PosService', () => {
@@ -9,24 +10,26 @@ describe('PosService', () => {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
         create: jest.fn(),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn(),
       },
+      posPayment: {
+        findMany: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      posBillItem: { create: jest.fn().mockResolvedValue({ id: 500n }) },
+      posBillItemAllocation: { createMany: jest.fn() },
+      partyLedger: { findMany: jest.fn().mockResolvedValue([]) },
       posBill: {
         findMany: jest.fn().mockResolvedValue([]),
-        findUnique: jest.fn(),
-        create: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUniqueOrThrow: jest.fn(),
+        create: jest.fn().mockResolvedValue({ id: 88n, billNumber: 'HOLD-ABC', status: 'HELD' }),
         update: jest.fn(),
-        count: jest.fn().mockResolvedValue(0),
       },
       product: {
         findMany: jest.fn(),
-      },
-      productBatch: {
-        findUnique: jest.fn(),
-        update: jest.fn(),
-      },
-      stockMovement: {
-        create: jest.fn(),
       },
       user: {
         findMany: jest.fn(),
@@ -34,20 +37,26 @@ describe('PosService', () => {
         create: jest.fn(),
       },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
+      // Document counter (see common/document-numbers): the row exists and hands out number 1.
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn().mockResolvedValue([{ last_number: 1 }]),
     };
 
     const inventoryService: any = {
-      allocateFefo: jest.fn(),
+      allocateFefo: jest.fn().mockResolvedValue(new Map()),
+      moveStock: jest.fn(),
       getAvailableStockMap: jest.fn().mockResolvedValue(new Map()),
     };
 
     const settingsService: any = {
-      get: jest.fn().mockResolvedValue({ stateCode: '36', posPrefix: 'POS' }),
+      get: jest.fn().mockResolvedValue({ id: 1n, stateCode: '36', posPrefix: 'POS' }),
     };
 
     const promosService: any = {
       validateCoupon: jest.fn(),
+      lineOffers: jest.fn(async (lines: unknown[]) => lines.map(() => ({ discount: 0, label: null }))),
     };
+    const audit: any = { log: jest.fn() };
 
     const service = new PosService(
       prisma,
@@ -55,9 +64,10 @@ describe('PosService', () => {
       new GstCalculatorService(),
       settingsService,
       promosService,
+      audit,
     );
 
-    return { service, prisma, inventoryService };
+    return { service, prisma, inventoryService, promosService, audit };
   };
 
   it('rejects opening a second shift when one is already OPEN', async () => {
@@ -67,7 +77,7 @@ describe('PosService', () => {
     await expect(service.openShift(10, { openingCash: 1000 })).rejects.toThrow(ConflictException);
   });
 
-  it('computes expectedCash and variance accurately when closing shift', async () => {
+  it('expects opening cash, cash sales and khata collected in cash when closing a shift', async () => {
     const { service, prisma } = makeService();
     prisma.posShift.findUnique.mockResolvedValue({
       id: 1n,
@@ -76,16 +86,26 @@ describe('PosService', () => {
       status: 'OPEN',
       notes: null,
     });
-    prisma.posBill.findMany.mockResolvedValue([
-      { payments: [{ amount: 550 }] },
-      { payments: [{ amount: 250 }] },
-    ]);
-    prisma.posShift.update.mockImplementation(async ({ data }: any) => data);
+    prisma.posPayment.findMany.mockResolvedValue([{ amount: 550 }, { amount: 250 }]);
+    prisma.partyLedger.findMany.mockResolvedValue([{ amount: 100 }]);
 
-    const closed = await service.closeShift(1, 10, { actualCash: 1750 });
-    expect(closed.expectedCash).toBe(1800);
-    expect(closed.variance).toBe(-50);
-    expect(closed.status).toBe('CLOSED');
+    await service.closeShift(1, 10, { actualCash: 1850 });
+    expect(prisma.posShift.updateMany).toHaveBeenCalledWith({
+      where: { id: 1n, status: 'OPEN' },
+      data: expect.objectContaining({
+        status: 'CLOSED',
+        expectedCash: 1900,
+        actualCash: 1850,
+        variance: -50,
+      }),
+    });
+  });
+
+  it('refuses to close a shift that another request has just closed', async () => {
+    const { service, prisma } = makeService();
+    prisma.posShift.findUnique.mockResolvedValue({ id: 1n, cashierId: 10n, openingCash: 0, status: 'OPEN' });
+    prisma.posShift.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.closeShift(1, 10, { actualCash: 0 })).rejects.toThrow(ConflictException);
   });
 
   it('rejects completing a bill when paid amount is less than grand total', async () => {
@@ -103,33 +123,110 @@ describe('PosService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('restores batch stock when voiding a COMPLETED POS bill', async () => {
+  it('charges MRP, not the selling price, on a walk-in sale with no rate sent', async () => {
     const { service, prisma } = makeService();
-    prisma.posBill.findUnique.mockResolvedValue({
-      id: 9n,
-      billNumber: 'POS-2026-00001',
-      status: 'COMPLETED',
-      notes: null,
-      items: [{ productId: 5n, batchId: 3n, qty: 4 }],
-    });
-    prisma.productBatch.findUnique.mockResolvedValue({ id: 3n, availableQty: 6 });
+    prisma.posShift.findFirst.mockResolvedValue({ id: 1n, status: 'OPEN' });
+    prisma.product.findMany.mockResolvedValue([
+      { id: 5n, name: 'Coffee', price: 200, mrp: 220, gstRate: 5, taxInclusive: true, active: true },
+    ]);
+
+    // 2 x selling price (400) is not enough: a walk-in pays 2 x MRP = 440.
+    await expect(
+      service.createBill(10, {
+        items: [{ productId: 5, qty: 2 }],
+        payments: [{ method: 'CASH', amount: 400 }],
+      }),
+    ).rejects.toThrow(/440/);
+  });
+
+  /** A completed walk-in bill: 4 units from two batches, 200 paid in cash. */
+  const completedBill = {
+    id: 9n,
+    billNumber: 'POS/26-27/00001',
+    status: 'COMPLETED',
+    notes: null,
+    couponCode: null,
+    customerId: null,
+    totalAmount: 200,
+    paidAmount: 200,
+    dueAmount: 0,
+    placeOfSupplyStateCode: '36',
+    shiftId: 1n,
+    shift: { status: 'OPEN' },
+    payments: [{ method: 'CASH', amount: 200 }],
+    items: [
+      {
+        id: 70n,
+        productId: 5n,
+        productName: 'Coffee',
+        batchId: 3n,
+        qty: 4,
+        unitCost: 30,
+        discountAmount: 0,
+        manualDiscount: 0,
+        taxableAmount: 200,
+        taxAmount: 0,
+        lineTotal: 200,
+        allocations: [
+          { batchId: 3n, quantity: 1, unitCost: 30 },
+          { batchId: 4n, quantity: 3, unitCost: 30 },
+        ],
+      },
+    ],
+  };
+
+  it('voiding a completed bill refills each batch, gives the cash back and is audited', async () => {
+    const { service, prisma, inventoryService, audit } = makeService();
+    prisma.posBill.findUniqueOrThrow.mockResolvedValue(completedBill);
     prisma.posBill.update.mockResolvedValue({ id: 9n, status: 'VOIDED' });
 
-    const res = await service.voidBill(9, 10, 'Wrong scan');
+    const res = await runInStore(1, () => service.voidBill(9, 10, 'Wrong scan'));
     expect(res.status).toBe('VOIDED');
-    expect(prisma.productBatch.update).toHaveBeenCalledWith({
-      where: { id: 3n },
-      data: { availableQty: 10, status: 'ACTIVE' },
+    expect(inventoryService.moveStock.mock.calls.map(([, move]: any) => [move.batchId, move.qtyDelta])).toEqual([
+      [3n, 1],
+      [4n, 3],
+    ]);
+    expect(prisma.posPayment.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ method: 'CASH', amount: -200, shiftId: 1n })],
     });
-    expect(prisma.stockMovement.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          movementType: 'ORDER_CANCEL_RESTORE',
-          qtyDelta: 4,
-          referenceType: 'POS_BILL',
-        }),
-      }),
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POS_BILL_VOID', actorId: 10 }));
+  });
+
+  it('refuses to void a bill twice', async () => {
+    const { service, prisma, inventoryService } = makeService();
+    prisma.posBill.findUniqueOrThrow.mockResolvedValue({ ...completedBill, status: 'VOIDED' });
+    await expect(runInStore(1, () => service.voidBill(9, 10))).rejects.toThrow(ConflictException);
+    expect(inventoryService.moveStock).not.toHaveBeenCalled();
+  });
+
+  it('an exchange refunds the returned units, refills the last batch first and is audited', async () => {
+    const { service, prisma, inventoryService, audit } = makeService();
+    prisma.posBill.findUnique = jest.fn().mockResolvedValue(completedBill);
+    prisma.posBill.findUniqueOrThrow.mockResolvedValue(completedBill);
+    prisma.product.findMany.mockResolvedValue([]);
+    prisma.posBillItem.updateMany = jest.fn();
+    prisma.posBillItem.findMany = jest
+      .fn()
+      .mockResolvedValue([
+        { qty: 3, unitCost: 30, discountAmount: 0, taxableAmount: 150, taxAmount: 0, lineTotal: 150 },
+      ]);
+    prisma.posBillItemAllocation.deleteMany = jest.fn();
+    prisma.posBill.update.mockImplementation(async ({ data }: any) => ({ ...completedBill, ...data }));
+
+    const res = await runInStore(1, () =>
+      service.exchangeBill(9, 10, { returnItems: [{ productId: 5, qty: 1 }], refundMethod: 'CASH' }),
     );
+    expect(res).toMatchObject({ returnCredit: 50, newItemsTotal: 0, netDifference: -50 });
+    expect(res.bill).toMatchObject({ status: 'COMPLETED', totalAmount: 150, totalCost: 90 });
+    expect(inventoryService.moveStock).toHaveBeenCalledTimes(1);
+    expect(inventoryService.moveStock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ batchId: 4n, qtyDelta: 1, movementType: 'EXCHANGE_RETURN_IN' }),
+    );
+    expect(prisma.posPayment.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ method: 'CASH', amount: -50 })],
+    });
+    expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'POS_BILL_EXCHANGE' }));
   });
 
   it('requires GSTIN when creating a wholesale POS shop profile', async () => {
@@ -156,7 +253,6 @@ describe('PosService', () => {
       address: 'Main Road, Hyderabad',
       stateCode: '36',
       role: 'CUSTOMER',
-      creditLimit: 2000,
       currentBalance: 0,
     });
 
@@ -166,11 +262,10 @@ describe('PosService', () => {
       phone: '9849099999',
       address: 'Main Road, Hyderabad',
       isWholesale: false,
-      creditLimit: 2000,
     });
     expect(res.id).toBe(30);
     expect(res.role).toBe('CUSTOMER');
-    expect(res.availableCredit).toBe(2000);
+    expect(res.currentBalance).toBe(0);
   });
 
   it('allocates base units via FEFO and scales unitPrice when selling in SECONDARY unit mode', async () => {
@@ -191,10 +286,8 @@ describe('PosService', () => {
         active: true,
       },
     ]);
-    prisma.posBill.create.mockResolvedValue({ id: 88n, billNumber: 'POS-2026-00088' });
-    prisma.posBillItem = { create: jest.fn().mockResolvedValue({}) };
-    prisma.posPayment = { create: jest.fn().mockResolvedValue({}) };
-    prisma.posBill.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 88n, totalAmount: 480, items: [] });
+    prisma.posBill.create.mockResolvedValue({ id: 88n, billNumber: 'HOLD-ABC', status: 'HELD' });
+    prisma.posBill.findUniqueOrThrow.mockResolvedValue({ shiftId: 1n });
     inventoryService.allocateFefo.mockResolvedValue(
       new Map([[7, { costPriceSnapshot: 7, allocations: [{ batchId: 4n, quantity: 48, unitCost: 7 }] }]]),
     );
@@ -220,5 +313,26 @@ describe('PosService', () => {
         }),
       }),
     );
+    expect(prisma.posBill.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'COMPLETED', billNumber: expect.stringMatching(/^POS\/\d{2}-\d{2}\/00001$/) }),
+      }),
+    );
+  });
+
+  it('holding a bill moves no stock or money and takes no invoice number', async () => {
+    const { service, prisma, inventoryService } = makeService();
+    prisma.posShift.findFirst.mockResolvedValue({ id: 1n, status: 'OPEN' });
+    prisma.product.findMany.mockResolvedValue([
+      { id: 5n, name: 'Coffee', price: 200, gstRate: 5, taxInclusive: true, active: true },
+    ]);
+    prisma.posBill.create.mockResolvedValue({ id: 89n, billNumber: 'HOLD-ABC', status: 'HELD' });
+    await service.createBill(10, { hold: true, items: [{ productId: 5, qty: 1 }] });
+    expect(prisma.posBill.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'HELD', billNumber: 'HOLD-ABC' }) }),
+    );
+    expect(inventoryService.allocateFefo).not.toHaveBeenCalled();
+    expect(prisma.posPayment.createMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 });

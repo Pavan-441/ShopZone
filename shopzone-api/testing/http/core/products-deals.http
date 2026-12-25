@@ -8,6 +8,8 @@
 @baseUrl = http://localhost:8080
 @customerToken = replace-with-customer-jwt
 @adminToken = replace-with-admin-jwt
+@productId = replace-with-a-product-id
+@otherStoreAdminToken = replace-with-an-admin-jwt-of-another-store
 
 ### List All Products
 # Description: Retrieve all products in the catalog
@@ -37,7 +39,6 @@ Content-Type: application/json
   "name": "Organic Basmati Rice 5kg",
   "description": "Aged long-grain organic basmati rice",
   "price": 549.00,
-  "imageUrl": "https://example.com/images/basmati-5kg.jpg",
   "category": "Groceries",
   "sku": "RICE-ORG-5KG",
   "barcode": "8901234567890",
@@ -68,7 +69,6 @@ Content-Type: application/json
   "name": "Organic Basmati Rice 5kg (Premium)",
   "description": "Updated description for aged long-grain organic basmati rice",
   "price": 535.00,
-  "imageUrl": "https://example.com/images/basmati-5kg.jpg",
   "category": "Groceries",
   "sku": "RICE-ORG-5KG",
   "barcode": "8901234567890",
@@ -100,5 +100,194 @@ Authorization: Bearer {{adminToken}}
 # Expected: 200 OK with array of clearance deal items
 # Dependencies: Public
 GET {{baseUrl}}/deals/clearance
+
+###
+
+### ============================================================
+### PRODUCT PICTURES (uploaded, at most 100 KB)
+### A product no longer takes a picture address: `imageUrl` in create/update is ignored. A picture is uploaded here as
+### base64 (JPEG, PNG or WebP, decoded size up to 100 KB), stored in the database, and the product's `imageUrl` becomes
+### `/products/<id>/image?v=<version>`. The admin screen shrinks any photo to fit before uploading.
+### ============================================================
+
+### Upload a picture (PNG)
+# Description: Attach a picture to a product (replaces any earlier one)
+# Expected: 200 OK with { "imageUrl": "/products/<id>/image?v=...", "sizeBytes": 70 }; the product's imageUrl now equals that path
+# Dependencies: Valid adminToken (ADMIN/MANAGER/CASHIER/WAREHOUSE with the products module); @productId of the same store
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+}
+
+###
+
+### Read the picture (public)
+# Description: What the storefront's <img> loads; no login and no x-store-id needed
+# Expected: 200 OK, Content-Type image/png, the uploaded bytes; Cache-Control "public, max-age=31536000, immutable";
+#           X-Content-Type-Options nosniff; Content-Security-Policy default-src 'none'
+# Dependencies: The upload above
+GET {{baseUrl}}/products/{{productId}}/image
+
+###
+
+### Replace with a JPEG (data: URL prefix accepted)
+# Description: A second upload replaces the first; the type is read from the bytes, not the prefix
+# Expected: 200 OK with a different ?v= in imageUrl; reading the picture now returns Content-Type image/jpeg
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+}
+
+###
+
+### Refused: larger than 100 KB
+# Description: Send any picture over 102,400 bytes once decoded (paste its base64 here)
+# Expected: 413 Payload Too Large, "Image must be 100 KB or smaller (this one is <n> KB)"; the stored picture is unchanged
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "replace-with-base64-of-a-picture-over-100-KB"
+}
+
+###
+
+### Refused: SVG (can carry scripts)
+# Description: An SVG picture
+# Expected: 400 Bad Request, "Only JPEG, PNG or WebP pictures are accepted"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxzY3JpcHQ+YWxlcnQoMSk8L3NjcmlwdD48L3N2Zz4="
+}
+
+###
+
+### Refused: a text file pretending to be a picture
+# Description: Base64 of plain text ("hello, not a picture")
+# Expected: 400 Bad Request, "Only JPEG, PNG or WebP pictures are accepted"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "aGVsbG8sIG5vdCBhIHBpY3R1cmU="
+}
+
+###
+
+### Refused: not base64
+# Description: Text that is not base64
+# Expected: 400 Bad Request, "The image must be base64 encoded"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "this is *not* base64!"
+}
+
+###
+
+### Refused: missing or empty
+# Description: No picture in the body
+# Expected: 400 Bad Request, "The image is required"
+# Dependencies: Valid adminToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": ""
+}
+
+###
+
+### Refused: no login
+# Description: Upload without a token
+# Expected: 401 Unauthorized
+# Dependencies: @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Content-Type: application/json
+
+{
+  "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+}
+
+###
+
+### Refused: a customer
+# Description: A shopper's token cannot change pictures
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken; @productId
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+}
+
+###
+
+### Refused: another store's admin
+# Description: An admin of a different store tries to change this store's product picture
+# Expected: 404 Not Found (the product does not exist in their store); the picture is unchanged
+# Dependencies: Valid otherStoreAdminToken; @productId of a different store
+PUT {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{otherStoreAdminToken}}
+Content-Type: application/json
+
+{
+  "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+}
+
+###
+
+### Remove the picture
+# Description: Delete the product's picture
+# Expected: 200 OK { "message": "Image removed" }; the product's imageUrl becomes ""; reading the picture now returns 404.
+#           Removing again also returns 200
+# Dependencies: Valid adminToken; @productId
+DELETE {{baseUrl}}/products/{{productId}}/image
+Authorization: Bearer {{adminToken}}
+
+###
+
+### Read a picture that does not exist
+# Description: A product with no picture
+# Expected: 404 Not Found, "No image for this product"
+# Dependencies: @productId after the removal above
+GET {{baseUrl}}/products/{{productId}}/image
+
+###
+
+### A pasted picture address is ignored
+# Description: Create a product with an imageUrl in the body
+# Expected: 201 Created with "imageUrl": "" (addresses are no longer accepted; upload a picture instead)
+# Dependencies: Valid adminToken
+POST {{baseUrl}}/products
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Picture Address Probe",
+  "price": 10,
+  "imageUrl": "https://example.com/not-used.png"
+}
 
 ###

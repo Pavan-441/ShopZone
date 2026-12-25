@@ -1,12 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { assertRecordsInStore } from '../common/store-refs';
+import { r2 } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { CreatePurchaseBillDto, CreatePurchaseOrderDto } from './dto/purchase.dto';
 
 @Injectable()
 export class PurchasesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
 
   listOrders(storeId = 1) {
     return this.prisma.purchaseOrder.findMany({
@@ -55,9 +60,15 @@ export class PurchasesService {
     });
   }
 
-  async updateOrderStatus(id: number, status: 'DRAFT' | 'SENT' | 'CANCELLED') {
-    const po = await this.prisma.purchaseOrder.findUnique({ where: { id } });
+  async updateOrderStatus(id: number, status: 'DRAFT' | 'SENT' | 'CANCELLED', storeId = 1) {
+    const po = await this.prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: { supplier: { select: { storeId: true } } },
+    });
     if (!po) throw new NotFoundException(`Purchase order not found with ID ${id}`);
+    if (Number(po.supplier?.storeId ?? 1) !== storeId) {
+      throw new ForbiddenException('Access denied: purchase order belongs to another store');
+    }
     if (po.status === 'RECEIVED') {
       throw new BadRequestException('Completed purchase orders cannot be changed');
     }
@@ -94,7 +105,10 @@ export class PurchasesService {
     if (dto.purchaseOrderId) {
       const po = await this.prisma.purchaseOrder.findUnique({ where: { id: dto.purchaseOrderId } });
       if (!po) throw new NotFoundException(`Purchase order not found with ID ${dto.purchaseOrderId}`);
+      if (po.supplierId !== supplier.id) throw new BadRequestException('This purchase order belongs to another supplier');
+      if (po.status === 'CANCELLED') throw new BadRequestException('This purchase order is cancelled');
     }
+    const supplierBillNo = dto.supplierBillNo.trim();
 
     const discountAmount = Math.round((dto.discountAmount ?? 0) * 100) / 100;
     let subtotal = 0;
@@ -113,15 +127,33 @@ export class PurchasesService {
     const totalAmount = Math.max(0, Math.round((subtotal + totalTax - discountAmount) * 100) / 100);
     const paidAmount = Math.min(totalAmount, Math.round((dto.paidAmount ?? 0) * 100) / 100);
     const paymentStatus = paidAmount >= totalAmount ? 'PAID' : paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
-    const cgstAmount = Math.round((totalTax / 2) * 100) / 100;
-    const sgstAmount = Math.round((totalTax - cgstAmount) * 100) / 100;
+    // Goods from another state carry IGST; within the state the tax is half CGST and half SGST.
+    const store = await this.settings.get(Number(supplier.storeId));
+    const interState = supplier.stateCode.trim() !== store.stateCode.trim();
+    const cgstAmount = interState ? 0 : r2(totalTax / 2);
+    const sgstAmount = interState ? 0 : r2(totalTax - cgstAmount);
+    const igstAmount = interState ? r2(totalTax) : 0;
     const billNumber = `BILL-${new Date().getFullYear()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 
     return this.prisma.$transaction(async (tx) => {
+      // Raises what the shop owes first: it locks the supplier, so the duplicate check below cannot be passed twice.
+      const owed = await tx.supplier.update({
+        where: { id: supplier.id },
+        data: { currentPayable: { increment: r2(totalAmount - paidAmount) } },
+      });
+      const nextPayable = r2(owed.currentPayable);
+      const duplicate = await tx.purchaseBill.findFirst({
+        where: { supplierId: supplier.id, supplierBillNo },
+        select: { billNumber: true },
+      });
+      if (duplicate) {
+        throw new ConflictException(`Supplier invoice ${supplierBillNo} is already entered as ${duplicate.billNumber}`);
+      }
+
       const bill = await tx.purchaseBill.create({
         data: {
           billNumber,
-          supplierBillNo: dto.supplierBillNo.trim(),
+          supplierBillNo,
           supplierId: supplier.id,
           purchaseOrderId: dto.purchaseOrderId ? BigInt(dto.purchaseOrderId) : null,
           billDate: dto.billDate ? new Date(dto.billDate) : new Date(),
@@ -129,7 +161,7 @@ export class PurchasesService {
           subtotal: Math.round(subtotal * 100) / 100,
           cgstAmount,
           sgstAmount,
-          igstAmount: 0,
+          igstAmount,
           discountAmount,
           totalAmount,
           paidAmount,
@@ -164,8 +196,8 @@ export class PurchasesService {
           const updatedBatch = await tx.productBatch.update({
             where: { id: existingBatch.id },
             data: {
-              initialQty: existingBatch.initialQty + totalUnits,
-              availableQty: existingBatch.availableQty + totalUnits,
+              initialQty: { increment: totalUnits },
+              availableQty: { increment: totalUnits },
               purchaseRate: basePurchaseRate,
               mrp: line.mrp,
               sellingPrice: line.sellingPrice,
@@ -233,7 +265,7 @@ export class PurchasesService {
           if (poItem) {
             await tx.purchaseOrderItem.update({
               where: { id: poItem.id },
-              data: { receivedQty: poItem.receivedQty + baseQty },
+              data: { receivedQty: { increment: baseQty } },
             });
           }
         }
@@ -250,25 +282,17 @@ export class PurchasesService {
         });
       }
 
-      const netPayableDelta = Math.round((totalAmount - paidAmount) * 100) / 100;
-      const nextPayable = Math.round((supplier.currentPayable + netPayableDelta) * 100) / 100;
-
-      await tx.supplier.update({
-        where: { id: supplier.id },
-        data: { currentPayable: nextPayable },
-      });
-
       await tx.partyLedger.create({
         data: {
           partyType: 'SUPPLIER',
           partyId: supplier.id,
           entryType: 'CREDIT',
           amount: totalAmount,
-          balanceAfter: Math.round((supplier.currentPayable + totalAmount) * 100) / 100,
+          balanceAfter: r2(nextPayable + paidAmount),
           paymentMode: 'BILL',
           referenceType: 'PURCHASE_BILL',
           referenceId: bill.id,
-          notes: `Purchase Bill ${billNumber} (Inv: ${dto.supplierBillNo.trim()})`,
+          notes: `Purchase Bill ${billNumber} (Inv: ${supplierBillNo})`,
           createdBy: userId ? BigInt(userId) : null,
         },
       });

@@ -1,174 +1,362 @@
 ### ============================================================
 ### POINT OF SALE (POS)
 ### ============================================================
-### Endpoints for POS cash shifts, barcode lookup, billing, holds, and voids
+### Shifts, lookup, customers, bills, holds, voids and exchanges. Run top to bottom.
+### The bills change stock, drawer cash and khata; the void cases undo most of it. Use a test store.
 ### Controller: pos.controller.ts
 ### ============================================================
 
 @baseUrl = http://localhost:8080
+@cashierToken = replace-with-cashier-jwt
+@adminToken = replace-with-store-admin-jwt
 @customerToken = replace-with-customer-jwt
-@adminToken = replace-with-admin-jwt
-
-### Get Current Open Shift
-# Description: Retrieve the currently active open POS shift for the cashier/terminal
-# Expected: 200 OK with current shift details (or null if none open)
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-GET {{baseUrl}}/pos/shifts/current
-Authorization: Bearer {{adminToken}}
-
-###
+@productId = replace-with-a-product-id-priced-100
+@customerId = replace-with-a-counter-customer-id-without-a-password
+@loginCustomerId = replace-with-a-customer-id-that-has-a-password
+@ownerId = replace-with-the-store-admin-user-id
 
 ### Open POS Shift
-# Description: Open a new POS counter shift with opening cash float
-# Expected: 201 Created with opened shift record
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+# Description: Open a shift with 2000 in the drawer
+# Expected: 201 Created with status "OPEN"
+# Dependencies: Valid cashierToken; no open shift
+# @name openShift
 POST {{baseUrl}}/pos/shifts/open
-Authorization: Bearer {{adminToken}}
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
-  "openingCash": 2000.00,
-  "notes": "Morning counter shift"
+  "openingCash": 2000
 }
 
 ###
 
-### Close POS Shift
-# Description: Close an open POS shift with actual drawer cash count
-# Expected: 200 OK with closed shift reconciliation summary
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-POST {{baseUrl}}/pos/shifts/1/close
-Authorization: Bearer {{adminToken}}
+@shiftId = {{openShift.response.body.id}}
+
+### Open a Second Shift (refused)
+# Description: One cashier has one open shift
+# Expected: 409 Conflict, "You already have an open POS shift..."
+# Dependencies: The shift above
+POST {{baseUrl}}/pos/shifts/open
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
-  "actualCash": 8540.00,
-  "notes": "End of shift drawer count matched"
+  "openingCash": 1
 }
 
 ###
 
-### Lookup Product by Barcode / SKU / Name
-# Description: Search for a product at POS using barcode, SKU, or name query
-# Expected: 200 OK with matching product and batch pricing details
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-GET {{baseUrl}}/pos/lookup?code=8901234567890
-Authorization: Bearer {{adminToken}}
+### Current Shift
+# Description: The open shift with the cash that should be in the drawer
+# Expected: 200 OK with expectedCash 2000
+# Dependencies: The shift above
+GET {{baseUrl}}/pos/shifts/current
+Authorization: Bearer {{cashierToken}}
 
 ###
 
-### Search POS Shop / Customer Profiles
-# Description: Search created kirana/wholesale shop or regular customer profiles by shop name, owner, or mobile
-# Expected: 200 OK with array of matching customer/shop profiles and Khata available credit
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-GET {{baseUrl}}/pos/customers?q=Kirana
-Authorization: Bearer {{adminToken}}
+### POS Without Login (refused)
+# Description: No token
+# Expected: 401 Unauthorized
+# Dependencies: None
+GET {{baseUrl}}/pos/shifts/current
 
 ###
 
-### Create POS Shop / Customer Profile
-# Description: Create a shop or regular customer profile (email optional; GSTIN optional for small shops, required when isWholesale=true)
-# Expected: 201 Created with created profile and Khata availableCredit
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-POST {{baseUrl}}/pos/customers
-Authorization: Bearer {{adminToken}}
-Content-Type: application/json
-
-{
-  "name": "Ramesh",
-  "businessName": "Sri Sai Kirana & Wholesale",
-  "phone": "9849012345",
-  "gstin": "36AABCS1429B1ZS",
-  "address": "Main Road, Kukatpally, Hyderabad",
-  "stateCode": "36",
-  "isWholesale": true,
-  "creditLimit": 25000
-}
-
-###
-
-### List POS Bills
-# Description: Retrieve all POS bills
-# Expected: 200 OK with array of POS bills
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+### POS as a Customer (refused)
+# Description: A shopper has no counter access
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
 GET {{baseUrl}}/pos/bills
-Authorization: Bearer {{adminToken}}
+Authorization: Bearer {{customerToken}}
 
 ###
 
-### List POS Bills (Filtered)
-# Description: Retrieve POS bills filtered by status and shiftId
-# Expected: 200 OK with filtered array of POS bills
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-GET {{baseUrl}}/pos/bills?status=COMPLETED&shiftId=1
-Authorization: Bearer {{adminToken}}
+### Lookup Product
+# Description: Search by barcode, SKU or name
+# Expected: 200 OK with an array of products
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/lookup?code=milk
+Authorization: Bearer {{cashierToken}}
 
 ###
 
-### Get POS Bill By ID
-# Description: Retrieve detailed POS bill and line items by bill ID
-# Expected: 200 OK with POS bill object
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-GET {{baseUrl}}/pos/bills/1
-Authorization: Bearer {{adminToken}}
+### Search Customers
+# Description: Search saved customers
+# Expected: 200 OK with an array; each has currentBalance and no credit limit
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/customers?q=Kirana
+Authorization: Bearer {{cashierToken}}
 
 ###
 
-### Create Completed POS Bill (Split Payment)
-# Description: Create a completed POS bill with split payments (CASH | UPI | CARD | KHATA_CREDIT | LOYALTY)
-# Expected: 201 Created with completed POS bill and invoice
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-POST {{baseUrl}}/pos/bills
-Authorization: Bearer {{adminToken}}
+### Create Customer
+# Description: Save a customer who can use khata
+# Expected: 201 Created with currentBalance 0. Copy `id` into @customerId
+# Dependencies: Valid cashierToken. Leaves the customer behind
+POST {{baseUrl}}/pos/customers
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
-  "hold": false,
-  "customerId": 1,
-  "customerName": "Aarav Sharma",
-  "customerPhone": "9876543210",
-  "buyerGstin": "36AABCS1429B1ZS",
-  "placeOfSupplyStateCode": "36",
-  "couponCode": "WELCOME10",
-  "notes": "Counter sale",
+  "name": "Example Owner",
+  "businessName": "Example Kirana",
+  "phone": "9000000001",
+  "stateCode": "36"
+}
+
+###
+
+### Create Wholesale Customer Without GSTIN (refused)
+# Description: Wholesale needs a GSTIN
+# Expected: 400 Bad Request, "GSTIN is required for wholesale shop profiles"
+# Dependencies: Valid cashierToken
+POST {{baseUrl}}/pos/customers
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "name": "Example Owner",
+  "businessName": "Example Kirana",
+  "phone": "9000000001",
+  "stateCode": "36",
+  "isWholesale": true
+}
+
+###
+
+### Update Customer
+# Description: Change the profile of a customer without a password
+# Expected: 200 OK with the new phone
+# Dependencies: @customerId
+PUT {{baseUrl}}/pos/customers/{{customerId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "name": "Example Owner",
+  "businessName": "Example Kirana",
+  "phone": "9000000002",
+  "stateCode": "36"
+}
+
+###
+
+### Overwrite the Owner's Account (refused)
+# Description: A staff or owner id is not a customer
+# Expected: 404 Not Found; the owner account is unchanged
+# Dependencies: @ownerId
+PUT {{baseUrl}}/pos/customers/{{ownerId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "name": "Example Owner",
+  "businessName": "Example Kirana",
+  "phone": "9000000001",
+  "stateCode": "36",
+  "email": "attacker@example.test"
+}
+
+###
+
+### Change a Customer's Login Email (refused)
+# Description: The email of a customer with a password is their sign-in
+# Expected: 403 Forbidden, "This customer signs in with their email; only they can change it"
+# Dependencies: @loginCustomerId
+PUT {{baseUrl}}/pos/customers/{{loginCustomerId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "name": "Example Owner",
+  "businessName": "Example Kirana",
+  "phone": "9000000001",
+  "stateCode": "36",
+  "email": "attacker@example.test"
+}
+
+###
+
+### Quote a Bill
+# Description: What the bill would cost, with scheme and clearance prices per line. Saves nothing
+# Expected: 200 OK with totalAmount 300 and lines[0].offerDiscount 0
+# Dependencies: @productId
+POST {{baseUrl}}/pos/quote
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
   "items": [
     {
-      "productId": 1,
-      "qty": 2,
-      "unitPrice": 549.00,
-      "discountAmount": 0
-    }
-  ],
-  "payments": [
-    {
-      "method": "CASH",
-      "amount": 500.00
-    },
-    {
-      "method": "UPI",
-      "amount": 598.00,
-      "referenceNo": "UPI-REF-998877"
+      "productId": {{productId}},
+      "qty": 3
     }
   ]
 }
 
 ###
 
-### Hold POS Bill
-# Description: Save a draft/suspended POS bill on hold for later completion
-# Expected: 201 Created with held POS bill
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
+### Cash Bill With Change
+# Description: 500 is handed over for a 300 bill
+# Expected: 201 Created; totalAmount 300, payments[0].amount 300 and tenderedAmount 500; the shift's expectedCash rises by 300, not 500
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+# @name cashBill
 POST {{baseUrl}}/pos/bills
-Authorization: Bearer {{adminToken}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 3
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 500
+    }
+  ]
+}
+
+###
+
+@billId = {{cashBill.response.body.id}}
+
+### Unknown Payment Method (refused)
+# Description: Only CASH, UPI, CARD and KHATA_CREDIT exist
+# Expected: 400 Bad Request, "Payment method must be CASH, UPI, CARD or KHATA_CREDIT"
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "payments": [
+    {
+      "method": "LOYALTY",
+      "amount": 100
+    }
+  ]
+}
+
+###
+
+### UPI Above the Total (refused)
+# Description: Only cash can be given change
+# Expected: 400 Bad Request starting "UPI, card and khata amounts (150.00) are more than the bill"
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "payments": [
+    {
+      "method": "UPI",
+      "amount": 150
+    }
+  ]
+}
+
+###
+
+### Walk-in Paying Too Little (refused)
+# Description: Only a saved customer can owe
+# Expected: 400 Bad Request starting "Paid amount (10.00) is less than the bill total"
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 10
+    }
+  ]
+}
+
+###
+
+### Bill With No Items (refused)
+# Description: At least one line
+# Expected: 400 Bad Request
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": []
+}
+
+###
+
+### Part-Paid Bill on Khata
+# Description: The rest goes on the saved customer's khata
+# Expected: 201 Created; dueAmount 200; the customer's currentBalance rises by 200
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme; @customerId
+# @name khataBill
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "customerId": {{customerId}},
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 3
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 100
+    }
+  ]
+}
+
+###
+
+@khataBillId = {{khataBill.response.body.id}}
+
+### Hold a Bill
+# Description: Park a bill; no stock, money or GST number is used
+# Expected: 201 Created with status "HELD" and a billNumber starting "HOLD-"
+# Dependencies: Valid cashierToken with the shift from "Open POS Shift"; @productId costs 100, has stock and no scheme
+# @name heldBill
+POST {{baseUrl}}/pos/bills
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
   "hold": true,
-  "customerName": "Walk-in Customer",
-  "notes": "Customer stepped out for wallet",
   "items": [
     {
-      "productId": 1,
+      "productId": {{productId}},
       "qty": 1
     }
   ]
@@ -176,45 +364,254 @@ Content-Type: application/json
 
 ###
 
-### Complete Held POS Bill
-# Description: Finalize a held POS bill with items and payment details
-# Expected: 200 OK with completed POS bill
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-PUT {{baseUrl}}/pos/bills/2/complete
-Authorization: Bearer {{adminToken}}
+@heldBillId = {{heldBill.response.body.id}}
+
+### Complete the Held Bill
+# Description: The same row gets the next GST number
+# Expected: 200 OK; same id, status "COMPLETED", billNumber one after the khata bill (no gap)
+# Dependencies: The held bill above
+PUT {{baseUrl}}/pos/bills/{{heldBillId}}/complete
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
-  "hold": false,
-  "customerName": "Walk-in Customer",
   "items": [
     {
-      "productId": 1,
-      "qty": 1,
-      "unitPrice": 549.00,
-      "discountAmount": 0
+      "productId": {{productId}},
+      "qty": 1
     }
   ],
   "payments": [
     {
       "method": "CASH",
-      "amount": 549.00
+      "amount": 100
     }
   ]
 }
 
 ###
 
-### Void POS Bill
-# Description: Void a POS bill and reverse inventory/ledger entries
-# Expected: 200 OK with voided POS bill details
-# Dependencies: Valid adminToken (ADMIN, MANAGER, CASHIER)
-POST {{baseUrl}}/pos/bills/1/void
-Authorization: Bearer {{adminToken}}
+### Complete It Twice (refused)
+# Description: Only held bills can be completed
+# Expected: 409 Conflict, "Only HELD bills can be completed"
+# Dependencies: The case above
+PUT {{baseUrl}}/pos/bills/{{heldBillId}}/complete
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 100
+    }
+  ]
+}
+
+###
+
+### Put a Completed Bill on Hold (refused)
+# Description: A paid sale cannot disappear from the day
+# Expected: 409 Conflict starting "A completed bill cannot be put on hold"
+# Dependencies: @billId
+PUT {{baseUrl}}/pos/bills/{{billId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "hold": true,
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 3
+    }
+  ]
+}
+
+###
+
+### Edit a Completed Bill
+# Description: Correct a bill while its shift is open; it is audited as POS_BILL_EDIT
+# Expected: 200 OK; same billNumber, totalAmount 200
+# Dependencies: @billId with its shift open
+PUT {{baseUrl}}/pos/bills/{{billId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 2
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 200
+    }
+  ]
+}
+
+###
+
+### Exchange: Too Many Units in Two Lines (refused)
+# Description: Lines of one product are added up (2 are billed)
+# Expected: 400 Bad Request starting "Return qty (3) exceeds billed qty (2)"
+# Dependencies: @billId after the edit
+POST {{baseUrl}}/pos/bills/{{billId}}/exchange
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "returnItems": [
+    {
+      "productId": {{productId}},
+      "qty": 2
+    },
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ]
+}
+
+###
+
+### Exchange With Cash Back
+# Description: Take 1 of 2 units back
+# Expected: 201 Created; netDifference -100, bill.totalAmount 100, a CASH payment of -100, and tax worked out again
+# Dependencies: @billId after the edit
+POST {{baseUrl}}/pos/bills/{{billId}}/exchange
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "returnItems": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "refundMethod": "CASH"
+}
+
+###
+
+### Refund a Walk-in to Khata (refused)
+# Description: Only a saved customer has a khata
+# Expected: 400 Bad Request, "Only a saved customer can be refunded to khata"
+# Dependencies: @billId (no customer)
+POST {{baseUrl}}/pos/bills/{{billId}}/exchange
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "returnItems": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "refundMethod": "KHATA_CREDIT"
+}
+
+###
+
+### Void the Khata Bill
+# Description: Stock goes back to its batches, the debt is reversed and the cash is given back
+# Expected: 201 Created with status "VOIDED"; the customer's currentBalance drops by 200
+# Dependencies: @khataBillId
+POST {{baseUrl}}/pos/bills/{{khataBillId}}/void
+Authorization: Bearer {{cashierToken}}
 Content-Type: application/json
 
 {
   "reason": "Duplicate billing entry"
+}
+
+###
+
+### Void It Again (refused)
+# Description: A bill is voided once
+# Expected: 409 Conflict, "Bill is already voided"
+# Dependencies: The case above
+POST {{baseUrl}}/pos/bills/{{khataBillId}}/void
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### List Bills
+# Description: Bills of one status
+# Expected: 200 OK with an array
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/bills?status=COMPLETED
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### Get Bill By ID
+# Description: One bill with items and payments
+# Expected: 200 OK with the bill
+# Dependencies: @billId
+GET {{baseUrl}}/pos/bills/{{billId}}
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### Get Unknown Bill
+# Description: An id that does not exist
+# Expected: 404 Not Found
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/bills/2147483000
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### Close the Shift
+# Description: Count the drawer (put the current expectedCash in actualCash)
+# Expected: 201 Created with status "CLOSED" and variance 0
+# Dependencies: @shiftId
+POST {{baseUrl}}/pos/shifts/{{shiftId}}/close
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "actualCash": 2200
+}
+
+###
+
+### Edit After the Shift Closed (refused)
+# Description: The drawer has been counted
+# Expected: 409 Conflict, "The shift of this bill is closed. Use an exchange to correct it."
+# Dependencies: The shift closed above
+PUT {{baseUrl}}/pos/bills/{{billId}}
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "payments": [
+    {
+      "method": "CASH",
+      "amount": 100
+    }
+  ]
 }
 
 ###

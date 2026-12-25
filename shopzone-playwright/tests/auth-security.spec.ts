@@ -1,7 +1,7 @@
 import { test, expect } from '../src/fixtures';
 
 test.describe('Authentication, RBAC & Negative Security Cases @auth', () => {
-  test('registers customer, logs in via UI, and enforces RBAC on protected endpoints', async ({ page, api }) => {
+  test('registers customer, logs in via UI, and enforces RBAC on protected endpoints', async ({ page, api, loginAsCustomerUi }) => {
     const ts = Date.now();
     const email = `pw.auth.${ts}@example.com`;
     const { res: regRes, token: custToken, userId } = await api.registerCustomer('PW Auth User', email);
@@ -34,18 +34,14 @@ test.describe('Authentication, RBAC & Negative Security Cases @auth', () => {
     // Negative: tampered JWT -> 401
     expect((await api.get('/auth/me', `${custToken}tampered`)).status()).toBe(401);
 
-    // Negative: UI admin login rejects customer credentials
-    await page.goto('/admin/login');
+    // Negative: UI POS location login rejects customer credentials
+    await page.goto('/pos/login');
     await page.locator('input[type="email"]').fill(email);
     await page.locator('input[type="password"]').fill('Password@123');
-    await page.getByRole('button', { name: /sign in/i }).click();
+    await page.getByRole('button', { name: /activate location|sign in/i }).click();
     await expect(page.locator('.alert.error')).toBeVisible();
 
-    // Positive: UI customer login works
-    await page.goto('/login');
-    await page.locator('input[type="email"]').fill(email);
-    await page.locator('input[type="password"]').fill('Password@123');
-    await page.getByRole('button', { name: /login|sign in|log in/i }).click();
-    await expect(page).not.toHaveURL(/\/login$/);
+    // Positive: UI customer login works on OOS
+    await loginAsCustomerUi(email, 'Password@123');
   });
 });

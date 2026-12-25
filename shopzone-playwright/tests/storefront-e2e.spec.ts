@@ -42,9 +42,9 @@ test.describe('Storefront E2E: Catalog, Cart, Coupons, Checkout, Invoice Verify 
     const badVerify = await api.get('/invoices/verify/bogus_hash_999');
     expect(badVerify.status()).toBe(404);
 
-    // UI: browse Home & Products
+    // UI: browse Home & Products on OOS
     await loginAsCustomerUi(email, 'Password@123');
-    await page.goto('/products');
+    await page.goto(`${env.storefrontBaseUrl}/products`);
     await expect(page.getByText('Thums Up 1L')).toBeVisible();
 
     // Add item to cart via UI or API & verify in Checkout UI
@@ -63,7 +63,7 @@ test.describe('Storefront E2E: Catalog, Cart, Coupons, Checkout, Invoice Verify 
       custToken,
     );
 
-    await page.goto('/checkout');
+    await page.goto(`${env.storefrontBaseUrl}/checkout`);
     await page.getByPlaceholder('Coupon code').fill(couponCode);
     await page.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByText(`Discount (${couponCode})`)).toBeVisible();

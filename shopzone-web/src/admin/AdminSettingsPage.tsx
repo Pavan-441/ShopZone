@@ -3,22 +3,15 @@ import { useAuth } from '../context/AuthContext';
 import { DEFAULT_ROLE_PERMISSIONS, useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
-import {
-  errorMessage,
-  type FeatureFlags,
-  type RolePermissions,
-  type StaffModuleFlags,
-  type StaffRoleKey,
-  type StoreSettings,
-} from '../core/models';
+import { errorMessage, formatINR, type FeatureFlags, type RolePermissions, type StaffModuleFlags, type StaffRoleKey, type StoreSettings } from '../core/models';
 
 const FEATURE_META: Array<{ key: keyof FeatureFlags; label: string; desc: string }> = [
   { key: 'pos', label: 'POS Billing Terminal', desc: 'Counter billing, cash shifts, split payments & thermal/A4 receipts' },
   { key: 'onlineStore', label: 'Online Storefront', desc: 'Public shopping cart, checkout, and online order tracking' },
   { key: 'b2bMode', label: 'B2B Wholesale Mode', desc: 'Wholesale shop profiles, slab pricing & B2B order channel' },
-  { key: 'khata', label: 'Customer Khata (Baaki)', desc: 'Credit limits, partial settlements, and customer ledgers' },
+  { key: 'khata', label: 'Customer Credit Account', desc: 'Credit limits, partial settlements, and customer ledgers' },
   { key: 'purchases', label: 'Suppliers & Purchases (GRN)', desc: 'Vendor management, POs, purchase bills & supplier payables' },
-  { key: 'returns', label: 'Returns (RMA) & Credit Notes', desc: 'Post-delivery inspection and Khata credit notes' },
+  { key: 'returns', label: 'Returns (RMA) & Credit Notes', desc: 'Post-delivery inspection and store credit notes' },
   { key: 'promos', label: 'Coupons & Scheme Rules', desc: 'Discount coupons and Buy X Get Y / slab promotions' },
   { key: 'analytics', label: 'Copilot, Expiry-Rescue & Statements', desc: 'Reorder Copilot, P&L, GSTR, Balance Sheet & Ledger Book' },
 ];
@@ -66,9 +59,12 @@ export function AdminSettingsPage() {
   const [rolePerms, setRolePerms] = useState<RolePermissions>(DEFAULT_ROLE_PERMISSIONS);
   const [plan, setPlan] = useState<'SILVER' | 'GOLD' | 'PREMIUM'>('PREMIUM');
   const [saving, setSaving] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  const [renewalRef, setRenewalRef] = useState('');
 
   const isStoreAdmin = admin?.role === 'ADMIN';
   const isSuperAdmin = admin?.role === 'ADMIN' && (admin?.storeId ?? 1) === 1;
+  const isRentedStoreAdmin = admin?.role === 'ADMIN' && (admin?.storeId ?? 1) > 1;
 
   useEffect(() => {
     if (settings) {
@@ -127,6 +123,19 @@ export function AdminSettingsPage() {
       toast.error(errorMessage(err));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleRequestRenewal() {
+    setRenewing(true);
+    try {
+      const res = await api.requestRenewal({ days: 30, paymentRef: renewalRef.trim() || undefined });
+      setRenewalRef('');
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setRenewing(false);
     }
   }
 
@@ -201,6 +210,61 @@ export function AdminSettingsPage() {
         </div>
       </section>
 
+      {/* Self-Serve Store Subscription & Billing (for Rented Store Owners) */}
+      {isRentedStoreAdmin && (
+        <section className="card">
+          <div className="card-head wrap">
+            <div>
+              <h3>Your Store Subscription</h3>
+              <span className="subtle">
+                Pay your rent to the platform owner, then request renewal. They renew the store once the payment is
+                confirmed.
+              </span>
+            </div>
+            <span className={`badge ${settings?.rentStatus === 'ACTIVE' ? 'success' : 'danger'}`}>
+              {settings?.rentStatus || 'ACTIVE'}
+            </span>
+          </div>
+          <div className="card-body spread wrap" style={{ gap: 16 }}>
+            <div className="row wrap" style={{ gap: 24 }}>
+              <div>
+                <div className="subtle">Plan Tier</div>
+                <strong style={{ fontSize: '1.05rem' }}>{settings?.subscriptionPlan || plan}</strong>
+              </div>
+              <div>
+                <div className="subtle">Monthly Rent</div>
+                <strong style={{ fontSize: '1.15rem', color: 'var(--navy-900)' }}>
+                  {formatINR(settings?.monthlyRent ?? 0)} / month
+                </strong>
+              </div>
+              <div>
+                <div className="subtle">Expires On</div>
+                <strong>
+                  {settings?.planExpiresAt
+                    ? new Date(settings.planExpiresAt).toLocaleDateString()
+                    : 'Active'}
+                </strong>
+              </div>
+            </div>
+            <div className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="renewal-ref">UPI or bank reference (optional)</label>
+                <input
+                  id="renewal-ref"
+                  maxLength={80}
+                  value={renewalRef}
+                  onChange={(e) => setRenewalRef(e.target.value)}
+                  placeholder="e.g. UTR number"
+                />
+              </div>
+              <button type="button" className="btn btn-accent" disabled={renewing} onClick={handleRequestRenewal}>
+                {renewing ? 'Sending...' : 'Request renewal (+30 days)'}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Store Admin — Staff & Role Module Permissions (Your Location) */}
       {isStoreAdmin && (
         <section className="card">
@@ -231,7 +295,7 @@ export function AdminSettingsPage() {
                     { key: 'inventory', label: 'Stock & Batches' },
                     { key: 'onlineStore', label: 'Online Orders' },
                     { key: 'b2bMode', label: 'B2B Wholesale Mode' },
-                    { key: 'khata', label: 'Customer Khata (Baaki)' },
+                    { key: 'khata', label: 'Customer Credit Account' },
                     { key: 'purchases', label: 'Suppliers & Purchases' },
                     { key: 'returns', label: 'Returns (RMA)' },
                     { key: 'promos', label: 'Promos & Schemes' },

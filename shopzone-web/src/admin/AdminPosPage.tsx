@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProductImage } from '../components/ProductImage';
 import { ThermalPrintPortal, ThermalReceipt } from './ThermalReceipt';
+import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
-import { errorMessage, formatINR, type PosBill, type PosCustomerProfile, type PosShift, type Product } from '../core/models';
+import { errorMessage, formatINR, type PosBill, type PosCustomerProfile, type PosQuote, type PosShift, type Product } from '../core/models';
 
 interface CartLine {
   product: Product;
@@ -21,11 +22,31 @@ interface TenderLine {
   referenceNo: string;
 }
 
+interface PosDraftState {
+  lines: CartLine[];
+  heldBillId: number | null;
+  editingBillId: number | null;
+  editingBillNumber: string | null;
+  autoFullSettle: boolean;
+  customerMode: 'walkin' | 'profile';
+  selectedCustomer: PosCustomerProfile | null;
+  customerName: string;
+  customerPhone: string;
+  buyerGstin: string;
+  couponCode: string;
+  couponDiscount: number;
+  appliedCoupon: string | null;
+  payments: TenderLine[];
+}
+
 export function AdminPosPage() {
+  const { admin } = useAuth();
   const { settings } = useSettings();
   const { t } = useLang();
   const toast = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
+  const draftKey = `shopzone_pos_draft_${admin?.storeId ?? 1}_${admin?.email ?? 'staff'}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   const [catalogView, setCatalogView] = useState<'tiles' | 'list'>('tiles');
   const [baakiModalOpen, setBaakiModalOpen] = useState(false);
@@ -48,6 +69,8 @@ export function AdminPosPage() {
   const [results, setResults] = useState<Product[]>([]);
   const [lines, setLines] = useState<CartLine[]>([]);
   const [heldBillId, setHeldBillId] = useState<number | null>(null);
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [recentQuery, setRecentQuery] = useState('');
   const [editingBillId, setEditingBillId] = useState<number | null>(null);
   const [editingBillNumber, setEditingBillNumber] = useState<string | null>(null);
   const [autoFullSettle, setAutoFullSettle] = useState(true);
@@ -58,6 +81,7 @@ export function AdminPosPage() {
   const [custQuery, setCustQuery] = useState('');
   const [custResults, setCustResults] = useState<PosCustomerProfile[]>([]);
   const [custModalOpen, setCustModalOpen] = useState(false);
+  const [editingCustId, setEditingCustId] = useState<number | null>(null);
   const [savingCust, setSavingCust] = useState(false);
   const [custForm, setCustForm] = useState({
     businessName: '',
@@ -68,7 +92,6 @@ export function AdminPosPage() {
     address: '',
     stateCode: '36',
     isWholesale: false,
-    creditLimit: '0',
   });
 
   const [customerName, setCustomerName] = useState('');
@@ -77,12 +100,108 @@ export function AdminPosPage() {
   const [couponCode, setCouponCode] = useState('');
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  // Scheme or clearance discount per bill line, from the API's quote, so the screen shows what will be charged.
+  const [offers, setOffers] = useState<PosQuote['lines']>([]);
 
   const [payments, setPayments] = useState<TenderLine[]>([{ method: 'CASH', amount: '', referenceNo: '' }]);
   const [submitting, setSubmitting] = useState(false);
 
   const [bills, setBills] = useState<PosBill[]>([]);
   const [receiptBill, setReceiptBill] = useState<PosBill | null>(null);
+
+  // Restore in-progress POS cart/bill across browser refreshes (scoped per store & admin)
+  useEffect(() => {
+    hydratedDraftKeyRef.current = null;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<PosDraftState>;
+        if (Array.isArray(saved.lines)) setLines(saved.lines);
+        if (saved.heldBillId !== undefined) setHeldBillId(saved.heldBillId ?? null);
+        if (saved.editingBillId !== undefined) setEditingBillId(saved.editingBillId ?? null);
+        if (saved.editingBillNumber !== undefined) setEditingBillNumber(saved.editingBillNumber ?? null);
+        if (typeof saved.autoFullSettle === 'boolean') setAutoFullSettle(saved.autoFullSettle);
+        if (saved.customerMode === 'walkin' || saved.customerMode === 'profile') setCustomerMode(saved.customerMode);
+        if (saved.selectedCustomer !== undefined) setSelectedCustomer(saved.selectedCustomer ?? null);
+        if (typeof saved.customerName === 'string') setCustomerName(saved.customerName);
+        if (typeof saved.customerPhone === 'string') setCustomerPhone(saved.customerPhone);
+        if (typeof saved.buyerGstin === 'string') setBuyerGstin(saved.buyerGstin);
+        if (typeof saved.couponCode === 'string') setCouponCode(saved.couponCode);
+        if (typeof saved.couponDiscount === 'number') setCouponDiscount(saved.couponDiscount);
+        if (saved.appliedCoupon !== undefined) setAppliedCoupon(saved.appliedCoupon ?? null);
+        if (Array.isArray(saved.payments) && saved.payments.length > 0) setPayments(saved.payments);
+      }
+    } catch {
+      localStorage.removeItem(draftKey);
+    } finally {
+      hydratedDraftKeyRef.current = draftKey;
+    }
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (hydratedDraftKeyRef.current !== draftKey) return;
+    const isEmpty =
+      lines.length === 0 &&
+      heldBillId === null &&
+      editingBillId === null &&
+      !selectedCustomer &&
+      !customerName &&
+      !customerPhone &&
+      !buyerGstin &&
+      !appliedCoupon;
+    if (isEmpty) {
+      localStorage.removeItem(draftKey);
+      return;
+    }
+    const draft: PosDraftState = {
+      lines,
+      heldBillId,
+      editingBillId,
+      editingBillNumber,
+      autoFullSettle,
+      customerMode,
+      selectedCustomer,
+      customerName,
+      customerPhone,
+      buyerGstin,
+      couponCode,
+      couponDiscount,
+      appliedCoupon,
+      payments,
+    };
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftKey,
+    lines,
+    heldBillId,
+    editingBillId,
+    editingBillNumber,
+    autoFullSettle,
+    customerMode,
+    selectedCustomer,
+    customerName,
+    customerPhone,
+    buyerGstin,
+    couponCode,
+    couponDiscount,
+    appliedCoupon,
+    payments,
+  ]);
+
+  // Item Exchange modal state (post-COMPLETED bill exchange)
+  const [exchangeBill, setExchangeBill] = useState<PosBill | null>(null);
+  const [exchangeReturns, setExchangeReturns] = useState<Record<number, number>>({});
+  const [exchangeNewLines, setExchangeNewLines] = useState<Array<{ product: Product; qty: number; unitPrice: number }>>([]);
+  const [exchangeQuery, setExchangeQuery] = useState('');
+  const [exchangePayMode, setExchangePayMode] = useState<'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT'>('CASH');
+  const [exchangeOfferDiscount, setExchangeOfferDiscount] = useState(0);
+  const [exchangePayAmount, setExchangePayAmount] = useState('');
+  const [exchangeNotes, setExchangeNotes] = useState('');
+  const [savingExchange, setSavingExchange] = useState(false);
 
   async function refresh() {
     try {
@@ -168,20 +287,32 @@ export function AdminPosPage() {
       toast.error('Enter a valid collection amount');
       return;
     }
+    const pendingBaaki = Math.max(0, baakiCustomer.currentBalance);
+    if (pendingBaaki <= 0) {
+      toast.error(`${baakiCustomer.businessName || baakiCustomer.name} has no pending Baaki to collect`);
+      return;
+    }
+    const creditToKhata = Math.min(amt, pendingBaaki);
+    const changeToReturn = Math.round(Math.max(0, amt - pendingBaaki) * 100) / 100;
     setSavingBaaki(true);
     try {
-      const res = await api.adjustCustomerKhata(baakiCustomer.id, {
-        entryType: 'CREDIT',
-        amount: amt,
+      const res = await api.recordKhataReceipt(baakiCustomer.id, {
+        amount: creditToKhata,
         paymentMode: baakiMode,
-        notes: baakiNotes.trim() || 'POS Baaki collection',
+        notes:
+          changeToReturn > 0
+            ? `${baakiNotes.trim() || 'POS Baaki collection'} (Tendered ${formatINR(amt)}, Change ${formatINR(changeToReturn)})`
+            : baakiNotes.trim() || 'POS Baaki collection',
       });
-      toast.success(`Collected ${formatINR(amt)} from ${baakiCustomer.businessName || baakiCustomer.name}`);
+      toast.success(
+        changeToReturn > 0
+          ? `Settled ${formatINR(creditToKhata)} Baaki · Return ${formatINR(changeToReturn)} change`
+          : `Collected ${formatINR(creditToKhata)} from ${baakiCustomer.businessName || baakiCustomer.name}`,
+      );
       if (selectedCustomer && selectedCustomer.id === baakiCustomer.id) {
         setSelectedCustomer({
           ...selectedCustomer,
           currentBalance: res.user.currentBalance,
-          availableCredit: Math.max(0, selectedCustomer.creditLimit - res.user.currentBalance),
         });
       }
       setBaakiModalOpen(false);
@@ -189,6 +320,108 @@ export function AdminPosPage() {
       toast.error(errorMessage(err));
     } finally {
       setSavingBaaki(false);
+    }
+  }
+
+  function openExchangeModal(b: PosBill) {
+    setExchangeBill(b);
+    const initRet: Record<number, number> = {};
+    b.items.forEach((it) => {
+      initRet[it.productId] = 0;
+    });
+    setExchangeReturns(initRet);
+    setExchangeNewLines([]);
+    setExchangeQuery('');
+    setExchangePayMode('CASH');
+    setExchangePayAmount('');
+    setExchangeNotes('');
+  }
+
+  const exchangeReturnCredit = exchangeBill
+    ? Math.round(
+        exchangeBill.items.reduce((sum, it) => {
+          const rq = exchangeReturns[it.productId] ?? 0;
+          const unitRate = it.qty > 0 ? it.lineTotal / it.qty : 0;
+          return sum + rq * unitRate;
+        }, 0) * 100,
+      ) / 100
+    : 0;
+
+  useEffect(() => {
+    if (!exchangeBill || exchangeNewLines.length === 0) {
+      setExchangeOfferDiscount(0);
+      return;
+    }
+    let stale = false;
+    api
+      .quotePosBill({
+        customerId: exchangeBill.customerId ?? undefined,
+        items: exchangeNewLines.map((l) => ({ productId: l.product.id, qty: l.qty, unitPrice: l.unitPrice })),
+      })
+      .then((quote) => {
+        if (!stale) setExchangeOfferDiscount(quote.lines.reduce((sum, l) => sum + l.offerDiscount, 0));
+      })
+      .catch(() => {
+        if (!stale) setExchangeOfferDiscount(0);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [exchangeBill, exchangeNewLines]);
+
+  const exchangeNewTotal =
+    Math.round((exchangeNewLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0) - exchangeOfferDiscount) * 100) / 100;
+
+  const exchangeNetDiff = Math.round((exchangeNewTotal - exchangeReturnCredit) * 100) / 100;
+
+  async function handleConfirmExchange(e: React.FormEvent) {
+    e.preventDefault();
+    if (!exchangeBill) return;
+    const returnItems = Object.entries(exchangeReturns)
+      .filter(([, q]) => q > 0)
+      .map(([pid, qty]) => ({ productId: Number(pid), qty }));
+    if (returnItems.length === 0) {
+      toast.error('Select at least one item to return/exchange');
+      return;
+    }
+
+    const extraDue = Math.max(0, exchangeNetDiff);
+    const payAmt = exchangePayAmount.trim() !== '' ? Number(exchangePayAmount) : extraDue;
+    if (extraDue > 0.01 && exchangePayMode !== 'KHATA_CREDIT' && payAmt + 0.01 < extraDue && !exchangeBill.customerId) {
+      toast.error(`Collect at least ${formatINR(extraDue)} extra for this exchange`);
+      return;
+    }
+
+    setSavingExchange(true);
+    try {
+      const res = await api.exchangePosBill(exchangeBill.id, {
+        returnItems,
+        newItems: exchangeNewLines.map((l) => ({
+          productId: l.product.id,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+        })),
+        payments:
+          extraDue > 0.01 && payAmt > 0
+            ? [{ method: exchangePayMode, amount: payAmt, referenceNo: 'Exchange' }]
+            : undefined,
+        refundMethod: exchangeNetDiff < 0 ? exchangePayMode : undefined,
+        notes: exchangeNotes.trim() || undefined,
+      });
+      toast.success(
+        res.netDifference > 0.01
+          ? `Exchange completed · Extra collected ${formatINR(res.netDifference)}${res.change > 0 ? ` · Change ${formatINR(res.change)}` : ''}`
+          : res.netDifference < -0.01
+            ? `Exchange completed · Give back ${formatINR(Math.abs(res.netDifference))}`
+            : 'Even exchange completed!',
+      );
+      setExchangeBill(null);
+      setReceiptBill(res.bill);
+      await refresh();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSavingExchange(false);
     }
   }
 
@@ -201,7 +434,7 @@ export function AdminPosPage() {
       `Bill No: ${bill.billNumber}`,
       `Total: ${formatINR(bill.totalAmount)}`,
       `Paid: ${formatINR(paid)}`,
-      due > 0 ? `Baaki Due: ${formatINR(due)}` : 'Status: Paid in Full',
+      due > 0 ? `Balance Due: ${formatINR(due)}` : 'Status: Paid in Full',
       'Thank you for shopping with us!',
     ].join('\n');
     const digits = (bill.customerPhone || '').replace(/\D/g, '');
@@ -227,14 +460,81 @@ export function AdminPosPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const grossSubtotal = Number(
-    lines.reduce((s, l) => s + l.unitPrice * l.qty - l.discountAmount, 0).toFixed(2),
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const offerFor = (idx: number) => (offers[idx]?.productId === lines[idx]?.product.id ? offers[idx] : undefined);
+  const lineGrosses = lines.map((l, idx) =>
+    Math.max(0, r2(l.unitPrice * l.qty - l.discountAmount - (offerFor(idx)?.offerDiscount ?? 0))),
   );
-  const netPayable = Math.max(0, Math.round(grossSubtotal - couponDiscount));
+  const grossSubtotal = r2(lineGrosses.reduce((s, g) => s + g, 0));
+  const cappedCoupon = Math.min(Math.max(0, r2(couponDiscount)), grossSubtotal);
+  let remainingCoupon = cappedCoupon;
+  let taxableSubtotal = 0;
+  let totalTax = 0;
+  /** Each line's GST, shown under its rate so it is clear the tax is included (or added). */
+  const lineTaxes: Array<{ rate: number; tax: number; inclusive: boolean }> = [];
+  let rawGrandTotal = 0;
+  lines.forEach((l, idx) => {
+    const baseGross = lineGrosses[idx];
+    const orderShare =
+      cappedCoupon > 0 && grossSubtotal > 0
+        ? idx === lines.length - 1
+          ? r2(remainingCoupon)
+          : r2((baseGross / grossSubtotal) * cappedCoupon)
+        : 0;
+    remainingCoupon = r2(remainingCoupon - orderShare);
+    const netAmount = Math.max(0, r2(baseGross - orderShare));
+    const rate = Math.max(0, l.product.gstRate ?? 0);
+    const inclusive = l.product.taxInclusive ?? true;
+    const taxable = inclusive ? (rate > 0 ? r2(netAmount / (1 + rate / 100)) : netAmount) : netAmount;
+    const tax = inclusive ? r2(netAmount - taxable) : rate > 0 ? r2(taxable * (rate / 100)) : 0;
+    const lineTotal = inclusive ? netAmount : r2(taxable + tax);
+    lineTaxes[idx] = { rate, tax, inclusive };
+    taxableSubtotal = r2(taxableSubtotal + taxable);
+    totalTax = r2(totalTax + tax);
+    rawGrandTotal = r2(rawGrandTotal + lineTotal);
+  });
+  const netPayable = Math.max(0, Math.round(rawGrandTotal));
   const totalPaid = Number(
     payments.reduce((s, p) => s + (Number(p.amount) || 0), 0).toFixed(2),
   );
   const balanceDue = Number((netPayable - totalPaid).toFixed(2));
+
+  function quoteInput() {
+    return {
+      customerId: selectedCustomer?.id,
+      placeOfSupplyStateCode: selectedCustomer?.stateCode || undefined,
+      couponCode: appliedCoupon || undefined,
+      items: lines.map((l) => ({
+        productId: l.product.id,
+        qty: l.qty,
+        unitPrice: l.unitPrice,
+        discountAmount: l.discountAmount,
+        unitMode: l.unitMode ?? ('BASE' as const),
+      })),
+    };
+  }
+
+  useEffect(() => {
+    if (lines.length === 0) {
+      setOffers([]);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const quote = await api.quotePosBill(quoteInput());
+        if (stale) return;
+        setOffers(quote.lines);
+        setCouponDiscount(quote.couponDiscount);
+      } catch {
+        // Shown when the bill is submitted, where the same quote is asked for again.
+      }
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [lines, selectedCustomer, appliedCoupon]);
 
   // Default to 100% settlement whenever total changes unless user manually edits for partial Baaki
   useEffect(() => {
@@ -252,9 +552,15 @@ export function AdminPosPage() {
     qty: number,
     unitMode: 'BASE' | 'SECONDARY' = 'BASE',
     profile: PosCustomerProfile | null = selectedCustomer,
-    _mode: 'walkin' | 'profile' = customerMode,
+    mode: 'walkin' | 'profile' = customerMode,
   ): number {
     const cf = unitMode === 'SECONDARY' && (p.conversionFactor ?? 1) > 1 ? (p.conversionFactor ?? 1) : 1;
+    // Walk-in cash sale (no customer profile): the rate starts at MRP and wholesale prices never apply, even for
+    // bulk quantities. The cashier can still lower the rate on the line.
+    if (!profile && mode === 'walkin') {
+      const perUnit = p.mrp != null && p.mrp > 0 ? p.mrp : p.price;
+      return Math.round(perUnit * cf * 100) / 100;
+    }
     const effectiveUnits = qty * cf;
     const minBulk = p.minB2bQty ?? 1;
     const qualifiesWholesale =
@@ -288,7 +594,7 @@ export function AdminPosPage() {
     e.preventDefault();
     setSavingCust(true);
     try {
-      const created = await api.createPosCustomer({
+      const payload = {
         name: custForm.name,
         businessName: custForm.businessName || undefined,
         phone: custForm.phone,
@@ -297,10 +603,15 @@ export function AdminPosPage() {
         address: custForm.address || undefined,
         stateCode: custForm.stateCode || '36',
         isWholesale: custForm.isWholesale,
-        creditLimit: Number(custForm.creditLimit || 0),
-      });
-      toast.success(`Profile created for ${created.businessName || created.name}`);
+      };
+      const saved = editingCustId
+        ? await api.updatePosCustomer(editingCustId, payload)
+        : await api.createPosCustomer(payload);
+      toast.success(
+        `${editingCustId ? 'Profile updated' : 'Profile created'} for ${saved.businessName || saved.name}`,
+      );
       setCustModalOpen(false);
+      setEditingCustId(null);
       setCustForm({
         businessName: '',
         name: '',
@@ -310,10 +621,9 @@ export function AdminPosPage() {
         address: '',
         stateCode: '36',
         isWholesale: false,
-        creditLimit: '0',
       });
       setCustomerMode('profile');
-      selectCustomerProfile(created);
+      selectCustomerProfile(saved);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -323,7 +633,7 @@ export function AdminPosPage() {
 
   function addProduct(p: Product) {
     if ((p.availableStock ?? 0) <= 0) {
-      toast.error(`${p.name} is out of stock`);
+      toast.error(`${p.name} is out of stock (add stock via Stock & Batches or Purchase)`);
       return;
     }
     setLines((prev) => {
@@ -381,6 +691,7 @@ export function AdminPosPage() {
     setAppliedCoupon(null);
     setCouponDiscount(0);
     setPayments([{ method: 'CASH', amount: '', referenceNo: '' }]);
+    localStorage.removeItem(draftKey);
   }
 
   async function applyCoupon() {
@@ -406,6 +717,22 @@ export function AdminPosPage() {
     }
     if (lines.length === 0) return;
 
+    if (!hold) {
+      // The total on screen must be the one the API will charge before any money is taken for it.
+      try {
+        const quote = await api.quotePosBill(quoteInput());
+        if (quote.totalAmount !== netPayable) {
+          setOffers(quote.lines);
+          setCouponDiscount(quote.couponDiscount);
+          toast.info(`The total is now ${formatINR(quote.totalAmount)}. Check it and press Complete again.`);
+          return;
+        }
+      } catch (err) {
+        toast.error(errorMessage(err));
+        return;
+      }
+    }
+
     const validPayments = payments
       .map((p) => ({
         method: p.method,
@@ -416,6 +743,10 @@ export function AdminPosPage() {
 
     if (!hold && validPayments.length === 0 && !selectedCustomer) {
       validPayments.push({ method: 'CASH', amount: netPayable, referenceNo: undefined });
+    }
+    if (!hold && validPayments.some((p) => p.method === 'KHATA_CREDIT') && !selectedCustomer) {
+      toast.error('Select a Shop / Customer profile to use Khata credit');
+      return;
     }
     if (!hold && totalPaid + 0.01 < netPayable && !selectedCustomer) {
       toast.error('Select a Shop / Customer profile to leave remaining balance as Baaki (Khata)');
@@ -442,8 +773,8 @@ export function AdminPosPage() {
         payments: hold ? undefined : validPayments,
       };
 
-      const saved = editingBillId
-        ? await api.updatePosBill(editingBillId, payload)
+      const saved = editingBillId || (hold && heldBillId)
+        ? await api.updatePosBill(editingBillId ?? heldBillId ?? 0, payload)
         : !hold && heldBillId
           ? await api.completeHeldPosBill(heldBillId, { ...payload, payments: validPayments })
           : await api.createPosBill(payload);
@@ -479,12 +810,21 @@ export function AdminPosPage() {
           price: item.unitPrice,
           availableStock: 999,
         };
-        return { product: prod, qty: item.qty, unitPrice: item.unitPrice, discountAmount: item.discountAmount };
+        return {
+          product: prod,
+          qty: item.qty,
+          unitPrice: item.unitPrice,
+          discountAmount: item.manualDiscount ?? item.discountAmount,
+          unitMode: (item as { unitMode?: 'BASE' | 'SECONDARY' }).unitMode ?? 'BASE',
+        };
       });
       setLines(loadedLines);
       setEditingBillId(b.id);
       setEditingBillNumber(b.billNumber);
       setHeldBillId(null);
+      setCouponCode(b.couponCode ?? '');
+      setAppliedCoupon(b.couponCode ?? null);
+      setCouponDiscount(0);
 
       const matchedCust = b.customerId ? customers.find((c) => c.id === b.customerId) ?? null : null;
       if (matchedCust) {
@@ -520,20 +860,42 @@ export function AdminPosPage() {
 
   async function recallHeldBill(b: PosBill) {
     try {
-      const all = await api.getProducts();
+      const [all, customers] = await Promise.all([
+        api.getProducts(),
+        b.customerId ? api.searchPosCustomers('') : Promise.resolve([]),
+      ]);
       const map = new Map(all.map((p) => [p.id, p]));
-      const recalled: CartLine[] = [];
-      for (const item of b.items) {
+      const recalled: CartLine[] = b.items.map((item) => {
         const prod = map.get(item.productId) ?? {
           id: item.productId,
           name: item.productName,
           price: item.unitPrice,
           availableStock: 999,
         };
-        recalled.push({ product: prod, qty: item.qty, unitPrice: item.unitPrice, discountAmount: item.discountAmount });
-      }
+        return {
+          product: prod,
+          qty: item.qty,
+          unitPrice: item.unitPrice,
+          discountAmount: item.manualDiscount ?? item.discountAmount,
+          unitMode: (item as { unitMode?: 'BASE' | 'SECONDARY' }).unitMode ?? 'BASE',
+        };
+      });
       setLines(recalled);
+      setEditingBillId(null);
+      setEditingBillNumber(null);
       setHeldBillId(b.id);
+      setCouponCode(b.couponCode ?? '');
+      setAppliedCoupon(b.couponCode ?? null);
+      setCouponDiscount(0);
+
+      const matchedCust = b.customerId ? customers.find((c) => c.id === b.customerId) ?? null : null;
+      if (matchedCust) {
+        setCustomerMode('profile');
+        setSelectedCustomer(matchedCust);
+      } else {
+        setCustomerMode('walkin');
+        setSelectedCustomer(null);
+      }
       setCustomerName(b.customerName ?? '');
       setCustomerPhone(b.customerPhone ?? '');
       setBuyerGstin(b.buyerGstin ?? '');
@@ -595,6 +957,9 @@ export function AdminPosPage() {
           <p className="subtle">Shortcuts: <code>F2</code> Search · <code>F8</code> {t('pos.hold')} · <code>F9</code> {t('pos.completePrint')}</p>
         </div>
         <div className="row">
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setRecentOpen(true)}>
+            <i className="fas fa-receipt" /> Recent bills
+          </button>
           {loadingShift ? (
             <span className="subtle">Checking shift...</span>
           ) : shift ? (
@@ -635,7 +1000,7 @@ export function AdminPosPage() {
       )}
 
       <div className="layout-summary no-print">
-        {/* Left: Catalog & Recent Bills */}
+        {/* Left: Catalog */}
         <div className="stack">
           <section className="card">
             <div className="card-head">
@@ -686,7 +1051,7 @@ export function AdminPosPage() {
                       <button
                         key={p.id}
                         type="button"
-                        disabled={out}
+                        aria-disabled={out}
                         onClick={() => addProduct(p)}
                         className="card"
                         style={{
@@ -717,7 +1082,7 @@ export function AdminPosPage() {
                         <div className="strong" style={{ fontSize: '0.86rem', lineHeight: 1.25 }}>{p.name}</div>
                         <div className="spread" style={{ marginTop: 'auto', fontSize: '0.84rem' }}>
                           <strong style={{ color: 'var(--navy-900)' }}>{formatINR(displayPrice)}</strong>
-                          {p.wholesalePrice != null && selectedCustomer?.role !== 'B2B_BUYER' && (
+                          {p.wholesalePrice != null && selectedCustomer != null && selectedCustomer.role !== 'B2B_BUYER' && (
                             <span className="subtle" style={{ fontSize: '0.72rem' }}>W: {formatINR(p.wholesalePrice)}</span>
                           )}
                         </div>
@@ -746,7 +1111,8 @@ export function AdminPosPage() {
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              disabled={(p.availableStock ?? 0) <= 0}
+                              aria-disabled={(p.availableStock ?? 0) <= 0}
+                              style={(p.availableStock ?? 0) <= 0 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                               onClick={() => addProduct(p)}
                             >
                               + Add
@@ -759,40 +1125,6 @@ export function AdminPosPage() {
                 </div>
               )}
             </div>
-          </section>
-
-          <section className="card table-wrap">
-            <div className="card-head"><h3>Recent POS Bills</h3></div>
-            <table className="table">
-              <thead>
-                <tr><th>Bill No.</th><th>Customer</th><th>Status</th><th>Total</th><th>Actions</th></tr>
-              </thead>
-              <tbody>
-                {bills.slice(0, 10).map((b) => (
-                  <tr key={b.id}>
-                    <td><strong>{b.billNumber}</strong></td>
-                    <td>{b.customerName || 'Walk-in'}</td>
-                    <td>
-                      <span className={`badge ${b.status === 'COMPLETED' ? 'success' : b.status === 'HELD' ? 'warning' : 'danger'}`}>
-                        {b.status}
-                      </span>
-                    </td>
-                    <td>{formatINR(b.totalAmount)}</td>
-                    <td>
-                      <div className="row">
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReceiptBill(b)}>Print</button>
-                        {(b.status === 'COMPLETED' || b.status === 'HELD') && (
-                          <button type="button" className="btn btn-outline btn-sm" onClick={() => startEditBill(b)}>Edit</button>
-                        )}
-                        {b.status === 'COMPLETED' && (
-                          <button type="button" className="btn btn-danger btn-sm" onClick={() => voidBill(b)}>Void</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </section>
         </div>
 
@@ -839,7 +1171,24 @@ export function AdminPosPage() {
                 >
                   {t('pos.wholesale')}
                 </button>
-                <button type="button" className="btn btn-accent btn-sm" onClick={() => setCustModalOpen(true)}>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => {
+                    setEditingCustId(null);
+                    setCustForm({
+                      businessName: '',
+                      name: '',
+                      phone: '',
+                      email: '',
+                      gstin: '',
+                      address: '',
+                      stateCode: '36',
+                      isWholesale: false,
+                    });
+                    setCustModalOpen(true);
+                  }}
+                >
                   + New
                 </button>
               </div>
@@ -853,10 +1202,32 @@ export function AdminPosPage() {
                         <span className="badge info">{selectedCustomer.role === 'B2B_BUYER' ? 'Wholesale' : 'Regular'}</span>
                       </div>
                       <div className="subtle">
-                        {selectedCustomer.phone}{selectedCustomer.gstin ? ` · GSTIN ${selectedCustomer.gstin}` : ''} · Khata Avail: {formatINR(selectedCustomer.availableCredit)}
+                        {selectedCustomer.phone}{selectedCustomer.gstin ? ` · GSTIN ${selectedCustomer.gstin}` : ''} · Baaki: {formatINR(selectedCustomer.currentBalance)}
                       </div>
                     </div>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectCustomerProfile(null)}>Change</button>
+                    <div className="row" style={{ gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          setEditingCustId(selectedCustomer.id);
+                          setCustForm({
+                            businessName: selectedCustomer.businessName ?? '',
+                            name: selectedCustomer.name ?? '',
+                            phone: selectedCustomer.phone ?? '',
+                            email: selectedCustomer.email ?? '',
+                            gstin: selectedCustomer.gstin ?? '',
+                            address: selectedCustomer.address ?? '',
+                            stateCode: selectedCustomer.stateCode ?? '36',
+                            isWholesale: selectedCustomer.role === 'B2B_BUYER',
+                          });
+                          setCustModalOpen(true);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectCustomerProfile(null)}>Change</button>
+                    </div>
                   </div>
                 ) : (
                   <div className="stack" style={{ gap: 6 }}>
@@ -894,7 +1265,7 @@ export function AdminPosPage() {
               <p className="muted">Scan or add products from the left to start billing.</p>
             ) : (
               <div className="stack" style={{ gap: 8 }}>
-                {lines.map((l) => (
+                {lines.map((l, lineIdx) => (
                   <div key={l.product.id} className="stack" style={{ borderBottom: '1px solid var(--border)', paddingBottom: 8, gap: 6 }}>
                     <div className="spread" style={{ gap: 8 }}>
                       <div className="strong">{l.product.name}</div>
@@ -912,7 +1283,18 @@ export function AdminPosPage() {
                           value={l.unitPrice}
                           onChange={(e) => updateLinePrice(l.product.id, Number(e.target.value))}
                         />
-                        {l.product.wholesalePrice != null && (
+                        {lineTaxes[lineIdx] && lineTaxes[lineIdx].rate > 0 && (
+                          <span className="subtle" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                            {lineTaxes[lineIdx].inclusive ? 'incl.' : '+'} GST {lineTaxes[lineIdx].rate}%:{' '}
+                            {formatINR(lineTaxes[lineIdx].tax)}
+                          </span>
+                        )}
+                        {(offerFor(lineIdx)?.offerDiscount ?? 0) > 0 && (
+                          <span className="badge success" style={{ fontSize: '0.75rem' }}>
+                            {offerFor(lineIdx)?.offerLabel}: −{formatINR(offerFor(lineIdx)?.offerDiscount ?? 0)}
+                          </span>
+                        )}
+                        {l.product.wholesalePrice != null && selectedCustomer != null && (
                           <span
                             className={
                               l.unitPrice <= l.product.wholesalePrice * (l.unitMode === 'SECONDARY' ? (l.product.conversionFactor ?? 1) : 1)
@@ -977,7 +1359,10 @@ export function AdminPosPage() {
             </div>
 
             <div className="price-rows" style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-              <div className="spread"><span className="muted">Subtotal</span><span>{formatINR(grossSubtotal)}</span></div>
+              <div className="spread"><span className="muted">Taxable</span><span>{formatINR(taxableSubtotal)}</span></div>
+              {totalTax > 0 && (
+                <div className="spread"><span className="muted">GST</span><span>{formatINR(totalTax)}</span></div>
+              )}
               {couponDiscount > 0 && (
                 <div className="spread" style={{ color: 'var(--success)' }}><span>Discount ({appliedCoupon})</span><span>−{formatINR(couponDiscount)}</span></div>
               )}
@@ -1040,7 +1425,7 @@ export function AdminPosPage() {
                     <option value="CASH">CASH</option>
                     <option value="UPI">UPI</option>
                     <option value="CARD">CARD</option>
-                    <option value="KHATA_CREDIT">KHATA</option>
+                    {selectedCustomer && <option value="KHATA_CREDIT">KHATA</option>}
                   </select>
                   <input
                     className="input"
@@ -1180,7 +1565,7 @@ export function AdminPosPage() {
         <div className="backdrop no-print" role="dialog" aria-modal="true">
           <form className="modal" onSubmit={handleCreateCustomer}>
             <div className="card-head">
-              <h2>New Shop / Customer Profile</h2>
+              <h2>{editingCustId ? `Edit Customer #${editingCustId}` : 'New Shop / Customer Profile'}</h2>
               <button type="button" className="icon-btn" onClick={() => setCustModalOpen(false)}><i className="fas fa-xmark" /></button>
             </div>
             <div className="card-body form-grid">
@@ -1225,10 +1610,6 @@ export function AdminPosPage() {
                 <label>State Code</label>
                 <input className="input" maxLength={2} value={custForm.stateCode} onChange={(e) => setCustForm({ ...custForm, stateCode: e.target.value })} />
               </div>
-              <div className="field">
-                <label>Khata Credit Limit (INR)</label>
-                <input className="input" type="number" min="0" value={custForm.creditLimit} onChange={(e) => setCustForm({ ...custForm, creditLimit: e.target.value })} />
-              </div>
               <div className="field span-2">
                 <label>Address (optional)</label>
                 <input className="input" placeholder="Shop address" value={custForm.address} onChange={(e) => setCustForm({ ...custForm, address: e.target.value })} />
@@ -1247,10 +1628,10 @@ export function AdminPosPage() {
       {/* Printable 80mm Thermal / A4 Receipt Modal */}
       {receiptBill && (
         <div className="backdrop" role="dialog" aria-modal="true">
-          <div className={`modal ${receiptMode === 'thermal' ? '' : 'a4-sheet'}`} style={{ maxWidth: receiptMode === 'thermal' ? 380 : 720 }}>
-            <div className="card-head no-print wrap">
+          <div className={`modal ${receiptMode === 'thermal' ? '' : 'a4-sheet'}`} style={{ maxWidth: receiptMode === 'thermal' ? 500 : 760, width: '95vw' }}>
+            <div className="card-head no-print wrap" style={{ gap: 8 }}>
               <h3>{receiptMode === 'thermal' ? '80mm Thermal Receipt' : 'A4 Tax Invoice'}</h3>
-              <div className="row" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className={`btn btn-sm ${receiptMode === 'thermal' ? 'btn-primary' : 'btn-outline'}`}
@@ -1309,22 +1690,23 @@ export function AdminPosPage() {
                 {(receiptBill.customerName || receiptBill.buyerGstin) && (
                   <div style={{ fontSize: '0.9rem' }}>
                     <strong>Billed To:</strong> {receiptBill.customerName || 'Walk-in'}{' '}
-                    {receiptBill.customerPhone ? `(${receiptBill.customerPhone})` : ''}{' '}
                     {receiptBill.buyerGstin ? `· GSTIN: ${receiptBill.buyerGstin}` : ''}
                   </div>
                 )}
                 <table className="table">
                   <thead>
-                    <tr><th>Item</th><th>HSN</th><th>Qty</th><th>Rate</th><th>GST</th><th>Total</th></tr>
+                    <tr><th>S.No</th><th>Item</th><th>HSN</th><th>Qty</th><th>Rate</th><th>GST %</th><th>Tax</th><th>Total</th></tr>
                   </thead>
                   <tbody>
-                    {receiptBill.items.map((item) => (
+                    {receiptBill.items.map((item, idx) => (
                       <tr key={item.id}>
+                        <td>{idx + 1}</td>
                         <td>{item.productName}</td>
                         <td>{item.hsnCode || '—'}</td>
                         <td>{item.qty}</td>
                         <td>{formatINR(item.unitPrice)}</td>
                         <td>{item.gstRate}%</td>
+                        <td>{formatINR(item.taxAmount)}</td>
                         <td><strong>{formatINR(item.lineTotal)}</strong></td>
                       </tr>
                     ))}
@@ -1341,14 +1723,14 @@ export function AdminPosPage() {
                     {receiptBill.sgstAmount > 0 && <div className="spread"><span>SGST</span><span>{formatINR(receiptBill.sgstAmount)}</span></div>}
                     {receiptBill.igstAmount > 0 && <div className="spread"><span>IGST</span><span>{formatINR(receiptBill.igstAmount)}</span></div>}
                     <div className="spread price-total"><span>Grand Total</span><span>{formatINR(receiptBill.totalAmount)}</span></div>
-                    {(receiptBill.paidAmount ?? 0) > 0 && (
-                      <div className="spread"><span>Settled Now</span><span>{formatINR(receiptBill.paidAmount ?? 0)}</span></div>
-                    )}
-                    {(receiptBill.dueAmount ?? 0) > 0 && (
-                      <div className="spread" style={{ color: 'var(--danger)' }}>
-                        <strong>Baaki (Khata)</strong><strong>{formatINR(receiptBill.dueAmount ?? 0)}</strong>
-                      </div>
-                    )}
+                    <div className="spread">
+                      <span>Settled Now</span>
+                      <span>{formatINR(receiptBill.paidAmount ?? Math.max(0, receiptBill.totalAmount - (receiptBill.dueAmount ?? 0)))}</span>
+                    </div>
+                    <div className="spread" style={{ color: (receiptBill.dueAmount ?? 0) > 0 ? 'var(--danger)' : undefined }}>
+                      <strong>Balance Due</strong>
+                      <strong>{formatINR(receiptBill.dueAmount ?? 0)}</strong>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1373,7 +1755,7 @@ export function AdminPosPage() {
                   <div>
                     <div className="strong">{baakiCustomer.businessName || baakiCustomer.name}</div>
                     <div className="subtle">
-                      {baakiCustomer.phone || 'No phone'} · Current Baaki: <strong>{formatINR(baakiCustomer.currentBalance)}</strong>
+                      {baakiCustomer.phone || 'No phone'} · Current Balance: <strong>{formatINR(baakiCustomer.currentBalance)}</strong>
                     </div>
                   </div>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBaakiCustomer(null)}>Change</button>
@@ -1404,7 +1786,7 @@ export function AdminPosPage() {
                             <span className="subtle">({c.phone || 'no phone'})</span>
                           </span>
                           <span className={`badge ${c.currentBalance > 0 ? 'danger' : 'success'}`}>
-                            Baaki: {formatINR(c.currentBalance)}
+                            Balance: {formatINR(c.currentBalance)}
                           </span>
                         </button>
                       ))}
@@ -1440,6 +1822,36 @@ export function AdminPosPage() {
                 </div>
               </div>
 
+              {baakiCustomer && Number(baakiAmount) > 0 && (
+                <div
+                  className="spread"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius)',
+                    background: Number(baakiAmount) > Math.max(0, baakiCustomer.currentBalance) ? '#ecfdf5' : '#f8fafc',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <span>
+                    {Number(baakiAmount) > Math.max(0, baakiCustomer.currentBalance)
+                      ? 'Extra Money (Change to Return)'
+                      : 'Remaining Balance After Payment'}
+                  </span>
+                  <strong
+                    style={{
+                      color:
+                        Number(baakiAmount) > Math.max(0, baakiCustomer.currentBalance)
+                          ? 'var(--success)'
+                          : 'var(--danger)',
+                    }}
+                  >
+                    {Number(baakiAmount) > Math.max(0, baakiCustomer.currentBalance)
+                      ? formatINR(Number(baakiAmount) - Math.max(0, baakiCustomer.currentBalance))
+                      : formatINR(Math.max(0, baakiCustomer.currentBalance - Number(baakiAmount)))}
+                  </strong>
+                </div>
+              )}
+
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setBaakiModalOpen(false)}>Cancel</button>
                 <button type="submit" className="btn btn-accent" disabled={savingBaaki || !baakiCustomer}>
@@ -1448,6 +1860,285 @@ export function AdminPosPage() {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Item Exchange Modal (for COMPLETED bills without voiding) */}
+      {exchangeBill && (
+        <div className="backdrop no-print" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={handleConfirmExchange} style={{ maxWidth: 680 }}>
+            <div className="card-head">
+              <h2>Exchange Items — {exchangeBill.billNumber}</h2>
+              <button type="button" className="icon-btn" onClick={() => setExchangeBill(null)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body stack" style={{ gap: 14 }}>
+              <div>
+                <div className="strong" style={{ marginBottom: 6 }}>1. Select Returned Items from Original Bill</div>
+                <div className="stack" style={{ gap: 6 }}>
+                  {exchangeBill.items.map((it) => {
+                    const rq = exchangeReturns[it.productId] ?? 0;
+                    const unitRate = it.qty > 0 ? Math.round((it.lineTotal / it.qty) * 100) / 100 : 0;
+                    return (
+                      <div key={it.productId} className="spread" style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
+                        <div>
+                          <div className="strong">{it.productName}</div>
+                          <div className="subtle">Billed: {it.qty} × {formatINR(unitRate)}</div>
+                        </div>
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <span className="subtle">Return Qty:</span>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              setExchangeReturns((prev) => ({ ...prev, [it.productId]: Math.max(0, rq - 1) }))
+                            }
+                          >
+                            -
+                          </button>
+                          <strong style={{ minWidth: 20, textAlign: 'center' }}>{rq}</strong>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              setExchangeReturns((prev) => ({ ...prev, [it.productId]: Math.min(it.qty, rq + 1) }))
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="strong" style={{ marginBottom: 6 }}>2. Add Replacement / Extra Items Taken</div>
+                <input
+                  className="input"
+                  placeholder="Search product to add for exchange..."
+                  value={exchangeQuery}
+                  onChange={(e) => setExchangeQuery(e.target.value)}
+                />
+                {exchangeQuery.trim() && (
+                  <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginTop: 4 }}>
+                    {results
+                      .filter(
+                        (p) =>
+                          (p.availableStock ?? 0) > 0 &&
+                          (p.name.toLowerCase().includes(exchangeQuery.toLowerCase()) ||
+                            (p.sku || '').toLowerCase().includes(exchangeQuery.toLowerCase())),
+                      )
+                      .slice(0, 6)
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="spread"
+                          style={{ width: '100%', padding: '7px 10px', border: 'none', borderBottom: '1px solid var(--border)', background: 'transparent', textAlign: 'left', cursor: 'pointer' }}
+                          onClick={() => {
+                            setExchangeNewLines((prev) => {
+                              const idx = prev.findIndex((x) => x.product.id === p.id);
+                              if (idx >= 0) {
+                                const next = [...prev];
+                                next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
+                                return next;
+                              }
+                              return [...prev, { product: p, qty: 1, unitPrice: p.price }];
+                            });
+                            setExchangeQuery('');
+                          }}
+                        >
+                          <span><strong>{p.name}</strong> <span className="subtle">(Stock: {p.availableStock})</span></span>
+                          <span>{formatINR(p.price)}</span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                {exchangeNewLines.length > 0 && (
+                  <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+                    {exchangeNewLines.map((nl) => (
+                      <div key={nl.product.id} className="spread" style={{ padding: '6px 10px', background: '#f8fafc', borderRadius: 'var(--radius)' }}>
+                        <span><strong>{nl.product.name}</strong> ({formatINR(nl.unitPrice)})</span>
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              setExchangeNewLines((prev) =>
+                                prev
+                                  .map((x) => (x.product.id === nl.product.id ? { ...x, qty: x.qty - 1 } : x))
+                                  .filter((x) => x.qty > 0),
+                              )
+                            }
+                          >
+                            -
+                          </button>
+                          <strong>{nl.qty}</strong>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() =>
+                              setExchangeNewLines((prev) =>
+                                prev.map((x) => (x.product.id === nl.product.id ? { ...x, qty: x.qty + 1 } : x)),
+                              )
+                            }
+                          >
+                            +
+                          </button>
+                          <strong style={{ minWidth: 70, textAlign: 'right' }}>{formatINR(nl.unitPrice * nl.qty)}</strong>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="stack" style={{ gap: 8, padding: 10, background: '#f8fafc', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
+                <div className="spread subtle"><span>Return Credit:</span><strong>{formatINR(exchangeReturnCredit)}</strong></div>
+                <div className="spread subtle"><span>New Items Total:</span><strong>{formatINR(exchangeNewTotal)}</strong></div>
+                <div className="spread">
+                  <strong>
+                    {exchangeNetDiff > 0.01
+                      ? 'Extra Money to Collect'
+                      : exchangeNetDiff < -0.01
+                        ? 'Refund / Credit Due to Customer'
+                        : 'Net Difference (Even Exchange)'}
+                  </strong>
+                  <strong style={{ color: exchangeNetDiff > 0.01 ? 'var(--danger)' : 'var(--success)' }}>
+                    {formatINR(Math.abs(exchangeNetDiff))}
+                  </strong>
+                </div>
+
+                {exchangeNetDiff > 0.01 && (
+                  <div className="form-grid" style={{ marginTop: 6 }}>
+                    <div className="field">
+                      <label>Extra Payment Mode</label>
+                      <select
+                        className="input"
+                        value={exchangePayMode}
+                        onChange={(e) => setExchangePayMode(e.target.value as 'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT')}
+                      >
+                        <option value="CASH">CASH</option>
+                        <option value="UPI">UPI</option>
+                        <option value="CARD">CARD</option>
+                        {exchangeBill.customerId && <option value="KHATA_CREDIT">KHATA (Baaki)</option>}
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label>Amount Collected (INR)</label>
+                      <input
+                        className="input"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder={String(exchangeNetDiff)}
+                        value={exchangePayAmount}
+                        onChange={(e) => setExchangePayAmount(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {exchangeNetDiff < -0.01 && (
+                  <div className="field" style={{ marginTop: 6 }}>
+                    <label>Give the money back by</label>
+                    <select
+                      className="input"
+                      value={exchangePayMode}
+                      onChange={(e) => setExchangePayMode(e.target.value as 'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT')}
+                    >
+                      <option value="CASH">Cash from the drawer</option>
+                      <option value="UPI">UPI</option>
+                      <option value="CARD">Card</option>
+                      {exchangeBill.customerId && <option value="KHATA_CREDIT">Khata</option>}
+                    </select>
+                    <span className="subtle">Anything this bill still has on khata is reduced first.</span>
+                  </div>
+                )}
+
+                <div className="field">
+                  <label>Exchange Notes (optional)</label>
+                  <input className="input" placeholder="e.g. Exchanged size/brand" value={exchangeNotes} onChange={(e) => setExchangeNotes(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setExchangeBill(null)}>Cancel</button>
+                <button type="submit" className="btn btn-accent" disabled={savingExchange}>
+                  {savingExchange && <span className="spinner" />} Complete Exchange &amp; Print
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+      {recentOpen && (
+        <div className="backdrop no-print" role="dialog" aria-modal="true" aria-label="Recent POS bills">
+          <div className="modal" style={{ maxWidth: 860, width: '100%' }}>
+            <div className="card-head">
+              <h2 style={{ margin: 0 }}>Recent POS bills</h2>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setRecentOpen(false)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body stack" style={{ gap: 10 }}>
+              <input
+                className="input"
+                autoFocus
+                placeholder="Search by bill number or customer"
+                value={recentQuery}
+                onChange={(e) => setRecentQuery(e.target.value)}
+              />
+              <div className="table-wrap" style={{ maxHeight: '60vh', overflow: 'auto' }}>
+                <table className="table">
+                  <thead>
+                    <tr><th>Bill No.</th><th>Customer</th><th>Status</th><th>Total</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody>
+                    {bills
+                      .filter((b) => {
+                        const q = recentQuery.trim().toLowerCase();
+                        return !q || b.billNumber.toLowerCase().includes(q) || (b.customerName ?? '').toLowerCase().includes(q);
+                      })
+                      .slice(0, 50)
+                      .map((b) => (
+                        <tr key={b.id}>
+                          <td><strong>{b.billNumber}</strong></td>
+                          <td>{b.customerName || 'Walk-in'}</td>
+                          <td>
+                            <span className={`badge ${b.status === 'COMPLETED' ? 'success' : b.status === 'HELD' ? 'warning' : 'danger'}`}>
+                              {b.status}
+                            </span>
+                          </td>
+                          <td>{formatINR(b.totalAmount)}</td>
+                          <td>
+                            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setRecentOpen(false); setReceiptBill(b); }}>Print</button>
+                              {(b.status === 'HELD' || (b.status === 'COMPLETED' && b.shift?.status === 'OPEN')) && (
+                                <button type="button" className="btn btn-outline btn-sm" onClick={() => { setRecentOpen(false); if (b.status === 'HELD') void recallHeldBill(b); else void startEditBill(b); }}>{b.status === 'HELD' ? 'Recall' : 'Edit'}</button>
+                              )}
+                              {b.status === 'COMPLETED' && (
+                                <>
+                                  <button type="button" className="btn btn-primary btn-sm" onClick={() => { setRecentOpen(false); openExchangeModal(b); }}>Exchange</button>
+                                  <button type="button" className="btn btn-danger btn-sm" onClick={() => voidBill(b)}>Void</button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    {bills.length === 0 && (
+                      <tr><td colSpan={5} className="muted">No POS bills yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

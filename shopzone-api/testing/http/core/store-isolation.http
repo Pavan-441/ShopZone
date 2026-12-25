@@ -712,8 +712,8 @@ Content-Type: application/json
 ### ============================================================
 
 ### H1. Create the store
-# Description: The platform owner creates a store with its first admin
-# Expected: 201 Created; the response names the new store id (use it for @newStoreId below) and the admin email
+# Description: The platform owner creates a store; its owner gets a PIN (no email or password) and the store a location sign-in
+# Expected: 201 Created; the response names the new store id (use it for @newStoreId below)
 # Dependencies: Valid store1AdminToken (platform owner)
 POST {{baseUrl}}/tenants
 Authorization: Bearer {{store1AdminToken}}
@@ -722,24 +722,40 @@ Content-Type: application/json
 {
   "storeName": "Example Mart",
   "ownerName": "Example Owner",
-  "adminEmail": "owner@example-mart.test",
-  "adminPassword": "Tmp-Mart-Owner-1",
+  "ownerPasscode": "482915",
+  "locationEmail": "pos@example-mart.test",
+  "locationPassword": "Tmp-Mart-Counter-1",
   "subscriptionPlan": "GOLD",
   "validDays": 30
 }
 
 ###
 
-### H2. The new store's admin signs in
-# Description: Sign in with the admin created in H1
-# Expected: 200 OK; the token and the response carry the new storeId
+### H2a. Activate a counter of the new store
+# Description: Location sign-in with the credentials from H1
+# Expected: 200 OK with locationToken and the new storeId
 # Dependencies: H1 done
-POST {{baseUrl}}/auth/admin/login
+# @name newStoreLocation
+POST {{baseUrl}}/auth/location/login
 Content-Type: application/json
 
 {
-  "email": "owner@example-mart.test",
-  "password": "Tmp-Mart-Owner-1"
+  "email": "pos@example-mart.test",
+  "password": "Tmp-Mart-Counter-1"
+}
+
+###
+
+### H2. The new store's owner unlocks the counter with their PIN
+# Description: Owner PIN from H1 plus the location token from H2a
+# Expected: 200 OK; the token (@newStoreAdminToken) and the response carry the new storeId
+# Dependencies: H2a done
+POST {{baseUrl}}/auth/staff/passcode
+Content-Type: application/json
+
+{
+  "passcode": "482915",
+  "locationToken": "{{newStoreLocation.response.body.locationToken}}"
 }
 
 ###

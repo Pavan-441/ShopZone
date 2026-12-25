@@ -28,6 +28,7 @@ export function AdminReportsPage() {
   const [ledgerTo, setLedgerTo] = useState('');
   const [ledgerPartyType, setLedgerPartyType] = useState('ALL');
   const [month, setMonth] = useState<string>(currentMonthValue);
+  const [statement, setStatement] = useState<'POS' | 'ONLINE'>('POS');
   const [loadingPnl, setLoadingPnl] = useState(true);
   const [loadingGst, setLoadingGst] = useState(true);
   const [gstr2aJson, setGstr2aJson] = useState('');
@@ -80,18 +81,18 @@ export function AdminReportsPage() {
 
   const generateEwayIrn = async (row: GstReportRow) => {
     if (!row.id) return;
+    const ewayBillNo = window.prompt('E-way bill number from the government portal (12 digits, blank to clear)', row.ewayBillNo ?? '');
+    if (ewayBillNo === null) return;
+    const irn = window.prompt('IRN from the government portal (64 characters, blank to clear)', row.irn ?? '');
+    if (irn === null) return;
     try {
       const source = row.source === 'POS' ? 'POS' : 'ORDER';
-      const res = await api.generateEwayBill(source, row.id);
-      toast.success(
-        res.ewayBillNo
-          ? `IRN & E-Way Bill ${res.ewayBillNo} generated`
-          : `IRN generated (Ack #${res.ackNo})`,
-      );
+      await api.savePortalNumbers(source, row.id, { ewayBillNo: ewayBillNo.trim(), irn: irn.trim() });
+      toast.success('Portal numbers saved');
       const refreshed = await api.getGstReport(month);
       setGst(refreshed);
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to generate IRN / E-Way Bill'));
+      toast.error(errorMessage(err, 'Could not save the numbers'));
     }
   };
 
@@ -132,9 +133,9 @@ export function AdminReportsPage() {
     }
   };
 
-  const exportGstCsv = () => {
-    if (!gst || gst.rows.length === 0) {
-      toast.info('No GST rows available to export for this month.');
+  const exportGstCsv = (rows = gst?.rows ?? [], fileName = `gstr-summary-${gst?.month ?? month}.csv`) => {
+    if (!gst || rows.length === 0) {
+      toast.info('No invoices to export for this month.');
       return;
     }
     const headers = [
@@ -156,7 +157,7 @@ export function AdminReportsPage() {
     };
     const lines = [
       headers.join(','),
-      ...gst.rows.map((r) =>
+      ...rows.map((r) =>
         [
           r.source,
           r.invoiceNumber,
@@ -178,7 +179,7 @@ export function AdminReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `gstr-summary-${gst.month}.csv`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -281,7 +282,7 @@ export function AdminReportsPage() {
               onChange={(e) => setMonth(e.target.value)}
               aria-label="Select GST month"
             />
-            <button type="button" className="btn btn-primary btn-sm" onClick={exportGstCsv} disabled={!gst || gst.rows.length === 0}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => exportGstCsv()} disabled={!gst || gst.rows.length === 0}>
               <i className="fas fa-file-csv" /> Export GSTR CSV
             </button>
           </div>
@@ -354,7 +355,7 @@ export function AdminReportsPage() {
                         </td>
                         <td>
                           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                            {r.id != null && (
+                            {r.id != null && r.source !== 'CREDIT_NOTE' && (
                               <>
                                 <button
                                   type="button"
@@ -368,7 +369,7 @@ export function AdminReportsPage() {
                                   className="btn btn-primary btn-sm"
                                   onClick={() => void generateEwayIrn(r)}
                                 >
-                                  {r.irn ? 'View/Regen IRN' : 'Gen E-Way/IRN'}
+                                  Enter portal numbers
                                 </button>
                               </>
                             )}
@@ -392,6 +393,104 @@ export function AdminReportsPage() {
         </div>
       </section>
 
+      {/* Sales statements: POS and online sales are separate GST series, so each has its own register and totals */}
+      {gst && (
+        <section className="card">
+          <div className="card-head wrap">
+            <div>
+              <h2>Sales Statements</h2>
+              <p className="subtle">
+                POS bills and online invoices are separate series, each with its own register for {gst.month}
+              </p>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <div className="row" role="tablist" aria-label="Sales statement" style={{ gap: 4 }}>
+                {(['POS', 'ONLINE'] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="tab"
+                    aria-selected={statement === s}
+                    className={`btn btn-sm ${statement === s ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setStatement(s)}
+                  >
+                    {s === 'POS' ? 'POS sales' : 'Online sales'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() =>
+                  exportGstCsv(
+                    gst.rows.filter((r) => r.source === statement),
+                    `${statement === 'POS' ? 'pos' : 'online'}-sales-${gst.month}.csv`,
+                  )
+                }
+              >
+                <i className="fas fa-file-csv" /> Export {statement === 'POS' ? 'POS' : 'online'} statement
+              </button>
+            </div>
+          </div>
+          {(() => {
+            const rows = gst.rows.filter((r) => r.source === statement);
+            const sum = (pick: (r: (typeof rows)[number]) => number) =>
+              Math.round(rows.reduce((t, r) => t + pick(r), 0) * 100) / 100;
+            return (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>{statement === 'POS' ? 'Bill no.' : 'Invoice no.'}</th>
+                      <th>Date</th>
+                      <th>Buyer</th>
+                      <th>Taxable</th>
+                      <th>CGST</th>
+                      <th>SGST</th>
+                      <th>IGST</th>
+                      <th>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={`${r.source}-${r.invoiceNumber}`}>
+                        <td><strong>{r.invoiceNumber}</strong></td>
+                        <td>{new Date(r.date).toLocaleDateString('en-IN')}</td>
+                        <td>{r.buyerGstin || 'B2C'}</td>
+                        <td>{formatINR(r.taxableAmount)}</td>
+                        <td>{formatINR(r.cgstAmount)}</td>
+                        <td>{formatINR(r.sgstAmount)}</td>
+                        <td>{formatINR(r.igstAmount)}</td>
+                        <td>{formatINR(r.totalAmount)}</td>
+                      </tr>
+                    ))}
+                    {rows.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="muted">
+                          No {statement === 'POS' ? 'POS bills' : 'online invoices'} in {gst.month}.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {rows.length > 0 && (
+                    <tfoot>
+                      <tr>
+                        <th colSpan={3}>{rows.length} {statement === 'POS' ? 'bills' : 'invoices'}</th>
+                        <th>{formatINR(sum((r) => r.taxableAmount))}</th>
+                        <th>{formatINR(sum((r) => r.cgstAmount))}</th>
+                        <th>{formatINR(sum((r) => r.sgstAmount))}</th>
+                        <th>{formatINR(sum((r) => r.igstAmount))}</th>
+                        <th>{formatINR(sum((r) => r.totalAmount))}</th>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            );
+          })()}
+        </section>
+      )}
+
       {/* Balance Sheet Section */}
       {balanceSheet && (
         <section className="card">
@@ -410,7 +509,7 @@ export function AdminReportsPage() {
               <div className="price-rows">
                 <div className="spread"><span>Cash &amp; Bank Collected</span><strong>{formatINR(balanceSheet.assets.cashAndBank)}</strong></div>
                 <div className="spread"><span>Inventory Stock Value (Cost)</span><strong>{formatINR(balanceSheet.assets.inventoryValuation)}</strong></div>
-                <div className="spread"><span>Customer Receivables (Baaki)</span><strong>{formatINR(balanceSheet.assets.customerReceivables)}</strong></div>
+                <div className="spread"><span>Customer Receivables (Balance Due)</span><strong>{formatINR(balanceSheet.assets.customerReceivables)}</strong></div>
                 <div className="spread price-total"><span>Total Assets</span><span>{formatINR(balanceSheet.assets.totalAssets)}</span></div>
               </div>
             </div>
@@ -432,7 +531,7 @@ export function AdminReportsPage() {
         <div className="card-head wrap">
           <div>
             <h2>Ledger Book &amp; Statements</h2>
-            <p className="subtle">Unified Daybook across Sales, Customer Khata &amp; Supplier Ledgers</p>
+            <p className="subtle">Unified Daybook across Sales, Customer Credit &amp; Supplier Ledgers</p>
           </div>
           <div className="row wrap no-print" style={{ gap: 8 }}>
             <input type="date" className="input" value={ledgerFrom} onChange={(e) => setLedgerFrom(e.target.value)} style={{ width: 150, minHeight: 36 }} />
@@ -440,7 +539,7 @@ export function AdminReportsPage() {
             <select className="input" value={ledgerPartyType} onChange={(e) => setLedgerPartyType(e.target.value)} style={{ width: 150, minHeight: 36 }}>
               <option value="ALL">All Entries</option>
               <option value="SALES">Sales Only</option>
-              <option value="CUSTOMER">Customer Khata</option>
+              <option value="CUSTOMER">Customer Credit</option>
               <option value="SUPPLIER">Supplier Payables</option>
             </select>
           </div>

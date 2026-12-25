@@ -1,4 +1,5 @@
 import { Global, Injectable } from '@nestjs/common';
+import { r2 } from '../common/money';
 
 export interface TaxLineInput {
   productId: number;
@@ -32,8 +33,6 @@ export interface InvoiceTaxSummary {
   isInterState: boolean;
   lines: TaxLineResult[];
 }
-
-const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 @Global()
 @Injectable()

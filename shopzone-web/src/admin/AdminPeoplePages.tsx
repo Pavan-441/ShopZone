@@ -1,34 +1,243 @@
 import { useEffect, useState } from 'react';
+import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
-import type { ContactMessage, UserRecord } from '../core/models';
+import { errorMessage, formatINR, type ContactMessage, type PosCustomerProfile } from '../core/models';
+
+const EMPTY_FORM = {
+  businessName: '',
+  name: '',
+  phone: '',
+  email: '',
+  gstin: '',
+  address: '',
+  stateCode: '36',
+  isWholesale: false,
+};
 
 export function AdminCustomersPage() {
-  const [users, setUsers] = useState<UserRecord[]>([]);
+  const toast = useToast();
+  const [customers, setCustomers] = useState<PosCustomerProfile[]>([]);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState<PosCustomerProfile | 'new' | null>(null);
+  const [form, setForm] = useState({ ...EMPTY_FORM });
+  const [saving, setSaving] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const list = await api.searchPosCustomers('');
+      setCustomers(list);
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to load customers'));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    api.getUsers().then(setUsers).catch(() => {});
+    void load();
   }, []);
+
+  function openNew() {
+    setEditing('new');
+    setForm({ ...EMPTY_FORM });
+  }
+
+  function openEdit(c: PosCustomerProfile) {
+    setEditing(c);
+    setForm({
+      businessName: c.businessName ?? '',
+      name: c.name ?? '',
+      phone: c.phone ?? '',
+      email: c.email ?? '',
+      gstin: c.gstin ?? '',
+      address: c.address ?? '',
+      stateCode: c.stateCode ?? '36',
+      isWholesale: c.role === 'B2B_BUYER',
+    });
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        businessName: form.businessName.trim() || undefined,
+        phone: form.phone.trim(),
+        email: form.email.trim() || undefined,
+        gstin: form.gstin.trim().toUpperCase() || undefined,
+        address: form.address.trim() || undefined,
+        stateCode: form.stateCode.trim() || '36',
+        isWholesale: form.isWholesale,
+      };
+      if (editing === 'new') {
+        await api.createPosCustomer(payload);
+        toast.success('Customer profile created');
+      } else if (editing) {
+        await api.updatePosCustomer(editing.id, payload);
+        toast.success('Customer profile updated');
+      }
+      setEditing(null);
+      await load();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const filtered = customers.filter((c) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      (c.businessName || '').toLowerCase().includes(q) ||
+      (c.phone || '').toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
+      (c.gstin || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="stack">
-      <h1>Customers & Users ({users.length})</h1>
+      <div className="page-head">
+        <div>
+          <h1>Customers &amp; Shop Profiles ({filtered.length})</h1>
+          <p className="subtle">Manage retail customers and B2B wholesale shop profiles used in POS &amp; billing.</p>
+        </div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <input
+            className="input"
+            style={{ width: 240 }}
+            placeholder="Search name, shop, phone, GSTIN..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button type="button" className="btn btn-accent" onClick={openNew}>
+            + Add Customer
+          </button>
+        </div>
+      </div>
+
       <section className="card table-wrap">
-        <table className="table">
-          <thead>
-            <tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th></tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td>#{u.id}</td>
-                <td><strong>{u.name}</strong></td>
-                <td>{u.email}</td>
-                <td><span className="badge info">{u.role || 'CUSTOMER'}</span></td>
+        {loading ? (
+          <div className="card-body subtle">Loading customers...</div>
+        ) : filtered.length === 0 ? (
+          <div className="card-body empty"><p>No customer profiles found.</p></div>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Shop / Customer</th>
+                <th>Phone &amp; Email</th>
+                <th>GSTIN &amp; Address</th>
+                <th>Type</th>
+                <th>Credit / Balance</th>
+                <th>Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filtered.map((c) => (
+                <tr key={c.id}>
+                  <td>#{c.id}</td>
+                  <td>
+                    <div className="strong">{c.businessName || c.name}</div>
+                    {c.businessName && <div className="subtle">{c.name}</div>}
+                  </td>
+                  <td>
+                    <div>{c.phone || '—'}</div>
+                    <div className="subtle">{c.email || '—'}</div>
+                  </td>
+                  <td>
+                    <div>{c.gstin || '—'}</div>
+                    <div className="subtle">{c.address || '—'}</div>
+                  </td>
+                  <td>
+                    <span className={`badge ${c.role === 'B2B_BUYER' ? 'warning' : 'info'}`}>
+                      {c.role === 'B2B_BUYER' ? 'Wholesale B2B' : 'Retail'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="subtle">Balance: {formatINR(c.currentBalance)}</div>
+                  </td>
+                  <td>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => openEdit(c)}>
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </section>
+
+      {editing && (
+        <div className="backdrop" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={save} style={{ maxWidth: 560 }}>
+            <div className="card-head">
+              <h2>{editing === 'new' ? 'Add Customer / Shop Profile' : `Edit Customer #${editing.id}`}</h2>
+              <button type="button" className="icon-btn" onClick={() => setEditing(null)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body form-grid">
+              <div className="field">
+                <label>Customer / Owner Name *</label>
+                <input className="input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Shop / Business Name</label>
+                <input className="input" value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Mobile Number *</label>
+                <input className="input" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Email (optional)</label>
+                <input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>GSTIN {form.isWholesale ? '*' : '(optional)'}</label>
+                <input
+                  className="input"
+                  maxLength={15}
+                  required={form.isWholesale}
+                  value={form.gstin}
+                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                />
+              </div>
+              <div className="field">
+                <label>State Code</label>
+                <input className="input" maxLength={2} value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value })} />
+              </div>
+              <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
+                <input
+                  id="cust-wholesale"
+                  type="checkbox"
+                  checked={form.isWholesale}
+                  onChange={(e) => setForm({ ...form, isWholesale: e.target.checked })}
+                />
+                <label htmlFor="cust-wholesale" style={{ margin: 0 }}>Wholesale / B2B Shop (requires GSTIN)</label>
+              </div>
+              <div className="field span-2">
+                <label>Address (optional)</label>
+                <input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              </div>
+              <div className="span-2 row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+                <button type="submit" className="btn btn-accent" disabled={saving}>
+                  {saving && <span className="spinner" />} Save
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

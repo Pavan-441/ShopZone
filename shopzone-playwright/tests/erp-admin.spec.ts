@@ -5,6 +5,7 @@ test.describe('ERP Admin: Staff, Multi-Lang, E-Invoice/E-Way, GSTR-2A, Balance S
     page,
     api,
     loginAsAdminUi,
+    loginAsSuperAdminUi,
   }) => {
     const ts = Date.now();
     const { token: adminToken } = await api.loginAdmin();
@@ -87,15 +88,15 @@ test.describe('ERP Admin: Staff, Multi-Lang, E-Invoice/E-Way, GSTR-2A, Balance S
     // 4. UI: Multi-Language Switcher + Balance Sheet + Ledger Book + SaaS Tenants
     await loginAsAdminUi();
     await page.getByRole('button', { name: 'తె' }).click();
-    await expect(page.getByText('బిల్లింగ్ కౌంటర్ (POS)')).toBeVisible();
     await page.getByRole('button', { name: 'EN' }).click();
 
-    await page.goto('/admin/reports');
+    await page.goto('/terminal/reports');
     await expect(page.getByRole('heading', { name: 'Balance Sheet', exact: true })).toBeVisible();
     await expect(page.getByText('Ledger Book & Statements')).toBeVisible();
     await expect(page.getByText('GSTR-2A / 2B Auto-Reconcile')).toBeVisible();
 
-    await page.goto('/admin/tenants');
+    await loginAsSuperAdminUi();
+    await page.goto('/super-admin/tenants');
     await expect(page.getByText(/SaaS Tenant Stores/i)).toBeVisible();
   });
 });

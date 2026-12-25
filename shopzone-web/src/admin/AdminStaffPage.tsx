@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PasswordInput } from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
@@ -17,7 +18,7 @@ const MODULE_LIST: Array<{ key: keyof StaffModuleFlags; label: string }> = [
   { key: 'inventory', label: 'Stock & Batches' },
   { key: 'onlineStore', label: 'Online Orders' },
   { key: 'b2bMode', label: 'B2B Mode' },
-  { key: 'khata', label: 'Khata (Baaki)' },
+  { key: 'khata', label: 'Credit Account' },
   { key: 'purchases', label: 'Purchases' },
   { key: 'returns', label: 'Returns' },
   { key: 'promos', label: 'Promos' },
@@ -56,9 +57,12 @@ export function AdminStaffPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null);
+  const [passcodeModalMember, setPasscodeModalMember] = useState<StaffMember | null>(null);
+  const [newPasscode, setNewPasscode] = useState('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: '',
+    passcode: '',
     email: '',
     password: '',
     phone: '',
@@ -89,19 +93,41 @@ export function AdminStaffPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (!form.passcode.trim() && (!form.email.trim() || !form.password)) {
+      toast.error('Enter a 4–8 digit Passcode, or Email & Password');
+      return;
+    }
     setSaving(true);
     try {
       await api.createStaff({
         name: form.name.trim(),
-        email: form.email.trim(),
-        password: form.password,
+        passcode: form.passcode.trim() || undefined,
+        email: form.email.trim() || undefined,
+        password: form.password || undefined,
         phone: form.phone.trim() || undefined,
         role: form.role,
         customRoleId: form.customRoleId ? Number(form.customRoleId) : null,
       });
       toast.success(`Login created for ${form.name.trim()}`);
       setModalOpen(false);
-      setForm({ name: '', email: '', password: '', phone: '', role: 'CASHIER', customRoleId: '' });
+      setForm({ name: '', passcode: '', email: '', password: '', phone: '', role: 'CASHIER', customRoleId: '' });
+      await load();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleResetPasscode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passcodeModalMember) return;
+    setSaving(true);
+    try {
+      await api.updateStaffStatus(passcodeModalMember.id, { passcode: newPasscode.trim() });
+      toast.success(`Passcode updated for ${passcodeModalMember.name}`);
+      setPasscodeModalMember(null);
+      setNewPasscode('');
       await load();
     } catch (err) {
       toast.error(errorMessage(err));
@@ -192,7 +218,7 @@ export function AdminStaffPage() {
       <div className="page-head">
         <div>
           <h1>Staff &amp; Location Roles ({staff.length})</h1>
-          <p className="subtle">Create custom roles for your store, assign employees to roles, and control login access.</p>
+          <p className="subtle">Create custom roles for your store, assign employees to roles, and set 4–8 digit login PINs. Every person needs their own PIN; there is no default.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {isOwner && (
@@ -216,7 +242,7 @@ export function AdminStaffPage() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Email (Login ID)</th>
+                <th>Login (Passcode / Email)</th>
                 <th>Phone</th>
                 <th>Role</th>
                 <th>Custom Role (Location)</th>
@@ -230,7 +256,12 @@ export function AdminStaffPage() {
                 return (
                   <tr key={m.id} style={{ opacity: m.active ? 1 : 0.6 }}>
                     <td><strong>{m.name}</strong></td>
-                    <td>{m.email}</td>
+                    <td>
+                      <div className="row wrap" style={{ gap: 6 }}>
+                        {m.hasPasscode && <span className="badge success">PIN Set</span>}
+                        <span className="subtle">{m.email || 'Passcode only'}</span>
+                      </div>
+                    </td>
                     <td className="subtle">{m.phone || '—'}</td>
                     <td>
                       {canModify && m.email !== admin?.email ? (
@@ -273,13 +304,39 @@ export function AdminStaffPage() {
                     </td>
                     <td>
                       {canModify && m.email !== admin?.email ? (
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${m.active ? 'btn-danger' : 'btn-outline'}`}
-                          onClick={() => toggleActive(m)}
-                        >
-                          {m.active ? 'Disable' : 'Enable'}
-                        </button>
+                        <div className="row" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setPasscodeModalMember(m);
+                              setNewPasscode('');
+                            }}
+                          >
+                            {m.hasPasscode ? 'Reset PIN' : 'Set PIN'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${m.active ? 'btn-danger' : 'btn-outline'}`}
+                            onClick={() => toggleActive(m)}
+                          >
+                            {m.active ? 'Disable' : 'Enable'}
+                          </button>
+                        </div>
+                      ) : m.email === admin?.email && isOwner ? (
+                        <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setPasscodeModalMember(m);
+                              setNewPasscode('');
+                            }}
+                          >
+                            {m.hasPasscode ? 'Reset PIN' : 'Set PIN'}
+                          </button>
+                          <span className="subtle">You</span>
+                        </div>
                       ) : (
                         <span className="subtle">{m.email === admin?.email ? 'You' : 'Owner only'}</span>
                       )}
@@ -379,7 +436,7 @@ export function AdminStaffPage() {
                 <label>Description (optional)</label>
                 <input
                   className="input"
-                  placeholder="e.g. Can handle POS billing, Khata, and Returns"
+                  placeholder="e.g. Can handle POS billing, Credit Account, and Returns"
                   value={roleForm.description}
                   onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
                 />
@@ -460,25 +517,32 @@ export function AdminStaffPage() {
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 />
               </div>
-              <div className="field span-2">
-                <label>Login Email *</label>
+              <div className="field">
+                <label>Employee Passcode (4–8 digits)</label>
+                <PasswordInput
+                  inputMode="numeric"
+                  pattern="\d{4,8}"
+                  maxLength={8}
+                  placeholder="e.g. 1234 (for fast POS login)"
+                  value={form.passcode}
+                  onChange={(e) => setForm({ ...form, passcode: e.target.value.replace(/\D/g, '').slice(0, 8) })}
+                />
+              </div>
+              <div className="field">
+                <label>Login Email (optional if PIN set)</label>
                 <input
                   className="input"
                   type="email"
-                  required
                   placeholder="e.g. raju@shopzone.in"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                 />
               </div>
               <div className="field">
-                <label>Password * (min 6 chars)</label>
-                <input
-                  className="input"
-                  type="password"
-                  required
+                <label>Password (optional if PIN set)</label>
+                <PasswordInput
                   minLength={6}
-                  placeholder="Enter password"
+                  placeholder="Min 6 chars (optional)"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                 />
@@ -515,6 +579,39 @@ export function AdminStaffPage() {
                 <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>
                 <button type="submit" className="btn btn-accent" disabled={saving}>
                   {saving && <span className="spinner" />} Create Login
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+      {passcodeModalMember && (
+        <div className="backdrop" role="dialog" aria-modal="true">
+          <form className="modal" onSubmit={handleResetPasscode} style={{ maxWidth: 400 }}>
+            <div className="card-head">
+              <h2>{passcodeModalMember.hasPasscode ? 'Reset' : 'Set'} Passcode — {passcodeModalMember.name}</h2>
+              <button type="button" className="icon-btn" onClick={() => setPasscodeModalMember(null)}>
+                <i className="fas fa-xmark" />
+              </button>
+            </div>
+            <div className="card-body stack">
+              <div className="field">
+                <label>New Passcode (4–8 digits) *</label>
+                <PasswordInput
+                  inputMode="numeric"
+                  pattern="\d{4,8}"
+                  maxLength={8}
+                  required
+                  placeholder="Enter 4–8 digit PIN"
+                  style={{ fontSize: '1.25rem', letterSpacing: '0.3em', textAlign: 'center' }}
+                  value={newPasscode}
+                  onChange={(e) => setNewPasscode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                />
+              </div>
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => setPasscodeModalMember(null)}>Cancel</button>
+                <button type="submit" className="btn btn-accent" disabled={saving || newPasscode.length < 4}>
+                  {saving && <span className="spinner" />} Save Passcode
                 </button>
               </div>
             </div>

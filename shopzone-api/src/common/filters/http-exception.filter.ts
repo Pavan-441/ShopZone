@@ -59,6 +59,14 @@ export class GlobalHttpExceptionFilter implements ExceptionFilter {
       status = HttpStatus.CONFLICT;
       error = 'Conflict';
       message = 'A record with the same unique value already exists';
+    } else if (
+      exception instanceof Prisma.PrismaClientKnownRequestError &&
+      (exception.code === 'P2000' || exception.code === 'P2020')
+    ) {
+      // A value longer or larger than its column. DTOs normally catch this first with a clearer message.
+      status = HttpStatus.BAD_REQUEST;
+      error = 'Bad Request';
+      message = 'One of the values is too long or too large';
     } else if (exception instanceof Error) {
       this.logger.error(
         `Unhandled error on ${request.method} ${request.url}: ${exception.message}`,

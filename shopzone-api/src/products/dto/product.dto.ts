@@ -1,13 +1,15 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 export class ProductDto {
   @IsString()
   @IsNotEmpty({ message: 'Product name is required' })
+  @MaxLength(255)
   name!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   description?: string;
 
   @Type(() => Number)
@@ -17,26 +19,27 @@ export class ProductDto {
 
   @IsOptional()
   @IsString()
-  imageUrl?: string;
-
-  @IsOptional()
-  @IsString()
+  @MaxLength(255)
   category?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   sku?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   barcode?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(20)
   unit?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(20)
   secondaryUnit?: string;
 
   @IsOptional()
@@ -74,7 +77,14 @@ export class ProductDto {
   initialStock?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  initialCost?: number;
+
+  @IsOptional()
   @IsString()
+  @MaxLength(12)
   hsnCode?: string;
 
   @IsOptional()

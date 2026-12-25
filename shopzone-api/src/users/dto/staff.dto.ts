@@ -8,6 +8,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -23,14 +24,20 @@ export class CreateStaffDto {
   @MaxLength(50, { message: 'Name must be at most 50 characters' })
   name!: string;
 
+  @IsOptional()
   @IsEmail({}, { message: 'Email must be a valid email address' })
-  @IsNotEmpty({ message: 'Email is required' })
-  email!: string;
+  @MaxLength(255)
+  email?: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'Password is required' })
   @MinLength(6, { message: 'Password must be at least 6 characters' })
-  password!: string;
+  password?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4,8}$/, { message: 'Passcode must be 4 to 8 digits' })
+  passcode?: string;
 
   @IsOptional()
   @IsString()
@@ -59,6 +66,11 @@ export class UpdateStaffStatusDto {
   @Type(() => Number)
   @IsInt()
   customRoleId?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4,8}$/, { message: 'Passcode must be 4 to 8 digits' })
+  passcode?: string;
 }
 
 export class CustomRoleDto {

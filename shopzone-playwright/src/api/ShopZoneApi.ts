@@ -42,8 +42,10 @@ export class ShopZoneApi {
     });
   }
 
+  /** The platform's own admin (from the API's .env) can only sign in through the Super Admin route. */
   async loginAdmin(email = env.adminEmail, password = env.adminPassword) {
-    const res = await this.post('/auth/admin/login', { email, password });
+    const route = email === env.adminEmail ? '/auth/super-admin/login' : '/auth/admin/login';
+    const res = await this.post(route, { email, password });
     const body = await res.json();
     return { res, body, token: body.accessToken as string };
   }

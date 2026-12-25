@@ -10,8 +10,17 @@ import { DEFAULT_STORE_ID } from './store-context';
  * - A visitor who is not signed in (the public storefront) names the store with the same header; with no header it is
  *   the first store.
  */
+/**
+ * What a sign-in token may be used for. Only the Super Admin portal sign-in issues `platform`; the same account
+ * unlocking a store counter gets `counter`, which carries no platform rights.
+ */
+export type TokenScope = 'platform' | 'store' | 'counter';
+
+const TOKEN_SCOPES: readonly TokenScope[] = ['platform', 'store', 'counter'];
+
 export interface StoreIdentity {
   readonly role: Role;
+  readonly scope?: TokenScope;
   /** The store this request will work in. */
   readonly storeId?: number;
   /** The store the account itself lives in. Set by the login strategy; `storeId` may later point elsewhere (support). */
@@ -21,11 +30,12 @@ export interface StoreIdentity {
 export function isPlatformAdmin(user: StoreIdentity): boolean {
   return (
     user.role === Role.ADMIN &&
+    user.scope === 'platform' &&
     (user.homeStoreId ?? user.storeId ?? DEFAULT_STORE_ID) === DEFAULT_STORE_ID
   );
 }
 
-const isRole = (value: unknown): value is Role =>
+export const isRole = (value: unknown): value is Role =>
   Object.values<unknown>(Role).includes(value);
 
 /**
@@ -38,12 +48,14 @@ export function identityFromTokenPayload(
   if (typeof payload !== 'object' || payload === null) return undefined;
   const role: unknown = Reflect.get(payload, 'role');
   const storeId: unknown = Reflect.get(payload, 'storeId');
+  const rawScope: unknown = Reflect.get(payload, 'scope');
   if (!isRole(role)) return undefined;
+  const scope = TOKEN_SCOPES.find((s) => s === rawScope);
   const home =
     typeof storeId === 'number' && Number.isInteger(storeId) && storeId > 0
       ? storeId
       : DEFAULT_STORE_ID;
-  return { role, storeId: home, homeStoreId: home };
+  return { role, scope, storeId: home, homeStoreId: home };
 }
 
 /** A positive whole number from an `x-store-id` header, otherwise `undefined`. */

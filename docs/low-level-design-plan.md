@@ -303,7 +303,8 @@ For every line item `(product, batch, qty, channel, buyer)`:
 2. **Expiry-Rescue Clearance Override:**
    - If `batch.isClearance` (or `daysUntilExpiry <= rule.daysLeft`), apply `max(schemeDiscount, clearanceDiscountPct)` and tag item `clearanceApplied = true`.
 3. **Scheme / Slab Evaluation:**
-   - Apply active `scheme_rules` (e.g., `BUY_X_GET_Y` adds free units tracked in stock movement; `QTY_SLAB_DISCOUNT` applies % off).
+   - Apply active `scheme_rules` (`BUY_X_GET_Y`: the free units are among those in the cart or bill, so "buy 2 get 1" charges 2 of 3; `QTY_SLAB_DISCOUNT` applies % off). Offers do not add up: the best one per line wins.
+   - _Decision 2026-12-22:_ khata is a counter-only feature with no credit limit; online orders cannot use it.
 4. **Coupon Evaluation (Order-level):**
    - Validate `active`, date window, `usage_limit`, `min_order_amount`, and `channel`, then distribute discount proportionally across taxable lines so GST is calculated on the post-discount taxable value (GST compliant!).
 5. **GST Split Calculation (`GstCalculatorService`):**

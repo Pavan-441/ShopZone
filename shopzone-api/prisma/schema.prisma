@@ -8,15 +8,19 @@ datasource db {
 }
 
 model User {
-  id        BigInt    @id @default(autoincrement())
-  storeId   BigInt    @default(1) @map("store_id")
-  email     String?   @db.VarChar(255)
-  name      String    @db.VarChar(50)
-  password  String?   @db.VarChar(255)
+  id             BigInt          @id @default(autoincrement())
+  storeId        BigInt          @default(1) @map("store_id")
+  email          String?         @db.VarChar(255)
+  name           String          @db.VarChar(50)
+  password       String?         @db.VarChar(255)
+  passcodeHash   String?         @map("passcode_hash") @db.VarChar(255)
   role           String          @default("CUSTOMER") @db.VarChar(20)
   active         Boolean         @default(true)
-  creditLimit    Float           @default(0) @map("credit_limit")
-  currentBalance Float           @default(0) @map("current_balance")
+  /// Not used: khata has no credit limit any more. The column stays so old values are not destroyed.
+  creditLimit    Decimal         @default(0) @map("credit_limit") @db.Decimal(14, 2)
+  /// Raised when the password changes, which signs out every token issued before it (see auth/jwt.strategy.ts).
+  tokenVersion   Int             @default(0) @map("token_version")
+  currentBalance Decimal         @default(0) @map("current_balance") @db.Decimal(14, 2)
   businessName   String?         @map("business_name") @db.VarChar(150)
   gstin          String?         @db.VarChar(15)
   phone          String?         @db.VarChar(20)
@@ -52,33 +56,34 @@ model CustomRole {
 }
 
 model Product {
-  id             BigInt          @id @default(autoincrement())
-  storeId        BigInt          @default(1) @map("store_id")
-  category       String?         @db.VarChar(255)
-  description    String?         @db.VarChar(255)
-  imageUrl       String?         @map("image_url") @db.VarChar(255)
-  name           String?         @db.VarChar(255)
-  price          Float
-  wholesalePrice Float?          @map("wholesale_price")
-  minB2bQty      Int             @default(1) @map("min_b2b_qty")
-  sku            String?         @db.VarChar(50)
-  barcode        String?         @db.VarChar(64)
-  unit                String          @default("PCS") @db.VarChar(20)
-  secondaryUnit       String?         @map("secondary_unit") @db.VarChar(20)
-  conversionFactor    Int             @default(1) @map("conversion_factor")
-  packSize            Int             @default(1) @map("pack_size")
-  hsnCode             String?         @map("hsn_code") @db.VarChar(12)
-  gstRate             Float           @default(0) @map("gst_rate")
-  taxInclusive        Boolean         @default(true) @map("tax_inclusive")
-  mrp                 Float?
-  reorderLevel        Int             @default(10) @map("reorder_level")
-  trackExpiry         Boolean         @default(false) @map("track_expiry")
-  preferredSupplierId BigInt?         @map("preferred_supplier_id")
-  active              Boolean         @default(true)
-  preferredSupplier   Supplier?       @relation(fields: [preferredSupplierId], references: [id])
+  id                  BigInt              @id @default(autoincrement())
+  storeId             BigInt              @default(1) @map("store_id")
+  category            String?             @db.VarChar(255)
+  description         String?             @db.VarChar(255)
+  imageUrl            String?             @map("image_url") @db.VarChar(255)
+  name                String?             @db.VarChar(255)
+  price               Decimal             @db.Decimal(14, 4)
+  wholesalePrice      Decimal?            @map("wholesale_price") @db.Decimal(14, 4)
+  minB2bQty           Int                 @default(1) @map("min_b2b_qty")
+  sku                 String?             @db.VarChar(50)
+  barcode             String?             @db.VarChar(64)
+  unit                String              @default("PCS") @db.VarChar(20)
+  secondaryUnit       String?             @map("secondary_unit") @db.VarChar(20)
+  conversionFactor    Int                 @default(1) @map("conversion_factor")
+  packSize            Int                 @default(1) @map("pack_size")
+  hsnCode             String?             @map("hsn_code") @db.VarChar(12)
+  gstRate             Decimal             @default(0) @map("gst_rate") @db.Decimal(6, 3)
+  taxInclusive        Boolean             @default(true) @map("tax_inclusive")
+  mrp                 Decimal?            @db.Decimal(14, 4)
+  reorderLevel        Int                 @default(10) @map("reorder_level")
+  trackExpiry         Boolean             @default(false) @map("track_expiry")
+  preferredSupplierId BigInt?             @map("preferred_supplier_id")
+  active              Boolean             @default(true)
+  preferredSupplier   Supplier?           @relation(fields: [preferredSupplierId], references: [id])
   cartItems           CartItem[]
   orderItems          OrderItem[]
   batches             ProductBatch[]
+  image               ProductImage?
   stockMovements      StockMovement[]
   purchaseOrderItems  PurchaseOrderItem[]
   purchaseBillItems   PurchaseBillItem[]
@@ -94,28 +99,29 @@ model Product {
 }
 
 model ProductBatch {
-  id               BigInt                       @id @default(autoincrement())
-  storeId          BigInt                       @default(1) @map("store_id")
-  productId        BigInt                       @map("product_id")
-  batchNumber      String                       @map("batch_number") @db.VarChar(50)
-  mfgDate          DateTime?                    @map("mfg_date") @db.Date
-  expiryDate       DateTime?                    @map("expiry_date") @db.Date
-  rackLocation     String?                      @map("rack_location") @db.VarChar(40)
-  purchaseRate     Float                        @map("purchase_rate")
-  mrp              Float
-  sellingPrice     Float                        @map("selling_price")
-  initialQty       Int                          @map("initial_qty")
-  availableQty     Int                          @map("available_qty")
-  status               String                       @default("ACTIVE") @db.VarChar(20)
-  isClearance          Boolean                      @default(false) @map("is_clearance")
-  clearanceDiscountPct Float                        @default(0) @map("clearance_discount_pct")
-  createdAt            DateTime                     @default(now()) @map("created_at") @db.DateTime(6)
-  product          Product                      @relation(fields: [productId], references: [id])
-  orderAllocations OrderItemBatchAllocation[]
-  stockMovements   StockMovement[]
-  purchaseBillItem PurchaseBillItem[]
-  posBillItems     PosBillItem[]
-  returnItems      ReturnItem[]
+  id                   BigInt                     @id @default(autoincrement())
+  storeId              BigInt                     @default(1) @map("store_id")
+  productId            BigInt                     @map("product_id")
+  batchNumber          String                     @map("batch_number") @db.VarChar(50)
+  mfgDate              DateTime?                  @map("mfg_date") @db.Date
+  expiryDate           DateTime?                  @map("expiry_date") @db.Date
+  rackLocation         String?                    @map("rack_location") @db.VarChar(40)
+  purchaseRate         Decimal                    @map("purchase_rate") @db.Decimal(14, 4)
+  mrp                  Decimal                    @db.Decimal(14, 4)
+  sellingPrice         Decimal                    @map("selling_price") @db.Decimal(14, 4)
+  initialQty           Int                        @map("initial_qty")
+  availableQty         Int                        @map("available_qty")
+  status               String                     @default("ACTIVE") @db.VarChar(20)
+  isClearance          Boolean                    @default(false) @map("is_clearance")
+  clearanceDiscountPct Decimal                    @default(0) @map("clearance_discount_pct") @db.Decimal(6, 3)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.DateTime(6)
+  product              Product                    @relation(fields: [productId], references: [id])
+  orderAllocations     OrderItemBatchAllocation[]
+  stockMovements       StockMovement[]
+  purchaseBillItem     PurchaseBillItem[]
+  posBillItems         PosBillItem[]
+  posAllocations       PosBillItemAllocation[]
+  returnItems          ReturnItem[]
 
   @@unique([productId, batchNumber])
   @@index([productId, status, expiryDate, availableQty])
@@ -162,42 +168,42 @@ model Address {
 }
 
 model Order {
-  id                     BigInt      @id @default(autoincrement())
-  storeId                BigInt      @default(1) @map("store_id")
-  orderNumber            String?     @map("order_number") @db.VarChar(30)
-  channel                String      @default("B2C") @db.VarChar(20)
-  contactPhone           String      @map("contact_phone") @db.VarChar(20)
-  orderDate              DateTime    @default(now()) @map("order_date") @db.DateTime(6)
-  subtotalAmount         Float?      @map("subtotal_amount")
-  discountAmount         Float       @default(0) @map("discount_amount")
-  couponCode             String?     @map("coupon_code") @db.VarChar(40)
-  cgstAmount             Float       @default(0) @map("cgst_amount")
-  sgstAmount             Float       @default(0) @map("sgst_amount")
-  igstAmount             Float       @default(0) @map("igst_amount")
-  roundOff               Float       @default(0) @map("round_off")
-  totalAmount            Float       @map("total_amount")
-  buyerGstin             String?     @map("buyer_gstin") @db.VarChar(15)
-  placeOfSupplyStateCode String      @default("36") @map("place_of_supply_state_code") @db.VarChar(2)
-  verificationHash       String?     @unique @map("verification_hash") @db.VarChar(64)
-  irn                    String?     @db.VarChar(64)
-  ackNo                  String?     @map("ack_no") @db.VarChar(30)
-  ewayBillNo             String?     @map("eway_bill_no") @db.VarChar(30)
-  vehicleNo              String?     @map("vehicle_no") @db.VarChar(20)
-  transportDistanceKm    Int?        @map("transport_distance_km")
-  orderStatus            String      @default("PENDING") @map("order_status") @db.VarChar(255)
+  id                     BigInt          @id @default(autoincrement())
+  storeId                BigInt          @default(1) @map("store_id")
+  orderNumber            String?         @map("order_number") @db.VarChar(30)
+  channel                String          @default("B2C") @db.VarChar(20)
+  contactPhone           String          @map("contact_phone") @db.VarChar(20)
+  orderDate              DateTime        @default(now()) @map("order_date") @db.DateTime(6)
+  subtotalAmount         Decimal?        @map("subtotal_amount") @db.Decimal(14, 2)
+  discountAmount         Decimal         @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  couponCode             String?         @map("coupon_code") @db.VarChar(40)
+  cgstAmount             Decimal         @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount             Decimal         @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount             Decimal         @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  roundOff               Decimal         @default(0) @map("round_off") @db.Decimal(14, 2)
+  totalAmount            Decimal         @map("total_amount") @db.Decimal(14, 2)
+  buyerGstin             String?         @map("buyer_gstin") @db.VarChar(15)
+  placeOfSupplyStateCode String          @default("36") @map("place_of_supply_state_code") @db.VarChar(2)
+  verificationHash       String?         @unique @map("verification_hash") @db.VarChar(64)
+  irn                    String?         @db.VarChar(64)
+  ackNo                  String?         @map("ack_no") @db.VarChar(30)
+  ewayBillNo             String?         @map("eway_bill_no") @db.VarChar(30)
+  vehicleNo              String?         @map("vehicle_no") @db.VarChar(20)
+  transportDistanceKm    Int?            @map("transport_distance_km")
+  orderStatus            String          @default("PENDING") @map("order_status") @db.VarChar(255)
   // Unique so one payment (or UPI reference) can never create two orders, even from simultaneous requests.
   // COD and Khata orders get a generated id; NULLs are allowed to repeat.
-  paymentId              String?     @unique @map("payment_id") @db.VarChar(255)
-  paymentMethod          String      @map("payment_method") @db.VarChar(255)
-  paymentStatus          String      @default("PENDING") @map("payment_status") @db.VarChar(255)
-  razorpayOrderId        String?     @unique @map("razorpay_order_id") @db.VarChar(255)
-  shippingAddress        String      @map("shipping_address") @db.VarChar(500)
-  userId                 BigInt      @map("user_id")
-  cancellationReason     String?     @map("cancellation_reason") @db.VarChar(300)
-  cancelledAt            DateTime?   @map("cancelled_at") @db.DateTime(6)
+  paymentId              String?         @unique @map("payment_id") @db.VarChar(255)
+  paymentMethod          String          @map("payment_method") @db.VarChar(255)
+  paymentStatus          String          @default("PENDING") @map("payment_status") @db.VarChar(255)
+  razorpayOrderId        String?         @unique @map("razorpay_order_id") @db.VarChar(255)
+  shippingAddress        String          @map("shipping_address") @db.VarChar(500)
+  userId                 BigInt          @map("user_id")
+  cancellationReason     String?         @map("cancellation_reason") @db.VarChar(300)
+  cancelledAt            DateTime?       @map("cancelled_at") @db.DateTime(6)
   orderItems             OrderItem[]
   returnRequests         ReturnRequest[]
-  user                   User        @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
+  user                   User            @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKel9kyl84ego2otj2accfd8mr7")
 
   @@unique([storeId, orderNumber])
   @@index([userId], map: "FKel9kyl84ego2otj2accfd8mr7")
@@ -205,22 +211,22 @@ model Order {
 }
 
 model OrderItem {
-  id                BigInt                       @id @default(autoincrement())
-  productImageUrl   String?                      @map("product_image_url") @db.VarChar(255)
-  productName       String                       @map("product_name") @db.VarChar(255)
-  productPrice      Float                        @map("product_price")
-  hsnCode           String?                      @map("hsn_code") @db.VarChar(12)
-  gstRate           Float                        @default(0) @map("gst_rate")
-  taxableAmount     Float?                       @map("taxable_amount")
-  taxAmount         Float                        @default(0) @map("tax_amount")
-  discountAmount    Float                        @default(0) @map("discount_amount")
+  id                BigInt                     @id @default(autoincrement())
+  productImageUrl   String?                    @map("product_image_url") @db.VarChar(255)
+  productName       String                     @map("product_name") @db.VarChar(255)
+  productPrice      Decimal                    @map("product_price") @db.Decimal(14, 4)
+  hsnCode           String?                    @map("hsn_code") @db.VarChar(12)
+  gstRate           Decimal                    @default(0) @map("gst_rate") @db.Decimal(6, 3)
+  taxableAmount     Decimal?                   @map("taxable_amount") @db.Decimal(14, 2)
+  taxAmount         Decimal                    @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  discountAmount    Decimal                    @default(0) @map("discount_amount") @db.Decimal(14, 2)
   quantity          Int
-  subtotal          Float
-  costPriceSnapshot Float?                       @map("cost_price_snapshot")
-  orderId           BigInt                       @map("order_id")
-  productId         BigInt                       @map("product_id")
-  order             Order                        @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKbioxgbv59vetrxe0ejfubep1w")
-  product           Product                      @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKocimc7dtr037rh4ls4l95nlfi")
+  subtotal          Decimal                    @db.Decimal(14, 2)
+  costPriceSnapshot Decimal?                   @map("cost_price_snapshot") @db.Decimal(14, 4)
+  orderId           BigInt                     @map("order_id")
+  productId         BigInt                     @map("product_id")
+  order             Order                      @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "FKbioxgbv59vetrxe0ejfubep1w")
+  product           Product                    @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FKocimc7dtr037rh4ls4l95nlfi")
   batchAllocations  OrderItemBatchAllocation[]
 
   @@index([orderId], map: "FKbioxgbv59vetrxe0ejfubep1w")
@@ -233,7 +239,7 @@ model OrderItemBatchAllocation {
   orderItemId BigInt       @map("order_item_id")
   batchId     BigInt       @map("batch_id")
   quantity    Int
-  unitCost    Float        @map("unit_cost")
+  unitCost    Decimal      @map("unit_cost") @db.Decimal(14, 4)
   orderItem   OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
   batch       ProductBatch @relation(fields: [batchId], references: [id])
 
@@ -286,7 +292,7 @@ model Supplier {
   stateCode        String          @default("36") @map("state_code") @db.VarChar(2)
   address          String?         @db.VarChar(400)
   paymentTermsDays Int             @default(30) @map("payment_terms_days")
-  currentPayable   Float           @default(0) @map("current_payable")
+  currentPayable   Decimal         @default(0) @map("current_payable") @db.Decimal(14, 2)
   active           Boolean         @default(true)
   createdAt        DateTime        @default(now()) @map("created_at") @db.DateTime(6)
   products         Product[]
@@ -304,7 +310,7 @@ model PurchaseOrder {
   status         String              @default("DRAFT") @db.VarChar(20)
   expectedDate   DateTime?           @map("expected_date") @db.Date
   notes          String?             @db.VarChar(300)
-  totalEstimated Float               @default(0) @map("total_estimated")
+  totalEstimated Decimal             @default(0) @map("total_estimated") @db.Decimal(14, 2)
   createdBy      BigInt?             @map("created_by")
   createdAt      DateTime            @default(now()) @map("created_at") @db.DateTime(6)
   supplier       Supplier            @relation(fields: [supplierId], references: [id])
@@ -323,7 +329,7 @@ model PurchaseOrderItem {
   productId       BigInt        @map("product_id")
   orderedQty      Int           @map("ordered_qty")
   receivedQty     Int           @default(0) @map("received_qty")
-  expectedRate    Float         @map("expected_rate")
+  expectedRate    Decimal       @map("expected_rate") @db.Decimal(14, 4)
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   product         Product       @relation(fields: [productId], references: [id])
 
@@ -341,13 +347,13 @@ model PurchaseBill {
   purchaseOrderId BigInt?            @map("purchase_order_id")
   billDate        DateTime           @default(now()) @map("bill_date") @db.DateTime(6)
   dueDate         DateTime?          @map("due_date") @db.Date
-  subtotal        Float              @default(0)
-  cgstAmount      Float              @default(0) @map("cgst_amount")
-  sgstAmount      Float              @default(0) @map("sgst_amount")
-  igstAmount      Float              @default(0) @map("igst_amount")
-  discountAmount  Float              @default(0) @map("discount_amount")
-  totalAmount     Float              @map("total_amount")
-  paidAmount      Float              @default(0) @map("paid_amount")
+  subtotal        Decimal            @default(0) @db.Decimal(14, 2)
+  cgstAmount      Decimal            @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount      Decimal            @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount      Decimal            @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  discountAmount  Decimal            @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  totalAmount     Decimal            @map("total_amount") @db.Decimal(14, 2)
+  paidAmount      Decimal            @default(0) @map("paid_amount") @db.Decimal(14, 2)
   paymentStatus   String             @default("UNPAID") @map("payment_status") @db.VarChar(20)
   createdBy       BigInt?            @map("created_by")
   createdAt       DateTime           @default(now()) @map("created_at") @db.DateTime(6)
@@ -372,12 +378,12 @@ model PurchaseBillItem {
   expiryDate     DateTime?     @map("expiry_date") @db.Date
   qty            Int
   freeQty        Int           @default(0) @map("free_qty")
-  purchaseRate   Float         @map("purchase_rate")
-  mrp            Float
-  sellingPrice   Float         @map("selling_price")
-  gstRate        Float         @default(0) @map("gst_rate")
-  taxAmount      Float         @default(0) @map("tax_amount")
-  lineTotal      Float         @map("line_total")
+  purchaseRate   Decimal       @map("purchase_rate") @db.Decimal(14, 4)
+  mrp            Decimal       @db.Decimal(14, 4)
+  sellingPrice   Decimal       @map("selling_price") @db.Decimal(14, 4)
+  gstRate        Decimal       @default(0) @map("gst_rate") @db.Decimal(6, 3)
+  taxAmount      Decimal       @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  lineTotal      Decimal       @map("line_total") @db.Decimal(14, 2)
   purchaseBill   PurchaseBill  @relation(fields: [purchaseBillId], references: [id], onDelete: Cascade)
   product        Product       @relation(fields: [productId], references: [id])
   batch          ProductBatch? @relation(fields: [batchId], references: [id])
@@ -393,44 +399,70 @@ model PartyLedger {
   partyType     String   @map("party_type") @db.VarChar(20)
   partyId       BigInt   @map("party_id")
   entryType     String   @map("entry_type") @db.VarChar(20)
-  amount        Float
-  balanceAfter  Float    @map("balance_after")
+  amount        Decimal  @db.Decimal(14, 2)
+  balanceAfter  Decimal  @map("balance_after") @db.Decimal(14, 2)
   paymentMode   String?  @map("payment_mode") @db.VarChar(20)
   referenceType String?  @map("reference_type") @db.VarChar(30)
   referenceId   BigInt?  @map("reference_id")
   notes         String?  @db.VarChar(300)
+  /// The open POS shift whose cash drawer this money went into (khata collected at a counter), otherwise null.
+  shiftId       BigInt?  @map("shift_id")
   createdBy     BigInt?  @map("created_by")
   createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(6)
 
+  @@index([shiftId])
   @@index([partyType, partyId, createdAt])
   @@map("party_ledgers")
 }
 
 model StoreSettings {
-  id                    BigInt  @id @default(autoincrement())
-  storeName             String  @default("ShopZone") @map("store_name") @db.VarChar(150)
-  legalName             String  @default("ShopZone Retail Pvt Ltd") @map("legal_name") @db.VarChar(150)
-  gstin                 String? @db.VarChar(15)
-  stateCode             String  @default("36") @map("state_code") @db.VarChar(2)
-  address               String? @db.VarChar(400)
-  phone                 String? @db.VarChar(20)
-  email                 String? @db.VarChar(120)
-  invoicePrefix         String  @default("ORD") @map("invoice_prefix") @db.VarChar(16)
-  posPrefix             String  @default("POS") @map("pos_prefix") @db.VarChar(16)
-  nextInvoiceSeq        Int     @default(1) @map("next_invoice_seq")
-  expiryRescueRulesJson String? @map("expiry_rescue_rules_json") @db.Text
-  tagline               String? @db.VarChar(200)
-  footerNote            String? @map("footer_note") @db.VarChar(300)
-  upiId                 String? @map("upi_id") @db.VarChar(80)
+  id                    BigInt    @id @default(autoincrement())
+  slug                  String?   @unique @db.VarChar(80)
+  storeName             String    @default("ShopZone") @map("store_name") @db.VarChar(150)
+  legalName             String    @default("ShopZone Retail Pvt Ltd") @map("legal_name") @db.VarChar(150)
+  gstin                 String?   @db.VarChar(15)
+  stateCode             String    @default("36") @map("state_code") @db.VarChar(2)
+  address               String?   @db.VarChar(400)
+  phone                 String?   @db.VarChar(20)
+  email                 String?   @db.VarChar(120)
+  invoicePrefix         String    @default("ORD") @map("invoice_prefix") @db.VarChar(16)
+  posPrefix             String    @default("POS") @map("pos_prefix") @db.VarChar(16)
+  nextInvoiceSeq        Int       @default(1) @map("next_invoice_seq")
+  expiryRescueRulesJson String?   @map("expiry_rescue_rules_json") @db.Text
+  tagline               String?   @db.VarChar(200)
+  footerNote            String?   @map("footer_note") @db.VarChar(300)
+  upiId                 String?   @map("upi_id") @db.VarChar(80)
   subscriptionPlan      String    @default("PREMIUM") @map("subscription_plan") @db.VarChar(20)
   featureFlagsJson      String?   @map("feature_flags_json") @db.Text
   rolePermissionsJson   String?   @map("role_permissions_json") @db.Text
+  planPricesJson        String?   @map("plan_prices_json") @db.Text
   ownerName             String?   @map("owner_name") @db.VarChar(120)
-  monthlyRent           Float     @default(0) @map("monthly_rent")
+  monthlyRent           Decimal   @default(0) @map("monthly_rent") @db.Decimal(14, 2)
   planExpiresAt         DateTime? @map("plan_expires_at") @db.DateTime(6)
   rentStatus            String    @default("ACTIVE") @map("rent_status") @db.VarChar(20)
+  locationName          String?   @map("location_name") @db.VarChar(150)
+  locationEmail         String?   @unique @map("location_email") @db.VarChar(120)
+  locationPasswordHash  String?   @map("location_password_hash") @db.VarChar(255)
+  locationAddress       String?   @map("location_address") @db.VarChar(400)
+  /// The location email's own mailbox, so store emails go out from that address. The app password is encrypted
+  /// (see mail/mail-secret.ts) and never returned by the API.
+  smtpHost              String?   @map("smtp_host") @db.VarChar(120)
+  smtpPort              Int?      @map("smtp_port")
+  smtpPasswordEnc       String?   @map("smtp_password_enc") @db.VarChar(512)
 
   @@map("store_settings")
+}
+
+/// An uploaded product picture, kept in its own table so product lists never load the bytes. At most 100 KB
+/// (enforced by the API); `Product.imageUrl` points at `GET /products/:id/image` while one exists.
+model ProductImage {
+  productId BigInt   @id @map("product_id")
+  sizeBytes Int      @map("size_bytes")
+  data      Bytes    @db.MediumBlob
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(6)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_images")
 }
 
 model Coupon {
@@ -438,9 +470,9 @@ model Coupon {
   storeId        BigInt    @default(1) @map("store_id")
   code           String    @db.VarChar(40)
   type           String    @default("PERCENT") @db.VarChar(20)
-  value          Float
-  minOrderAmount Float     @default(0) @map("min_order_amount")
-  maxDiscount    Float?    @map("max_discount")
+  value          Decimal   @db.Decimal(14, 2)
+  minOrderAmount Decimal   @default(0) @map("min_order_amount") @db.Decimal(14, 2)
+  maxDiscount    Decimal?  @map("max_discount") @db.Decimal(14, 2)
   validFrom      DateTime? @map("valid_from") @db.DateTime(6)
   validTo        DateTime? @map("valid_to") @db.DateTime(6)
   usageLimit     Int?      @map("usage_limit")
@@ -461,7 +493,7 @@ model SchemeRule {
   ruleType    String    @default("QTY_SLAB_DISCOUNT") @map("rule_type") @db.VarChar(30)
   minQty      Int       @default(1) @map("min_qty")
   freeQty     Int       @default(0) @map("free_qty")
-  discountPct Float     @default(0) @map("discount_pct")
+  discountPct Decimal   @default(0) @map("discount_pct") @db.Decimal(6, 3)
   channel     String    @default("ALL") @db.VarChar(20)
   validFrom   DateTime? @map("valid_from") @db.DateTime(6)
   validTo     DateTime? @map("valid_to") @db.DateTime(6)
@@ -478,10 +510,10 @@ model PosShift {
   cashierId    BigInt    @map("cashier_id")
   openedAt     DateTime  @default(now()) @map("opened_at") @db.DateTime(6)
   closedAt     DateTime? @map("closed_at") @db.DateTime(6)
-  openingCash  Float     @default(0) @map("opening_cash")
-  expectedCash Float?    @map("expected_cash")
-  actualCash   Float?    @map("actual_cash")
-  variance     Float?
+  openingCash  Decimal   @default(0) @map("opening_cash") @db.Decimal(14, 2)
+  expectedCash Decimal?  @map("expected_cash") @db.Decimal(14, 2)
+  actualCash   Decimal?  @map("actual_cash") @db.Decimal(14, 2)
+  variance     Decimal?  @db.Decimal(14, 2)
   status       String    @default("OPEN") @db.VarChar(20)
   notes        String?   @db.VarChar(300)
   cashier      User      @relation(fields: [cashierId], references: [id])
@@ -492,37 +524,38 @@ model PosShift {
 }
 
 model PosBill {
-  id                     BigInt        @id @default(autoincrement())
-  storeId                BigInt        @default(1) @map("store_id")
-  billNumber             String        @map("bill_number") @db.VarChar(30)
-  shiftId                BigInt        @map("shift_id")
-  customerId             BigInt?       @map("customer_id")
-  customerName           String?       @map("customer_name") @db.VarChar(120)
-  customerPhone          String?       @map("customer_phone") @db.VarChar(20)
-  buyerGstin             String?       @map("buyer_gstin") @db.VarChar(15)
-  placeOfSupplyStateCode String        @default("36") @map("place_of_supply_state_code") @db.VarChar(2)
-  status                 String        @default("COMPLETED") @db.VarChar(20)
-  subtotal               Float         @default(0)
-  discountAmount         Float         @default(0) @map("discount_amount")
-  couponCode             String?       @map("coupon_code") @db.VarChar(40)
-  cgstAmount             Float         @default(0) @map("cgst_amount")
-  sgstAmount             Float         @default(0) @map("sgst_amount")
-  igstAmount             Float         @default(0) @map("igst_amount")
-  roundOff               Float         @default(0) @map("round_off")
-  totalAmount            Float         @default(0) @map("total_amount")
-  paidAmount             Float         @default(0) @map("paid_amount")
-  dueAmount              Float         @default(0) @map("due_amount")
-  totalCost              Float         @default(0) @map("total_cost")
-  verificationHash       String?       @unique @map("verification_hash") @db.VarChar(64)
-  irn                    String?       @db.VarChar(64)
-  ackNo                  String?       @map("ack_no") @db.VarChar(30)
-  ewayBillNo             String?       @map("eway_bill_no") @db.VarChar(30)
-  vehicleNo              String?       @map("vehicle_no") @db.VarChar(20)
-  transportDistanceKm    Int?          @map("transport_distance_km")
-  notes                  String?       @db.VarChar(300)
-  createdAt              DateTime      @default(now()) @map("created_at") @db.DateTime(6)
-  shift                  PosShift      @relation(fields: [shiftId], references: [id])
-  customer               User?         @relation(fields: [customerId], references: [id])
+  id                     BigInt          @id @default(autoincrement())
+  storeId                BigInt          @default(1) @map("store_id")
+  /// A GST number once the bill is COMPLETED; a HELD bill carries a `HOLD-...` placeholder, so holds leave no gaps.
+  billNumber             String          @map("bill_number") @db.VarChar(30)
+  shiftId                BigInt          @map("shift_id")
+  customerId             BigInt?         @map("customer_id")
+  customerName           String?         @map("customer_name") @db.VarChar(120)
+  customerPhone          String?         @map("customer_phone") @db.VarChar(20)
+  buyerGstin             String?         @map("buyer_gstin") @db.VarChar(15)
+  placeOfSupplyStateCode String          @default("36") @map("place_of_supply_state_code") @db.VarChar(2)
+  status                 String          @default("COMPLETED") @db.VarChar(20)
+  subtotal               Decimal         @default(0) @db.Decimal(14, 2)
+  discountAmount         Decimal         @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  couponCode             String?         @map("coupon_code") @db.VarChar(40)
+  cgstAmount             Decimal         @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount             Decimal         @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount             Decimal         @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  roundOff               Decimal         @default(0) @map("round_off") @db.Decimal(14, 2)
+  totalAmount            Decimal         @default(0) @map("total_amount") @db.Decimal(14, 2)
+  paidAmount             Decimal         @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  dueAmount              Decimal         @default(0) @map("due_amount") @db.Decimal(14, 2)
+  totalCost              Decimal         @default(0) @map("total_cost") @db.Decimal(14, 2)
+  verificationHash       String?         @unique @map("verification_hash") @db.VarChar(64)
+  irn                    String?         @db.VarChar(64)
+  ackNo                  String?         @map("ack_no") @db.VarChar(30)
+  ewayBillNo             String?         @map("eway_bill_no") @db.VarChar(30)
+  vehicleNo              String?         @map("vehicle_no") @db.VarChar(20)
+  transportDistanceKm    Int?            @map("transport_distance_km")
+  notes                  String?         @db.VarChar(300)
+  createdAt              DateTime        @default(now()) @map("created_at") @db.DateTime(6)
+  shift                  PosShift        @relation(fields: [shiftId], references: [id])
+  customer               User?           @relation(fields: [customerId], references: [id])
   items                  PosBillItem[]
   payments               PosPayment[]
   returnRequests         ReturnRequest[]
@@ -534,40 +567,66 @@ model PosBill {
 }
 
 model PosBillItem {
-  id             BigInt        @id @default(autoincrement())
-  posBillId      BigInt        @map("pos_bill_id")
-  productId      BigInt        @map("product_id")
-  batchId        BigInt?       @map("batch_id")
-  productName    String        @map("product_name") @db.VarChar(255)
-  hsnCode        String?       @map("hsn_code") @db.VarChar(12)
+  id             BigInt                  @id @default(autoincrement())
+  posBillId      BigInt                  @map("pos_bill_id")
+  productId      BigInt                  @map("product_id")
+  batchId        BigInt?                 @map("batch_id")
+  productName    String                  @map("product_name") @db.VarChar(255)
+  hsnCode        String?                 @map("hsn_code") @db.VarChar(12)
   qty            Int
-  mrp            Float?
-  unitPrice      Float         @map("unit_price")
-  discountAmount Float         @default(0) @map("discount_amount")
-  gstRate        Float         @default(0) @map("gst_rate")
-  taxableAmount  Float         @default(0) @map("taxable_amount")
-  taxAmount      Float         @default(0) @map("tax_amount")
-  lineTotal      Float         @map("line_total")
-  unitCost       Float         @default(0) @map("unit_cost")
-  posBill        PosBill       @relation(fields: [posBillId], references: [id], onDelete: Cascade)
-  product        Product       @relation(fields: [productId], references: [id])
-  batch          ProductBatch? @relation(fields: [batchId], references: [id])
+  mrp            Decimal?                @db.Decimal(14, 4)
+  unitPrice      Decimal                 @map("unit_price") @db.Decimal(14, 4)
+  /// Everything taken off the line: the cashier's own discount, a scheme or clearance price, and its share of a coupon.
+  discountAmount Decimal                 @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  /// The part of `discountAmount` the cashier typed, so reopening a bill does not apply schemes and coupons twice.
+  manualDiscount Decimal?                @map("manual_discount") @db.Decimal(14, 2)
+  gstRate        Decimal                 @default(0) @map("gst_rate") @db.Decimal(6, 3)
+  taxableAmount  Decimal                 @default(0) @map("taxable_amount") @db.Decimal(14, 2)
+  taxAmount      Decimal                 @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  lineTotal      Decimal                 @map("line_total") @db.Decimal(14, 2)
+  unitCost       Decimal                 @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  posBill        PosBill                 @relation(fields: [posBillId], references: [id], onDelete: Cascade)
+  product        Product                 @relation(fields: [productId], references: [id])
+  batch          ProductBatch?           @relation(fields: [batchId], references: [id])
+  allocations    PosBillItemAllocation[]
 
   @@index([posBillId])
   @@index([productId])
   @@map("pos_bill_items")
 }
 
+/// Which batches a counter line was taken from, so a void, edit or exchange puts the units back where they came from.
+/// Lines sold before this table existed have no rows; their `batchId` is used instead.
+model PosBillItemAllocation {
+  id            BigInt       @id @default(autoincrement())
+  posBillItemId BigInt       @map("pos_bill_item_id")
+  batchId       BigInt       @map("batch_id")
+  quantity      Int
+  unitCost      Decimal      @map("unit_cost") @db.Decimal(14, 4)
+  posBillItem   PosBillItem  @relation(fields: [posBillItemId], references: [id], onDelete: Cascade)
+  batch         ProductBatch @relation(fields: [batchId], references: [id])
+
+  @@index([posBillItemId])
+  @@index([batchId])
+  @@map("pos_bill_item_allocations")
+}
+
 model PosPayment {
-  id          BigInt   @id @default(autoincrement())
-  posBillId   BigInt   @map("pos_bill_id")
-  method      String   @db.VarChar(20)
-  amount      Float
-  referenceNo String?  @map("reference_no") @db.VarChar(80)
-  paidAt      DateTime @default(now()) @map("paid_at") @db.DateTime(6)
-  posBill     PosBill  @relation(fields: [posBillId], references: [id], onDelete: Cascade)
+  id             BigInt   @id @default(autoincrement())
+  posBillId      BigInt   @map("pos_bill_id")
+  method         String   @db.VarChar(20)
+  /// What was applied to the bill (never more than it costs). Negative when money is given back.
+  amount         Decimal  @db.Decimal(14, 2)
+  /// Cash handed over by the customer; the change given is `tenderedAmount - amount`.
+  tenderedAmount Decimal? @map("tendered_amount") @db.Decimal(14, 2)
+  referenceNo    String?  @map("reference_no") @db.VarChar(80)
+  /// The shift whose drawer the money went into or came out of. Null on payments older than this column.
+  shiftId        BigInt?  @map("shift_id")
+  paidAt         DateTime @default(now()) @map("paid_at") @db.DateTime(6)
+  posBill        PosBill  @relation(fields: [posBillId], references: [id], onDelete: Cascade)
 
   @@index([posBillId])
+  @@index([shiftId])
   @@map("pos_payments")
 }
 
@@ -580,8 +639,10 @@ model ReturnRequest {
   userId       BigInt       @map("user_id")
   status       String       @default("REQUESTED") @db.VarChar(20)
   reason       String       @db.VarChar(300)
-  resolution   String       @default("REFUND_KHATA") @db.VarChar(30)
-  refundAmount Float        @default(0) @map("refund_amount")
+  resolution   String       @default("REFUND_ORIGINAL") @db.VarChar(30)
+  refundAmount Decimal      @default(0) @map("refund_amount") @db.Decimal(14, 2)
+  /// NONE, PENDING (approved, money still owed to the customer) or DONE.
+  refundStatus String       @default("NONE") @map("refund_status") @db.VarChar(20)
   creditNoteNo String?      @map("credit_note_no") @db.VarChar(30)
   reviewedBy   BigInt?      @map("reviewed_by")
   createdAt    DateTime     @default(now()) @map("created_at") @db.DateTime(6)
@@ -592,6 +653,7 @@ model ReturnRequest {
   items        ReturnItem[]
 
   @@unique([storeId, returnNumber])
+  @@unique([storeId, creditNoteNo])
   @@index([userId])
   @@index([orderId])
   @@index([posBillId])
@@ -605,7 +667,7 @@ model ReturnItem {
   batchId          BigInt?       @map("batch_id")
   qty              Int
   condition        String        @default("SEALED_RESELLABLE") @db.VarChar(30)
-  refundLineAmount Float         @default(0) @map("refund_line_amount")
+  refundLineAmount Decimal       @default(0) @map("refund_line_amount") @db.Decimal(14, 2)
   returnRequest    ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
   product          Product       @relation(fields: [productId], references: [id])
   batch            ProductBatch? @relation(fields: [batchId], references: [id])
@@ -642,4 +704,39 @@ model AuditLog {
 
   @@index([entityType, createdAt])
   @@map("audit_logs")
+}
+
+/// The last number handed out for each kind of document in each store (POS bills, returns, credit notes). Incremented
+/// inside the transaction that creates the document, so two documents can never get the same number.
+model DocumentCounter {
+  storeId    BigInt @map("store_id")
+  kind       String @db.VarChar(20)
+  lastNumber Int    @map("last_number")
+
+  @@id([storeId, kind])
+  @@map("document_counters")
+}
+
+/// Sign-in lockouts (owner email sign-in, counter PINs). Kept in the database so a restart or a second API instance
+/// does not reset them.
+model AuthLockout {
+  key         String    @id @db.VarChar(191)
+  failures    Int       @default(0)
+  lockedUntil DateTime? @map("locked_until") @db.DateTime(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(6)
+
+  @@map("auth_lockouts")
+}
+
+/// The current password-reset code per account, stored only as an HMAC. `attempts` and `issuedCount` carry over when
+/// a new code is requested within the window, so asking again never resets the wrong-guess count.
+model PasswordResetCode {
+  key         String   @id @db.VarChar(191)
+  codeHash    String   @map("code_hash") @db.Char(64)
+  expiresAt   DateTime @map("expires_at") @db.DateTime(6)
+  attempts    Int      @default(0)
+  issuedCount Int      @default(1) @map("issued_count")
+  windowStart DateTime @map("window_start") @db.DateTime(6)
+
+  @@map("password_reset_codes")
 }

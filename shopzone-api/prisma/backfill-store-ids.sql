@@ -1,10 +1,11 @@
--- Run once, right after `npx prisma db push` adds the new `store_id` columns (they default to 1).
+-- For databases older than the `0_init` migration. Run once, right after the upgrade that adds the `store_id` columns
+-- (they default to 1).
 --
 -- Purchase orders, purchase bills and stock movements did not record which store they belong to. This copies
 -- the store from the row each of them hangs off, so data that already belongs to stores 2, 3 ... stays there
 -- instead of being counted as store 1's.
 --
--- Safe to run more than once. Back up the database first (see the README, "Upgrading an existing database").
+-- Safe to run more than once. Back up the database first (see the README, "Upgrading a database from before the migrations").
 
 UPDATE purchase_orders po
 JOIN suppliers s ON s.id = po.supplier_id

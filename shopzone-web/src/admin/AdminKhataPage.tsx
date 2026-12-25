@@ -18,7 +18,6 @@ export function AdminKhataPage() {
   const [entries, setEntries] = useState<PartyLedgerEntry[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [creditLimitInput, setCreditLimitInput] = useState('');
   const [entryType, setEntryType] = useState<'' | 'CREDIT' | 'DEBIT'>('');
   const [amountInput, setAmountInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
@@ -42,7 +41,6 @@ export function AdminKhataPage() {
 
   async function openCustomer(c: CustomerKhataSummary) {
     setSelected(c);
-    setCreditLimitInput(String(c.creditLimit));
     setEntryType('');
     setAmountInput('');
     setNotesInput('');
@@ -63,26 +61,17 @@ export function AdminKhataPage() {
     if (!selected) return;
     setSaving(true);
     try {
-      const payload: {
-        creditLimit?: number;
-        entryType?: 'CREDIT' | 'DEBIT';
-        amount?: number;
-        notes?: string;
-      } = {};
-      if (creditLimitInput.trim() !== '') {
-        payload.creditLimit = Number(creditLimitInput);
-      }
-      if (entryType && Number(amountInput) > 0) {
-        payload.entryType = entryType;
-        payload.amount = Number(amountInput);
-        if (notesInput.trim()) payload.notes = notesInput.trim();
-      }
-      await api.adjustCustomerKhata(selected.id, payload);
-      toast.success(`Updated Khata for ${selected.name}`);
+      if (!entryType) return;
+      await api.adjustCustomerKhata(selected.id, {
+        entryType,
+        amount: Number(amountInput),
+        notes: notesInput.trim(),
+      });
+      toast.success(`Updated Credit Account for ${selected.name}`);
       await loadList();
       await openCustomer(selected);
     } catch (err) {
-      toast.error(errorMessage(err, 'Failed to update Khata'));
+      toast.error(errorMessage(err, 'Failed to update Credit Account'));
     } finally {
       setSaving(false);
     }
@@ -98,8 +87,8 @@ export function AdminKhataPage() {
     <div className="stack" style={{ gap: 20 }}>
       <div className="page-head">
         <div>
-          <h1>Customer Khata &amp; Credit Limits</h1>
-          <p>Manage B2C/B2B credit limits, inspect customer ledgers, and record manual adjustments.</p>
+          <h1>Customer Khata</h1>
+          <p>What customers owe the shop, their ledgers and manual corrections. Khata is for the shop counter only.</p>
         </div>
         <input
           className="input"
@@ -124,9 +113,7 @@ export function AdminKhataPage() {
                     <tr>
                       <th>Customer</th>
                       <th>Role</th>
-                      <th style={{ textAlign: 'right' }}>Credit Limit</th>
                       <th style={{ textAlign: 'right' }}>Balance</th>
-                      <th style={{ textAlign: 'right' }}>Available</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -138,11 +125,9 @@ export function AdminKhataPage() {
                           <div className="subtle">{c.email}</div>
                         </td>
                         <td>{c.role}</td>
-                        <td style={{ textAlign: 'right' }}>{formatINR(c.creditLimit)}</td>
-                        <td style={{ textAlign: 'right', color: c.currentBalance > 0 ? 'var(--danger)' : 'inherit' }}>
-                          {formatINR(c.currentBalance)}
+                        <td style={{ textAlign: 'right', color: c.currentBalance > 0 ? 'var(--danger)' : c.currentBalance < 0 ? 'var(--success)' : 'inherit' }}>
+                          {c.currentBalance < 0 ? `Adv ${formatINR(Math.abs(c.currentBalance))}` : formatINR(c.currentBalance)}
                         </td>
-                        <td style={{ textAlign: 'right' }}>{formatINR(c.availableCredit)}</td>
                         <td>
                           <button type="button" className="btn btn-outline btn-sm" onClick={() => openCustomer(c)}>
                             Manage
@@ -170,22 +155,11 @@ export function AdminKhataPage() {
             </div>
             <div className="card-body stack" style={{ gap: 16 }}>
               <form className="stack" style={{ gap: 10 }} onSubmit={submitAdjustment}>
-                <div className="field">
-                  <label>Credit Limit (₹)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={creditLimitInput}
-                    onChange={(e) => setCreditLimitInput(e.target.value)}
-                  />
-                </div>
                 <div className="row" style={{ gap: 10 }}>
                   <div className="field grow">
-                    <label>Optional Ledger Adjustment</label>
+                    <label>Correction (Manager/Admin)</label>
                     <select className="input" value={entryType} onChange={(e) => setEntryType(e.target.value as '' | 'CREDIT' | 'DEBIT')}>
-                      <option value="">None (Only update limit)</option>
+                      <option value="">Choose…</option>
                       <option value="CREDIT">CREDIT (Reduce balance)</option>
                       <option value="DEBIT">DEBIT (Increase balance)</option>
                     </select>
@@ -210,14 +184,15 @@ export function AdminKhataPage() {
                     <label>Notes</label>
                     <input
                       className="input"
+                      required
                       placeholder="Reason for adjustment..."
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
                     />
                   </div>
                 )}
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving && <span className="spinner" />} Save Khata Update
+                <button type="submit" className="btn btn-primary" disabled={saving || !entryType}>
+                  {saving && <span className="spinner" />} Save Credit Update
                 </button>
               </form>
 

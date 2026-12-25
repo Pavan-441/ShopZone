@@ -1,145 +1,310 @@
 ### ============================================================
-### RETURNS (RMA) & KHATA CUSTOMER CREDIT
+### RETURNS (RMA) & CUSTOMER KHATA
 ### ============================================================
-### Endpoints for order return requests, admin RMA review, and customer khata ledgers
+### Returns of delivered online orders, and what customers owe at the counter. Khata is for staff only:
+### online customers have no khata routes, and online returns are never credited to khata.
 ### Controller: returns.controller.ts, khata.controller.ts
 ### ============================================================
 
 @baseUrl = http://localhost:8080
 @customerToken = replace-with-customer-jwt
-@adminToken = replace-with-admin-jwt
+@cashierToken = replace-with-cashier-jwt
+@adminToken = replace-with-store-admin-jwt
+@orderId = replace-with-a-delivered-order-id-of-the-customer-with-2-units
+@productId = replace-with-the-product-id-of-that-order
+@khataCustomerId = replace-with-a-customer-id-who-owes-500
 
-### Create Return Request for Order
-# Description: Submit a return request (resolution: REFUND_RAZORPAY | REFUND_KHATA | REPLACEMENT; condition: SEALED_RESELLABLE | DAMAGED | EXPIRED)
-# Expected: 201 Created with return request details
-# Dependencies: Valid customerToken or adminToken
-POST {{baseUrl}}/orders/1/returns
+### Return to Khata (refused)
+# Description: Khata is not for online orders
+# Expected: 400 Bad Request starting "Online orders are refunded to the original payment or replaced"
+# Dependencies: @orderId not paid by khata
+POST {{baseUrl}}/orders/{{orderId}}/returns
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "reason": "Packaging damaged during transit",
-  "resolution": "REFUND_KHATA",
+  "reason": "Seal was broken",
   "items": [
     {
-      "productId": 1,
-      "qty": 1,
-      "batchId": 1,
-      "condition": "DAMAGED"
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ],
+  "resolution": "REFUND_KHATA"
+}
+
+###
+
+### Return More Than Ordered in Two Lines (refused)
+# Description: Lines of one product are added up
+# Expected: 400 Bad Request starting "Return qty (2) exceeds what can still be returned (1 of 2)"
+# Dependencies: @orderId with 2 units
+POST {{baseUrl}}/orders/{{orderId}}/returns
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "x",
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    },
+    {
+      "productId": {{productId}},
+      "qty": 2
     }
   ]
 }
 
 ###
 
-### Get My Return Requests
-# Description: Retrieve all return requests submitted by the authenticated customer
-# Expected: 200 OK with array of customer return requests
+### Request a Return
+# Description: Return both units; the refund defaults to the original payment
+# Expected: 201 Created; status "REQUESTED", resolution "REFUND_ORIGINAL", refundAmount equal to what the line cost
+# Dependencies: @orderId
+# @name ret
+POST {{baseUrl}}/orders/{{orderId}}/returns
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Seal was broken",
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 2
+    }
+  ]
+}
+
+###
+
+@returnId = {{ret.response.body.id}}
+
+### Return the Same Units Again (refused)
+# Description: Units in an open return cannot be returned twice
+# Expected: 400 Bad Request with "(0 of 2)"
+# Dependencies: The return above
+POST {{baseUrl}}/orders/{{orderId}}/returns
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{
+  "reason": "Seal was broken",
+  "items": [
+    {
+      "productId": {{productId}},
+      "qty": 1
+    }
+  ]
+}
+
+###
+
+### My Returns
+# Description: The customer's own returns
+# Expected: 200 OK with an array
 # Dependencies: Valid customerToken
 GET {{baseUrl}}/returns/my
 Authorization: Bearer {{customerToken}}
 
 ###
 
-### List All Return Requests
-# Description: Retrieve all customer return requests across orders
-# Expected: 200 OK with array of return requests
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
-GET {{baseUrl}}/returns
-Authorization: Bearer {{adminToken}}
-
-###
-
-### List Return Requests (Filtered)
-# Description: Retrieve return requests filtered by status
-# Expected: 200 OK with filtered array of return requests
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
+### All Returns
+# Description: Returns of the store by status
+# Expected: 200 OK with an array
+# Dependencies: Valid adminToken
 GET {{baseUrl}}/returns?status=REQUESTED
 Authorization: Bearer {{adminToken}}
 
 ###
 
-### Review Return Request
-# Description: Approve, complete, or reject a return request (status: APPROVED | COMPLETED | REJECTED)
-# Expected: 200 OK with updated return request and refund/stock action
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
-PUT {{baseUrl}}/returns/1/review
-Authorization: Bearer {{adminToken}}
+### Review as a Customer (refused)
+# Description: Only staff review
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+PUT {{baseUrl}}/returns/{{returnId}}/review
+Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "status": "APPROVED",
-  "resolution": "REFUND_KHATA",
-  "items": [
-    {
-      "id": 1,
-      "productId": 1,
-      "condition": "SEALED_RESELLABLE"
-    }
-  ],
-  "notes": "Verified sealed pack, approved for khata credit"
+  "status": "APPROVED"
 }
 
 ###
 
-### Get My Khata Account & Ledger
-# Description: Retrieve the authenticated customer's khata credit limit, balance, and ledger
-# Expected: 200 OK with khata account and ledger entries
-# Dependencies: Valid customerToken
-GET {{baseUrl}}/khata/my
-Authorization: Bearer {{customerToken}}
+### Unknown Status (refused)
+# Description: Only APPROVED, COMPLETED or REJECTED
+# Expected: 400 Bad Request
+# Dependencies: @returnId
+PUT {{baseUrl}}/returns/{{returnId}}/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "DONE"
+}
 
 ###
 
-### Record My Khata Repayment
-# Description: Record a customer self-service repayment towards their khata balance
-# Expected: 201 Created with updated khata account and ledger entry
+### Approve
+# Description: Restocks sealed goods and issues a credit note
+# Expected: 200 OK; status "APPROVED", refundStatus "PENDING", creditNoteNo like "CN/26-27/00001"
+# Dependencies: @returnId still REQUESTED
+PUT {{baseUrl}}/returns/{{returnId}}/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "APPROVED"
+}
+
+###
+
+### Mark the Refund as Paid
+# Description: After sending the money
+# Expected: 200 OK; status "COMPLETED", refundStatus "DONE", same creditNoteNo
+# Dependencies: The approval above
+PUT {{baseUrl}}/returns/{{returnId}}/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "COMPLETED"
+}
+
+###
+
+### Review It Again (refused)
+# Description: A return is reviewed once
+# Expected: 409 Conflict
+# Dependencies: The case above
+PUT {{baseUrl}}/returns/{{returnId}}/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "REJECTED"
+}
+
+###
+
+### Pay My Own Khata (gone)
+# Description: Customers can no longer change a balance
+# Expected: 404 Not Found
 # Dependencies: Valid customerToken
 POST {{baseUrl}}/khata/my/pay
 Authorization: Bearer {{customerToken}}
 Content-Type: application/json
 
 {
-  "amount": 500.00,
-  "paymentMode": "UPI",
-  "referenceNo": "UPI-KHATA-12345",
-  "notes": "Monthly khata settlement"
+  "amount": 1000000
 }
 
 ###
 
-### List All Customer Khata Accounts
-# Description: Retrieve all customer khata accounts and balances
-# Expected: 200 OK with array of khata accounts
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
+### Khata List as a Customer (refused)
+# Description: Khata is for staff
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/admin/khata
+Authorization: Bearer {{customerToken}}
+
+###
+
+### Khata List
+# Description: Every customer and what they owe
+# Expected: 200 OK with an array; no credit limit fields
+# Dependencies: Valid adminToken
 GET {{baseUrl}}/admin/khata
 Authorization: Bearer {{adminToken}}
 
 ###
 
-### Get Customer Khata Detail
-# Description: Retrieve khata account and ledger history for a specific userId
-# Expected: 200 OK with customer khata account and ledger entries
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
-GET {{baseUrl}}/admin/khata/1
+### One Customer's Khata
+# Description: Balance and ledger
+# Expected: 200 OK with user and entries
+# Dependencies: @khataCustomerId
+GET {{baseUrl}}/admin/khata/{{khataCustomerId}}
 Authorization: Bearer {{adminToken}}
 
 ###
 
-### Adjust Customer Khata Limit or Balance
-# Description: Update a customer's credit limit or post a CREDIT / DEBIT ledger adjustment
-# Expected: 201 Created with updated khata account and ledger entry
-# Dependencies: Valid adminToken (ADMIN, MANAGER)
-POST {{baseUrl}}/admin/khata/1/adjust
+### Receive More Than Is Owed (refused)
+# Description: Receipts are capped at the debt
+# Expected: 400 Bad Request, "Amount is more than the customer owes (500.00)"
+# Dependencies: @khataCustomerId owes 500
+POST {{baseUrl}}/admin/khata/{{khataCustomerId}}/receipts
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "amount": 501,
+  "paymentMode": "CASH"
+}
+
+###
+
+### Receive a Payment
+# Description: A cashier takes 200; cash goes into their open shift's expectedCash
+# Expected: 201 Created; user.currentBalance 300
+# Dependencies: @khataCustomerId owes 500
+POST {{baseUrl}}/admin/khata/{{khataCustomerId}}/receipts
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "amount": 200,
+  "paymentMode": "CASH"
+}
+
+###
+
+### Adjust as a Cashier (refused)
+# Description: A correction could write off a debt
+# Expected: 403 Forbidden
+# Dependencies: Valid cashierToken
+POST {{baseUrl}}/admin/khata/{{khataCustomerId}}/adjust
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "entryType": "CREDIT",
+  "amount": 300,
+  "notes": "x"
+}
+
+###
+
+### Adjust Without a Reason (refused)
+# Description: Every correction needs a reason
+# Expected: 400 Bad Request, "A reason is required for an adjustment"
+# Dependencies: Valid adminToken
+POST {{baseUrl}}/admin/khata/{{khataCustomerId}}/adjust
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "creditLimit": 10000.00,
   "entryType": "CREDIT",
-  "amount": 1000.00,
-  "paymentMode": "CASH",
-  "notes": "Received cash repayment at counter and increased limit"
+  "amount": 1,
+  "notes": ""
+}
+
+###
+
+### Put the Payment Back
+# Description: Restores the balance for the next run
+# Expected: 201 Created; user.currentBalance 500
+# Dependencies: The receipt above
+POST {{baseUrl}}/admin/khata/{{khataCustomerId}}/adjust
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "entryType": "DEBIT",
+  "amount": 200,
+  "notes": "Test clean-up"
 }
 
 ###
