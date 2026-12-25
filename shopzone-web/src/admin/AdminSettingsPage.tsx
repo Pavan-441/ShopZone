@@ -318,7 +318,7 @@ export function AdminSettingsPage() {
             <div>
               <h3>Staff &amp; Role Module Permissions (Your Location)</h3>
               <span className="subtle">
-                Choose which modules Managers, Cashiers, and Warehouse staff in your store can access. Modules disabled in your store&apos;s plan remain locked.
+                Choose which modules Managers, Cashiers, and Warehouse staff in your store can access.
               </span>
             </div>
             <span className="badge info">Plan: {plan}</span>
@@ -340,28 +340,24 @@ export function AdminSettingsPage() {
                     { key: 'products', label: 'Products Catalog' },
                     { key: 'inventory', label: 'Stock & Batches' },
                     { key: 'onlineStore', label: 'Online Orders' },
-                    { key: 'b2bMode', label: 'B2B Wholesale Mode' },
                     { key: 'khata', label: 'Customer Credit Account' },
                     { key: 'purchases', label: 'Suppliers & Purchases' },
                     { key: 'returns', label: 'Returns (RMA)' },
                     { key: 'promos', label: 'Promos & Schemes' },
                     { key: 'analytics', label: 'Profit, GST & Ledger' },
                   ] as Array<{ key: keyof StaffModuleFlags; label: string }>
-                ).map((mod) => {
-                  const storeAllowed =
-                    mod.key === 'products' || mod.key === 'inventory' ? true : Boolean(flags[mod.key]);
-                  return (
-                    <tr key={mod.key} style={{ opacity: storeAllowed ? 1 : 0.55 }}>
-                      <td>
-                        <div className="strong">{mod.label}</div>
-                        {!storeAllowed && <span className="badge danger">Disabled in Store Plan</span>}
-                      </td>
+                )
+                  // Only what the store has: products and stock are in every plan.
+                  .filter((mod) => mod.key === 'products' || mod.key === 'inventory' || flags[mod.key])
+                  .map((mod) => (
+                    <tr key={mod.key}>
+                      <td className="strong">{mod.label}</td>
                       {(['MANAGER', 'CASHIER', 'WAREHOUSE'] as StaffRoleKey[]).map((rk) => (
                         <td key={rk} style={{ textAlign: 'center' }}>
                           <input
                             type="checkbox"
-                            disabled={!storeAllowed}
-                            checked={storeAllowed && Boolean(rolePerms[rk]?.[mod.key])}
+                            aria-label={`${mod.label}: ${rk.toLowerCase()}`}
+                            checked={Boolean(rolePerms[rk]?.[mod.key])}
                             onChange={(e) =>
                               setRolePerms((prev) => ({
                                 ...prev,
@@ -372,8 +368,7 @@ export function AdminSettingsPage() {
                         </td>
                       ))}
                     </tr>
-                  );
-                })}
+                  ))}
               </tbody>
             </table>
           </div>

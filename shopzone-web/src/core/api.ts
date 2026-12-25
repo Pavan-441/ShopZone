@@ -202,7 +202,6 @@ export const api = {
     request<{ message?: string }>(`/products/${id}`, { method: 'DELETE' }, 'admin'),
 
   // Users & Staff
-  getUsers: () => request<UserRecord[]>('/users', {}, 'admin'),
   getRoles: () => request<CustomRole[]>('/users/roles', {}, 'admin'),
   createRole: (data: { name: string; description?: string; permissions: Record<string, boolean> }) =>
     request<CustomRole>('/users/roles', { method: 'POST', body: JSON.stringify(data) }, 'admin'),

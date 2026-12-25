@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { ScreenButton } from '../components/ScreenButton';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import type { StaffModuleFlags } from '../core/models';
+import { TILE_COLORS } from '../core/tileColors';
 
 interface TileItem {
   title: string;
@@ -16,32 +17,36 @@ interface TileItem {
   roles?: string[];
 }
 
+/**
+ * One tile per screen. The search box looks in both texts, so they hold the words staff call the screen by (the counter
+ * is found as "billing", the khata as "ledger").
+ */
 const ALL_TILES: TileItem[] = [
   // Quick Actions
   {
     title: 'New POS Bill',
-    subtitle: 'Ring up walk-in or wholesale sale',
+    subtitle: 'Walk-in or wholesale billing',
     to: '/terminal/pos',
     icon: 'fa-cash-register',
-    color: '#2563eb',
+    color: TILE_COLORS.SALES,
     section: 'quick',
     module: 'pos',
   },
   {
     title: 'Credit Accounts',
-    subtitle: 'Collect customer balance & ledgers',
+    subtitle: 'Collect customer balances & ledgers',
     to: '/terminal/khata',
     icon: 'fa-book',
-    color: '#16a34a',
+    color: TILE_COLORS.MONEY,
     section: 'quick',
     module: 'khata',
   },
   {
     title: 'Stock & Batches',
-    subtitle: 'Check inventory & expiry batches',
+    subtitle: 'Inventory, adjustments & expiry',
     to: '/terminal/inventory',
     icon: 'fa-warehouse',
-    color: '#ea580c',
+    color: TILE_COLORS.STOCK,
     section: 'quick',
     module: 'inventory',
   },
@@ -52,43 +57,25 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Revenue, alerts & copilot',
     to: '/terminal/dashboard',
     icon: 'fa-gauge',
-    color: '#0f172a',
+    color: TILE_COLORS.ADMIN,
     section: 'services',
     roles: ['ADMIN', 'MANAGER'],
-  },
-  {
-    title: 'POS Billing',
-    subtitle: 'Counter terminal',
-    to: '/terminal/pos',
-    icon: 'fa-cash-register',
-    color: '#2563eb',
-    section: 'services',
-    module: 'pos',
   },
   {
     title: 'Online Orders',
     subtitle: 'Storefront orders',
     to: '/terminal/orders',
     icon: 'fa-bag-shopping',
-    color: '#0284c7',
+    color: TILE_COLORS.SALES,
     section: 'services',
     module: 'onlineStore',
-  },
-  {
-    title: 'Credit Ledger',
-    subtitle: 'Customer balances',
-    to: '/terminal/khata',
-    icon: 'fa-wallet',
-    color: '#16a34a',
-    section: 'services',
-    module: 'khata',
   },
   {
     title: 'Returns (RMA)',
     subtitle: 'Inspect & refund',
     to: '/terminal/returns',
     icon: 'fa-rotate-left',
-    color: '#dc2626',
+    color: TILE_COLORS.SALES,
     section: 'services',
     module: 'returns',
   },
@@ -97,7 +84,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Suppliers & GRN',
     to: '/terminal/purchases',
     icon: 'fa-truck-ramp-box',
-    color: '#7c3aed',
+    color: TILE_COLORS.STOCK,
     section: 'services',
     module: 'purchases',
   },
@@ -106,7 +93,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Coupons & schemes',
     to: '/terminal/promos',
     icon: 'fa-percent',
-    color: '#db2777',
+    color: TILE_COLORS.MONEY,
     section: 'services',
     module: 'promos',
   },
@@ -115,7 +102,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'GST, Daybook & P&L',
     to: '/terminal/reports',
     icon: 'fa-chart-line',
-    color: '#0d9488',
+    color: TILE_COLORS.MONEY,
     section: 'services',
     module: 'analytics',
   },
@@ -126,25 +113,16 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Catalog, prices & tax',
     to: '/terminal/products',
     icon: 'fa-boxes-stacked',
-    color: '#d97706',
+    color: TILE_COLORS.STOCK,
     section: 'manage',
     module: 'products',
-  },
-  {
-    title: 'Stock & Batches',
-    subtitle: 'Adjustments & expiry',
-    to: '/terminal/inventory',
-    icon: 'fa-warehouse',
-    color: '#ea580c',
-    section: 'manage',
-    module: 'inventory',
   },
   {
     title: 'Staff & PINs',
     subtitle: 'Employees & roles',
     to: '/terminal/staff',
     icon: 'fa-user-shield',
-    color: '#2563eb',
+    color: TILE_COLORS.ADMIN,
     section: 'manage',
     adminOnly: true,
   },
@@ -153,7 +131,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Shop & buyer profiles',
     to: '/terminal/customers',
     icon: 'fa-users',
-    color: '#0891b2',
+    color: TILE_COLORS.ADMIN,
     section: 'manage',
     adminOnly: true,
   },
@@ -162,7 +140,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Audit trail',
     to: '/terminal/audit',
     icon: 'fa-clipboard-list',
-    color: '#4f46e5',
+    color: TILE_COLORS.ADMIN,
     section: 'manage',
     adminOnly: true,
   },
@@ -171,7 +149,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Customer inquiries',
     to: '/terminal/messages',
     icon: 'fa-envelope',
-    color: '#0ea5e9',
+    color: TILE_COLORS.ADMIN,
     section: 'manage',
     adminOnly: true,
   },
@@ -180,7 +158,7 @@ const ALL_TILES: TileItem[] = [
     subtitle: 'Profile, bill & plans',
     to: '/terminal/settings',
     icon: 'fa-gear',
-    color: '#475569',
+    color: TILE_COLORS.ADMIN,
     section: 'manage',
     adminOnly: true,
   },
@@ -220,8 +198,6 @@ export function TerminalHomePage() {
   }, [role, isAdmin, canAccessModule, search]);
 
   const quickTiles = visibleTiles.filter((t) => t.section === 'quick');
-  const serviceTiles = visibleTiles.filter((t) => t.section === 'services');
-  const manageTiles = visibleTiles.filter((t) => t.section === 'manage');
 
   return (
     <div className="stack" style={{ gap: 20 }}>
@@ -251,96 +227,37 @@ export function TerminalHomePage() {
       {quickTiles.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
           {quickTiles.map((tile) => (
-            <Link
-              key={tile.to + tile.title}
-              to={tile.to}
-              className="card card-pad row"
-              style={{ gap: 14, alignItems: 'center', textDecoration: 'none', color: 'var(--text)' }}
-            >
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 10,
-                  background: `${tile.color}15`,
-                  color: tile.color,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '1.15rem',
-                  flexShrink: 0,
-                }}
-              >
-                <i className={`fas ${tile.icon}`} />
-              </div>
-              <div>
-                <div className="strong">{tile.title}</div>
-                <div className="subtle" style={{ fontSize: '0.82rem' }}>{tile.subtitle}</div>
-              </div>
-            </Link>
+            <ScreenButton key={tile.to} to={tile.to} color={tile.color} className="tile">
+              <span className="tile-icon boxed"><i className={`fas ${tile.icon}`} /></span>
+              <span className="tile-text">
+                <span className="strong">{tile.title}</span>
+                <span className="tile-note">{tile.subtitle}</span>
+              </span>
+            </ScreenButton>
           ))}
         </div>
       )}
 
-      {/* Services / Operations Grid */}
-      {serviceTiles.length > 0 && (
-        <section className="stack" style={{ gap: 10 }}>
-          <div className="subtle" style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.08em' }}>
-            SERVICES
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 12 }}>
-            {serviceTiles.map((tile) => (
-              <Link
-                key={tile.to + tile.title}
-                to={tile.to}
-                className="card card-pad stack"
-                style={{
-                  gap: 8,
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  padding: '18px 14px',
-                  textDecoration: 'none',
-                  color: 'var(--text)',
-                }}
-              >
-                <i className={`fas ${tile.icon}`} style={{ fontSize: '1.45rem', color: tile.color }} />
-                <div className="strong" style={{ fontSize: '0.94rem' }}>{tile.title}</div>
-                <div className="subtle" style={{ fontSize: '0.78rem' }}>{tile.subtitle}</div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Manage Grid */}
-      {manageTiles.length > 0 && (
-        <section className="stack" style={{ gap: 10 }}>
-          <div className="subtle" style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.08em' }}>
-            MANAGE
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 12 }}>
-            {manageTiles.map((tile) => (
-              <Link
-                key={tile.to + tile.title}
-                to={tile.to}
-                className="card card-pad stack"
-                style={{
-                  gap: 8,
-                  alignItems: 'center',
-                  textAlign: 'center',
-                  padding: '18px 14px',
-                  textDecoration: 'none',
-                  color: 'var(--text)',
-                }}
-              >
-                <i className={`fas ${tile.icon}`} style={{ fontSize: '1.45rem', color: tile.color }} />
-                <div className="strong" style={{ fontSize: '0.94rem' }}>{tile.title}</div>
-                <div className="subtle" style={{ fontSize: '0.78rem' }}>{tile.subtitle}</div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      <TileGroup title="Services" tiles={visibleTiles.filter((t) => t.section === 'services')} />
+      <TileGroup title="Manage" tiles={visibleTiles.filter((t) => t.section === 'manage')} />
     </div>
+  );
+}
+
+function TileGroup({ title, tiles }: { title: string; tiles: TileItem[] }) {
+  if (tiles.length === 0) return null;
+  return (
+    <section className="stack" style={{ gap: 10 }}>
+      <h2 className="subtle" style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600 }}>{title}</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(175px, 45%), 1fr))', gap: 12 }}>
+        {tiles.map((tile) => (
+          <ScreenButton key={tile.to} to={tile.to} color={tile.color} className="tile stacked">
+            <span className="tile-icon boxed"><i className={`fas ${tile.icon}`} /></span>
+            <span className="strong">{tile.title}</span>
+            <span className="tile-note">{tile.subtitle}</span>
+          </ScreenButton>
+        ))}
+      </div>
+    </section>
   );
 }

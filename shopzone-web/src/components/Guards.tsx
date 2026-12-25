@@ -56,8 +56,9 @@ export function RequireModule({
   children: React.ReactNode;
 }) {
   const { admin } = useAuth();
-  const { canAccessModule } = useSettings();
+  const { canAccessModule, flagsReady } = useSettings();
   if (!admin) return <Navigate to="/pos/login" replace />;
+  if (!flagsReady) return <div className="skeleton" style={{ height: 240 }} />;
   if (!canAccessModule(admin.role, module)) {
     return (
       <div className="card" style={{ maxWidth: 520, margin: '40px auto', padding: 24 }}>

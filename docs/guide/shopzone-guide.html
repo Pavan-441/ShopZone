@@ -62,7 +62,7 @@
       <div class="rule"></div>
     </div>
     <table class="meta" style="margin-top:18pt">
-      <tr><td>Version</td><td>2.18</td></tr>
+      <tr><td>Version</td><td>2.20</td></tr>
       <tr><td>Last updated</td><td>25 December 2026</td></tr>
       <tr><td>Reflects</td><td>Working copy of branch <code>feat/erp-m3-onwards</code> (includes uncommitted changes)</td></tr>
       <tr><td>Apps covered</td><td>NestJS API, React staff app, React storefront. The Flutter app is planned and only described as planned.</td></tr>
@@ -115,7 +115,7 @@
   <h3>A2. Which store am I in?</h3>
   <p>One database holds many stores. Each store has a number and a short name (slug).</p>
   <ul>
-    <li><strong>Storefront:</strong> <code>/s/&lt;slug&gt;</code> (or a sub-domain named after the slug) opens that store's shop. The plain address <code>/</code> opens store 1, the platform's own store.</li>
+    <li><strong>Storefront:</strong> <code>/s/&lt;slug&gt;</code> (or a sub-domain named after the slug) opens that store's shop, under the store's own name. The slug stays the same when the store is renamed. The plain address <code>/</code> opens store 1, the platform's own store.</li>
     <li><strong>Staff app:</strong> the store is fixed by the location sign-in (A3), then by the staff member's account.</li>
     <li>Customer accounts belong to one store. The same email can have separate accounts in two stores.</li>
   </ul>
@@ -171,6 +171,7 @@
     <tr><td>Default monthly price</td><td>₹499</td><td>₹999</td><td>₹1,999</td></tr>
   </table>
   <p class="small muted">The platform owner can change prices (Plans &amp; Pricing) and switch individual modules on or off for any store.</p>
+  <p class="small"><strong>Switching Online Storefront off closes the store's shop.</strong> Its page then says the store is not selling online, with the store's address and phone, and nobody can order or join. Customers can still log in to see past orders, and the counter works as before. Finish open online orders first: staff cannot open Online Orders while the switch is off. Choosing the Silver plan in the store list switches it off too, because Silver is for the counter only; switch it on again under Edit &amp; Modules if that store should sell online.</p>
 </section>
 
 <!-- ============ PART B ============ -->
@@ -241,8 +242,8 @@
     <li>An owner or manager who has no PIN yet chooses <strong>No PIN yet? Owner or manager sign in</strong>, signs in with email and password, and sets a PIN in Staff &amp; PINs.</li>
     <li>When you step away, click your <strong>profile icon</strong> (your initials, bottom left) and choose <strong>Lock</strong>. The next person types their PIN.</li>
   </ol>
-  <p><strong>Terminal Home:</strong> a greeting, the location name and today's date, a search box for tiles, and three groups of tiles: Quick actions (New POS bill, Credit accounts, Stock &amp; batches), Services, and Manage. You only see tiles your role, its permissions and the plan allow. The side rail on the left has Home, Stats (the Dashboard), POS and Reports.</p>
-  <p><strong>Profile menu:</strong> click your initials at the bottom of the side rail, on any screen. Everyone gets <strong>Language</strong> (EN, తె, हिं), <strong>Lock</strong> (the next person types a PIN) and <strong>Sign Out Location</strong> (the counter forgets the store, so the location email and password are needed again). The owner also gets <strong>View Storefront</strong>, <strong>Store Settings</strong> and <strong>Staff &amp; PINs</strong>. Someone signed in with an email instead of a PIN sees <strong>Logout</strong> in place of Lock and Sign Out Location.</p>
+  <p><strong>Terminal Home:</strong> a greeting, the location name and today's date, a search box for tiles, and three groups of tiles: Quick actions (New POS bill, Credit accounts, Stock &amp; batches), Services, and Manage. Every screen has one tile. A tile is a button: it lights up when you point at it, and one click or tap opens its screen. You only see tiles your role, its permissions and the plan allow. The side rail on the left has Home, Stats (the Dashboard), POS and Reports.</p>
+  <p><strong>Profile menu:</strong> click your initials at the bottom of the side rail, on any screen. Everyone gets <strong>Language</strong> (EN, తె, हिं), <strong>Lock</strong> (the next person types a PIN) and <strong>Sign Out Location</strong> (the counter forgets the store, so the location email and password are needed again). The owner also gets <strong>View Storefront</strong> (when the store sells online), <strong>Store Settings</strong> and <strong>Staff &amp; PINs</strong>. Someone signed in with an email instead of a PIN sees <strong>Logout</strong> in place of Lock and Sign Out Location.</p>
   <div class="box small"><p><strong>How the counter stays tied to its store.</strong> The location sign-in gives the device a signed location token, valid for 30 days. Every PIN is sent with that token, and the server only checks PINs of the store named in it. When the token expires, the counter asks for the location email and password again. Counters activated before this change are asked once more.</p></div>
 
   <h3>B6. Cashier</h3>
@@ -297,14 +298,14 @@
   <p><strong>Default access:</strong> everything a cashier and a warehouse keeper can do, plus the items below.</p>
   <table>
     <tr><th>Feature</th><th>How to use it</th></tr>
-    <tr><td>Dashboard</td><td>Revenue, orders by status, recent orders, latest messages, a live shift and counter monitor, owner alerts and login history, and <strong>Export CSV</strong>.</td></tr>
+    <tr><td>Dashboard</td><td>Five figures, each a button that opens its screen: online revenue and gross profit (both all-time), orders awaiting action, low stock, and the value of stock that expires within 30 days. Below them: recent orders, orders by status, latest messages, a live shift and counter monitor, and owner alerts with login history. <strong>Today</strong>, <strong>7 Days</strong> and <strong>30 Days</strong> change the counter sales, the voided bills and <strong>Export CSV</strong>. You only see what your role and the store's plan include: orders need the online store; profit, stock alerts, the reorder copilot and expiry rescue need Reports.</td></tr>
     <tr><td>Smart Reorder Copilot</td><td>On the Dashboard: items that are low or will run out within 7 days at the last 30 days' sales rate, a suggested quantity for 14 days, grouped by supplier. One click creates a draft purchase order.</td></tr>
     <tr><td>Expiry rescue</td><td>On the Dashboard, run it to mark expired batches and put discounts on near-expiry batches (by default 40% within 7 days, 25% within 15, 10% within 30). They show on the storefront as Fresh Deals.</td></tr>
     <tr><td>Online orders</td><td><strong>Online Orders</strong>: move orders through their statuses. Owner or manager: review a payment that needs checking.</td></tr>
     <tr><td>Promos</td><td><strong>Promos &amp; GST</strong>: coupons (percent or flat, dates, usage limit, minimum order, and channel: all, online, POS or B2B) and scheme rules (quantity slab discount, buy X get Y).</td></tr>
     <tr><td>Reports</td><td><strong>Reports &amp; P&amp;L</strong>: profit and loss with category breakdown; GST summary (GSTR-1 / 3B) with <strong>Export GSTR CSV</strong>; balance sheet; ledger book (daybook) by date and party; GSTR-2A/2B reconcile against your purchase bills. <strong>Sales Statements</strong>: the month's POS bills and online invoices as two separate registers, each with its own totals and CSV export.</td></tr>
     <tr><td>E-invoice and e-way bill</td><td>In the GST summary rows: download e-invoice JSON for an order or POS bill, and <strong>Enter portal numbers</strong> to save the IRN and e-way bill number the government portal gave you. The export needs your GSTIN and an address with a PIN code in Settings.</td></tr>
-    <tr><td>Customer khata</td><td><strong>Credit Ledger</strong>: balances, history and corrections.</td></tr>
+    <tr><td>Customer khata</td><td><strong>Credit Accounts</strong>: balances, history and corrections.</td></tr>
   </table>
 </section>
 
@@ -313,14 +314,14 @@
   <p>The owner signs in at the counter like everyone else: location sign-in (B5), then their own PIN. The platform owner sets the owner's PIN when creating the store; the owner has no email or password. A lost PIN is reset by the platform owner (B10). The owner has every module the plan allows, plus:</p>
   <table>
     <tr><th>Screen</th><th>What you can do</th></tr>
-    <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> with their own modules, and edit what each role can open at this location.</td></tr>
+    <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> with their own modules, chosen from the ones your store has, and edit what each role can open at this location.</td></tr>
     <tr><td>Customers</td><td>All customer and shop profiles.</td></tr>
     <tr><td>Staff Activity</td><td>The audit trail: who did what and when, with before and after values (product edits, stock changes, order status, Khata changes, bill voids, logins and password resets).</td></tr>
     <tr><td>Messages</td><td>Messages sent from the storefront Contact form.</td></tr>
-    <tr><td>Store Settings</td><td><strong>Business &amp; invoice details</strong>: store and legal name, tagline, GSTIN, state code, phone, email, address, UPI ID, online invoice and POS bill prefixes (1–4 letters or digits, different from each other and from CN), footer note. These print on every bill. <strong>Feature controls</strong>: switch modules on or off within your plan. <strong>Role permissions</strong> for this location. <strong>Subscription</strong>: plan, rent and expiry date. Pay the platform owner, enter the UPI or bank reference if you have one, and choose <strong>Request renewal</strong>. The platform owner accepts or declines the request, and the outcome (with the reason, if one was given) shows here. While a request is waiting you can still add a payment reference to it; after a decline you can send a new one.</td></tr>
+    <tr><td>Store Settings</td><td><strong>Business &amp; invoice details</strong>: store and legal name, tagline, GSTIN, state code, phone, email, address, UPI ID, online invoice and POS bill prefixes (1–4 letters or digits, different from each other and from CN), footer note. These print on every bill. <strong>Feature controls</strong>: switch modules on or off within your plan. <strong>Role permissions</strong> for this location, listing only the modules your store has. <strong>Subscription</strong>: plan, rent and expiry date. Pay the platform owner, enter the UPI or bank reference if you have one, and choose <strong>Request renewal</strong>. The platform owner accepts or declines the request, and the outcome (with the reason, if one was given) shows here. While a request is waiting you can still add a payment reference to it; after a decline you can send a new one.</td></tr>
   </table>
   <div class="box warn small"><p><strong>First steps for a new store:</strong> 1. Activate the counter with the location email and password, then unlock with the owner PIN the platform owner gave you; change it in Staff &amp; PINs if you like. 2. Fill in Business &amp; invoice details, especially GSTIN, state code and UPI ID. 3. Add products and opening stock. 4. Add staff with their own PINs. 5. Check which modules each role should see.</p></div>
-  <p>If the store's rent lapses or the platform owner suspends it, staff and owner sign-ins are blocked until it is renewed. Customers also cannot sign in or join that store.</p>
+  <p>If the store's rent lapses or the platform owner suspends it, staff and owner sign-ins are blocked until it is renewed. Customers can still log in to see past orders, but nobody can order or join until then.</p>
 
   <h3>B10. Platform owner (Super Admin)</h3>
   <p><strong>Where:</strong> <code>/super-admin/login</code>, then the Super Admin portal. This is store 1's ADMIN account.</p>
@@ -399,7 +400,7 @@
   <ul>
     <li><strong>Settings and switches:</strong> B9.</li>
     <li><strong>Plans and the Super Admin portal:</strong> A4 and B10.</li>
-    <li><strong>Store pages:</strong> each store gets its own storefront at <code>/s/&lt;slug&gt;</code>.</li>
+    <li><strong>Store pages:</strong> each store gets its own storefront at <code>/s/&lt;slug&gt;</code>, with its own name. The owner opens it with View Storefront in the profile menu (B5).</li>
     <li><strong>Lockout:</strong> an expired or suspended store blocks staff sign-in, every staff request and new online orders until it is renewed. Customers can still see their past orders.</li>
   </ul>
 </section>
@@ -442,6 +443,8 @@
   <h2>Changelog</h2>
   <table>
     <tr><th style="width:26mm">Date</th><th style="width:14mm">Version</th><th>Changes</th></tr>
+    <tr><td>25 Dec 2026</td><td>2.20</td><td><strong>Fixed:</strong> in Customers &amp; Shop Profiles, the Wholesale / B2B shop tick box now sits beside its label, with a note that wholesale bills use wholesale prices and need the shop's GSTIN.</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.19</td><td><strong>Changed:</strong> custom roles on Staff &amp; PINs also list only the modules the store has, without B2B Mode (B9).</td></tr>
     <tr><td>25 Dec 2026</td><td>2.18</td><td>
       Counter prices, stock colours and switching products off.
       <ul class="small">
@@ -453,9 +456,29 @@
         <li><strong>Fixed:</strong> in a store with more than 30 customers, recalling or editing a customer's bill could lose the customer and their khata.</li>
       </ul>
     </td></tr>
+    <tr><td>25 Dec 2026</td><td>2.17</td><td><strong>Changed:</strong> the staff permissions table in Store Settings lists only the modules the store has, instead of greyed-out rows. B2B Wholesale Mode is no longer listed there, because it does not control any screen (B9).</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.16</td><td><strong>Changed:</strong> the counter's Home tiles use four calm colours by kind of work (blue for selling, green for money, amber for stock, navy for running the store). Pointing at a tile now gives it a light tint instead of filling it blue.</td></tr>
     <tr><td>25 Dec 2026</td><td>2.15</td><td><strong>Added:</strong> the platform owner can accept or decline a store's renewal request on Platform Inquiries, and the store owner sees the outcome in Store Settings (B9, B10). A request can be accepted only once.</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.14</td><td><strong>Fixed:</strong> in the Super Admin's New Rented Store and Edit Store forms, the browser no longer fills in or clears the owner PIN, location email and password fields from its saved logins, so a saved value can no longer be stored as an owner's PIN by mistake.</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.13</td><td>
+      <ul class="small">
+        <li><strong>Changed:</strong> Terminal Home lists every screen once and the Dashboard shows every section once; both had repeats. Their cards are now buttons that turn blue when you point at them (B5, B8).</li>
+        <li><strong>Removed:</strong> the Dashboard's Users and Products counts and its reports button. Terminal Home has a tile for each of those screens.</li>
+        <li><strong>Fixed:</strong> the Dashboard shows only what the store's plan includes. A store without the online store saw zeros everywhere, and a store without Reports was told that all its products were well stocked.</li>
+        <li><strong>Changed:</strong> when the store's settings cannot be loaded, for example while the server restarts, the staff app asks again by itself until they arrive. Until then it keeps the plan's modules hidden.</li>
+      </ul>
+    </td></tr>
+    <tr><td>25 Dec 2026</td><td>2.12</td><td><strong>Fixed:</strong> a screen for a module the store's plan leaves out (for example Reports on the Gold plan) now shows "Module Access Restricted" and its menu link is hidden, instead of opening and filling the screen with repeated error messages. The same message no longer stacks up when it repeats.</td></tr>
     <tr><td>25 Dec 2026</td><td>2.11</td><td><strong>Changed:</strong> the PIN half of the lock screen, and the owner sign-in that opens there, are blue and white like the shutter half.</td></tr>
     <tr><td>25 Dec 2026</td><td>2.10</td><td><strong>Changed:</strong> the counter's PIN screen is now a full-page lock screen with the store's name, time and date. A wrong PIN clears itself, the Unlock POS button is gone, and a keyboard works without clicking the field first (B5).</td></tr>
+    <tr><td>25 Dec 2026</td><td>2.9</td><td>
+      <ul class="small">
+        <li><strong>Fixed:</strong> each store's online shop shows the store's own name in the header, footer, browser tab and messages, not ShopZone. It offers only the ways to pay the store really has: UPI needs a UPI ID in Store Settings.</li>
+        <li><strong>Fixed:</strong> View Storefront and the other storefront links in the staff app always open the right shop, also after a store is renamed.</li>
+        <li><strong>Changed:</strong> switching a store's Online Storefront module off now really closes its shop (A4).</li>
+        <li><strong>Fixed:</strong> after logging in, a shopper goes back to the page they came from, such as the checkout.</li>
+      </ul>
+    </td></tr>
     <tr><td>25 Dec 2026</td><td>2.8</td><td><strong>Changed:</strong> View Storefront, Lock, Sign Out Location (or Logout) and the language buttons moved into one menu on the profile icon at the bottom left, with shortcuts to Store Settings and Staff &amp; PINs for the owner (B5).</td></tr>
     <tr><td>25 Dec 2026</td><td>2.7</td><td><strong>Added:</strong> an Online switch for every product on the Products screen, to show or hide it in the online storefront (B7). Hidden products can still be sold at the counter. <strong>Fixed:</strong> a deleted product left in a customer's cart can no longer be ordered.</td></tr>
     <tr><td>23 Dec 2026</td><td>2.6</td><td>Behind the scenes only: the counter screen, POS and report code is split into smaller files and the automated tests are up to date. Nothing changes in how the apps are used.</td></tr>

@@ -17,7 +17,6 @@ const MODULE_LIST: Array<{ key: keyof StaffModuleFlags; label: string }> = [
   { key: 'products', label: 'Products' },
   { key: 'inventory', label: 'Stock & Batches' },
   { key: 'onlineStore', label: 'Online Orders' },
-  { key: 'b2bMode', label: 'B2B Mode' },
   { key: 'khata', label: 'Credit Account' },
   { key: 'purchases', label: 'Purchases' },
   { key: 'returns', label: 'Returns' },
@@ -48,6 +47,8 @@ const ROLE_LABELS: Record<StaffRole, string> = {
 export function AdminStaffPage() {
   const { admin } = useAuth();
   const { flags } = useSettings();
+  // Only what the store has: products and stock are in every plan.
+  const modules = MODULE_LIST.filter((m) => m.key === 'products' || m.key === 'inventory' || flags[m.key]);
   const toast = useToast();
   const isOwner = admin?.role === 'ADMIN';
 
@@ -377,7 +378,7 @@ export function AdminStaffPage() {
               </thead>
               <tbody>
                 {roles.map((r) => {
-                  const granted = MODULE_LIST.filter((m) => r.permissions?.[m.key] === true).map((m) => m.label);
+                  const granted = modules.filter((m) => r.permissions?.[m.key] === true).map((m) => m.label);
                   return (
                     <tr key={r.id}>
                       <td>
@@ -444,36 +445,30 @@ export function AdminStaffPage() {
               <div className="span-2">
                 <label className="strong" style={{ display: 'block', marginBottom: 8 }}>Module Permissions</label>
                 <div className="form-grid">
-                  {MODULE_LIST.map((mod) => {
-                    const storeAllowed =
-                      mod.key === 'products' || mod.key === 'inventory' ? true : Boolean(flags[mod.key]);
-                    return (
-                      <label
-                        key={mod.key}
-                        className="row"
-                        style={{
-                          padding: 8,
-                          border: '1px solid var(--border)',
-                          borderRadius: 'var(--radius)',
-                          opacity: storeAllowed ? 1 : 0.5,
-                          cursor: storeAllowed ? 'pointer' : 'not-allowed',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={!storeAllowed}
-                          checked={storeAllowed && Boolean(roleForm.permissions[mod.key])}
-                          onChange={(e) =>
-                            setRoleForm({
-                              ...roleForm,
-                              permissions: { ...roleForm.permissions, [mod.key]: e.target.checked },
-                            })
-                          }
-                        />
-                        <span className="grow">{mod.label}</span>
-                      </label>
-                    );
-                  })}
+                  {modules.map((mod) => (
+                    <label
+                      key={mod.key}
+                      className="row"
+                      style={{
+                        padding: 8,
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(roleForm.permissions[mod.key])}
+                        onChange={(e) =>
+                          setRoleForm({
+                            ...roleForm,
+                            permissions: { ...roleForm.permissions, [mod.key]: e.target.checked },
+                          })
+                        }
+                      />
+                      <span className="grow">{mod.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
               <div className="span-2 row" style={{ justifyContent: 'flex-end' }}>

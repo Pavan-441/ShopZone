@@ -34,6 +34,9 @@ export function AdminReportsPage() {
   const [gstr2aJson, setGstr2aJson] = useState('');
   const [reconciling, setReconciling] = useState(false);
   const [reconcileResult, setReconcileResult] = useState<Gstr2aReconcileResponse | null>(null);
+  // Load errors are shown once, in the page, instead of as a toast per request.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const noteError = (err: unknown, fallback: string) => setLoadError((prev) => prev ?? errorMessage(err, fallback));
 
   useEffect(() => {
     Promise.all([api.getPnlReport(), api.getBalanceSheet()])
@@ -41,25 +44,25 @@ export function AdminReportsPage() {
         setPnl(p);
         setBalanceSheet(bs);
       })
-      .catch((err) => toast.error(errorMessage(err, 'Failed to load financial reports')))
+      .catch((err) => noteError(err, 'Failed to load financial reports'))
       .finally(() => setLoadingPnl(false));
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     api
       .getLedgerBook({ from: ledgerFrom || undefined, to: ledgerTo || undefined, partyType: ledgerPartyType })
       .then(setLedgerBook)
-      .catch((err) => toast.error(errorMessage(err, 'Failed to load ledger book')));
-  }, [ledgerFrom, ledgerTo, ledgerPartyType, toast]);
+      .catch((err) => noteError(err, 'Failed to load ledger book'));
+  }, [ledgerFrom, ledgerTo, ledgerPartyType]);
 
   useEffect(() => {
     setLoadingGst(true);
     api
       .getGstReport(month)
       .then(setGst)
-      .catch((err) => toast.error(errorMessage(err, 'Failed to load GST report')))
+      .catch((err) => noteError(err, 'Failed to load GST report'))
       .finally(() => setLoadingGst(false));
-  }, [month, toast]);
+  }, [month]);
 
   const downloadEinvoiceJson = async (row: GstReportRow) => {
     if (!row.id) return;
@@ -187,6 +190,11 @@ export function AdminReportsPage() {
   return (
     <div className="stack" style={{ gap: 20 }}>
       <h1>Financial Reports, Balance Sheet &amp; Ledger Book</h1>
+      {loadError && (
+        <div className="alert error">
+          <i className="fas fa-circle-exclamation" /> {loadError}
+        </div>
+      )}
 
       {/* P&L Section */}
       <section className="card">

@@ -417,7 +417,7 @@ export function AdminTenantsPage() {
 
       {editingTenant && (
         <div className="backdrop" role="dialog" aria-modal="true">
-          <form className="modal" onSubmit={saveTenantEdit} style={{ maxWidth: 680 }}>
+          <form className="modal" onSubmit={saveTenantEdit} style={{ maxWidth: 680 }} autoComplete="off">
             <div className="card-head">
               <h2>Edit Store #{editingTenant.id} &amp; Modules</h2>
               <button type="button" className="icon-btn" onClick={() => setEditingTenant(null)}><i className="fas fa-xmark" /></button>
@@ -471,6 +471,8 @@ export function AdminTenantsPage() {
                 <input
                   id="edit-owner-pin"
                   className="input"
+                  name="owner-pin-reset"
+                  autoComplete="one-time-code"
                   inputMode="numeric"
                   pattern="\d{4,8}"
                   maxLength={8}
@@ -490,11 +492,11 @@ export function AdminTenantsPage() {
               </div>
               <div className="field">
                 <label>Location Email ID</label>
-                <input className="input" type="email" value={editForm.locationEmail} onChange={(e) => setEditForm({ ...editForm, locationEmail: e.target.value })} />
+                <input className="input" type="email" autoComplete="off" name="store-location-email" value={editForm.locationEmail} onChange={(e) => setEditForm({ ...editForm, locationEmail: e.target.value })} />
               </div>
               <div className="field">
                 <label>Reset Location Password (optional)</label>
-                <input className="input" type="text" placeholder="Leave blank to keep current" value={editForm.locationPassword} onChange={(e) => setEditForm({ ...editForm, locationPassword: e.target.value })} />
+                <input className="input" type="text" autoComplete="off" name="store-location-password" placeholder="Leave blank to keep current" value={editForm.locationPassword} onChange={(e) => setEditForm({ ...editForm, locationPassword: e.target.value })} />
               </div>
               <div className="field">
                 <label>Location Address (Optional)</label>
@@ -520,7 +522,7 @@ export function AdminTenantsPage() {
               </div>
               <div className="field">
                 <label htmlFor="edit-smtp-pass">App password</label>
-                <PasswordInput id="edit-smtp-pass" placeholder={editingTenant.mailboxConfigured ? 'Leave blank to keep the saved one' : ''} value={editForm.smtpPassword} onChange={(e) => setEditForm({ ...editForm, smtpPassword: e.target.value })} />
+                <PasswordInput id="edit-smtp-pass" autoComplete="new-password" name="store-mailbox-password" placeholder={editingTenant.mailboxConfigured ? 'Leave blank to keep the saved one' : ''} value={editForm.smtpPassword} onChange={(e) => setEditForm({ ...editForm, smtpPassword: e.target.value })} />
               </div>
               <div className="field" style={{ justifyContent: 'flex-end' }}>
                 {editingTenant.mailboxConfigured && (
@@ -571,7 +573,7 @@ export function AdminTenantsPage() {
 
       {modalOpen && (
         <div className="backdrop" role="dialog" aria-modal="true">
-          <form className="modal" onSubmit={createStore}>
+          <form className="modal" onSubmit={createStore} autoComplete="off">
             <div className="card-head">
               <h2>Create Rented Tenant Store</h2>
               <button type="button" className="icon-btn" onClick={() => setModalOpen(false)}><i className="fas fa-xmark" /></button>
@@ -589,6 +591,8 @@ export function AdminTenantsPage() {
                 <label htmlFor="new-owner-pin">Owner PIN (4–8 digits) *</label>
                 <PasswordInput
                   id="new-owner-pin"
+                  name="new-owner-pin"
+                  autoComplete="one-time-code"
                   inputMode="numeric"
                   pattern="\d{4,8}"
                   minLength={4}
@@ -644,11 +648,11 @@ export function AdminTenantsPage() {
               </div>
               <div className="field">
                 <label>Location Email ID *</label>
-                <input className="input" type="email" required placeholder="e.g. pos.store@domain.com" value={form.locationEmail} onChange={(e) => setForm({ ...form, locationEmail: e.target.value })} />
+                <input className="input" type="email" required autoComplete="off" name="new-location-email" placeholder="e.g. pos.store@domain.com" value={form.locationEmail} onChange={(e) => setForm({ ...form, locationEmail: e.target.value })} />
               </div>
               <div className="field">
                 <label>Location Password *</label>
-                <PasswordInput minLength={6} required value={form.locationPassword} onChange={(e) => setForm({ ...form, locationPassword: e.target.value })} />
+                <PasswordInput minLength={6} required autoComplete="new-password" name="new-location-password" value={form.locationPassword} onChange={(e) => setForm({ ...form, locationPassword: e.target.value })} />
               </div>
               <div className="field">
                 <label>Location Address (Optional)</label>
@@ -672,7 +676,7 @@ export function AdminTenantsPage() {
               </div>
               <div className="field span-2">
                 <label htmlFor="new-smtp-pass">App password</label>
-                <PasswordInput id="new-smtp-pass" value={form.smtpPassword} onChange={(e) => setForm({ ...form, smtpPassword: e.target.value })} />
+                <PasswordInput id="new-smtp-pass" autoComplete="new-password" name="new-mailbox-password" value={form.smtpPassword} onChange={(e) => setForm({ ...form, smtpPassword: e.target.value })} />
               </div>
               <div className="span-2 row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn btn-ghost" onClick={() => setModalOpen(false)}>Cancel</button>

@@ -215,15 +215,20 @@ export function AdminCustomersPage() {
                 <label>State Code</label>
                 <input className="input" maxLength={2} value={form.stateCode} onChange={(e) => setForm({ ...form, stateCode: e.target.value })} />
               </div>
-              <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
+              <label className="check span-2" htmlFor="cust-wholesale">
                 <input
                   id="cust-wholesale"
                   type="checkbox"
                   checked={form.isWholesale}
                   onChange={(e) => setForm({ ...form, isWholesale: e.target.checked })}
                 />
-                <label htmlFor="cust-wholesale" style={{ margin: 0 }}>Wholesale / B2B Shop (requires GSTIN)</label>
-              </div>
+                <span>
+                  <span className="strong">Wholesale / B2B shop</span>
+                  <span className="subtle" style={{ display: 'block', fontSize: '0.82rem' }}>
+                    Bills use wholesale prices. Needs the shop's GSTIN.
+                  </span>
+                </span>
+              </label>
               <div className="field span-2">
                 <label>Address (optional)</label>
                 <input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />

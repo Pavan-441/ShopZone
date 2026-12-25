@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
 export interface ToastAction {
   label: string;
@@ -12,8 +12,8 @@ export interface ToastItem {
   action?: ToastAction;
 }
 
+/** Stable across renders, so pages may list it as an effect dependency without refetching after every toast. */
 interface ToastContextValue {
-  toasts: ToastItem[];
   success: (message: string, action?: ToastAction) => void;
   error: (message: string) => void;
   info: (message: string, action?: ToastAction) => void;
@@ -33,19 +33,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback(
     (kind: ToastItem['kind'], message: string, action?: ToastAction) => {
       const id = nextId++;
-      setToasts((prev) => [...prev, { id, kind, message, action }]);
+      // The same message already on screen is not shown twice.
+      setToasts((prev) =>
+        prev.some((t) => t.kind === kind && t.message === message) ? prev : [...prev, { id, kind, message, action }],
+      );
       setTimeout(() => dismiss(id), 4500);
     },
     [dismiss],
   );
 
-  const value: ToastContextValue = {
-    toasts,
-    success: (m, a) => push('success', m, a),
-    error: (m) => push('error', m),
-    info: (m, a) => push('info', m, a),
-    dismiss,
-  };
+  const value = useMemo<ToastContextValue>(
+    () => ({
+      success: (m, a) => push('success', m, a),
+      error: (m) => push('error', m),
+      info: (m, a) => push('info', m, a),
+      dismiss,
+    }),
+    [push, dismiss],
+  );
 
   return (
     <ToastContext.Provider value={value}>
