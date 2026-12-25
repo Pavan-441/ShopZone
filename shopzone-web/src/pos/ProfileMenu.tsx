@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLang, type Lang } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
-import { getStorefrontUrl } from '../core/storefrontUrl';
 
 const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
   { code: 'en', label: 'EN' },
@@ -14,7 +13,7 @@ const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
 /** The signed-in person's icon at the bottom of the side rail, with everything about their session in its menu. */
 export function ProfileMenu() {
   const { admin, boundLocation, logoutAdmin, clearBoundLocation } = useAuth();
-  const { settings } = useSettings();
+  const { settings, storefrontUrl } = useSettings();
   const { lang, setLang } = useLang();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -80,8 +79,8 @@ export function ProfileMenu() {
             <span className="subtle">{roleLabel} · {locationLabel}</span>
           </div>
 
-          {isAdmin && (
-            <a href={getStorefrontUrl(settings?.storeName || boundLocation?.storeName)} target="_blank" rel="noopener noreferrer" onClick={close}>
+          {isAdmin && storefrontUrl && (
+            <a href={storefrontUrl} target="_blank" rel="noopener noreferrer" onClick={close}>
               <i className="fas fa-bag-shopping" /> View Storefront
             </a>
           )}

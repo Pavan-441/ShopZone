@@ -1,10 +1,8 @@
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { getStorefrontUrl } from '../core/storefrontUrl';
+import { useSettings } from '../context/SettingsContext';
 
 export function Footer() {
-  const { boundLocation } = useAuth();
-  const storefrontUrl = getStorefrontUrl(boundLocation?.storeName);
+  const { storefrontUrl } = useSettings();
   const year = new Date().getFullYear();
 
   return (
@@ -38,12 +36,14 @@ export function Footer() {
             <Link to="/terminal/reports">Reports</Link>
             <Link to="/terminal/settings">Settings</Link>
           </div>
-          <div className="sz-footer-col">
-            <h4>Customer Store</h4>
-            <a href={storefrontUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--orange-500)' }}>
-              Online Storefront <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.72rem', marginLeft: 4 }} />
-            </a>
-          </div>
+          {storefrontUrl && (
+            <div className="sz-footer-col">
+              <h4>Customer Store</h4>
+              <a href={storefrontUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--orange-500)' }}>
+                Online Storefront <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.72rem', marginLeft: 4 }} />
+              </a>
+            </div>
+          )}
         </div>
       </div>
 

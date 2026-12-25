@@ -44,6 +44,11 @@ export function useStorePath() {
   return (path: string) => storePath(pathname, path);
 }
 
+/** Where to go after signing in: the page asked for, as long as it is inside this app, else `fallback`. */
+export function safeReturnUrl(raw: string | null, fallback = '/'): string {
+  return raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : fallback;
+}
+
 /** Headers that name the storefront's store, for requests made before anyone is signed in (login, sign-up). */
 export function storefrontHeaders(): Record<string, string> {
   const id = getStorefrontStoreId();

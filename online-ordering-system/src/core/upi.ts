@@ -10,7 +10,7 @@ export interface UpiLinkParams {
   payeeName: string;
   /** Amount in rupees. */
   amount: number;
-  /** Shown to the customer and the shop in the UPI app, e.g. "ShopZone order". */
+  /** Shown to the customer and the shop in the UPI app, e.g. "Online order". */
   note: string;
 }
 

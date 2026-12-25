@@ -4,6 +4,7 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductImage } from '../components/ProductImage';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { useWishlist } from '../context/WishlistContext';
 import { api } from '../core/api';
@@ -12,6 +13,7 @@ import { useStorePath } from '../core/storefront';
 
 export function ProductDetailPage() {
   const pLink = useStorePath();
+  const { storeName } = useSettings();
   const { id } = useParams();
   const navigate = useNavigate();
   const { isLoggedIn, promptLogin } = useAuth();
@@ -135,7 +137,7 @@ export function ProductDetailPage() {
               </span>
             </div>
           )}
-          <p className="muted">{product.description || 'Fresh everyday essential from ShopZone.'}</p>
+          <p className="muted">{product.description || `Fresh everyday essential from ${storeName}.`}</p>
           {!outOfStock && (
             <div className="row" style={{ gap: 12 }}>
               <span className="strong">Quantity</span>

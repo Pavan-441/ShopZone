@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProductRail } from '../components/ProductRail';
+import { useSettings } from '../context/SettingsContext';
 import { api, resolveImageUrl } from '../core/api';
 import { categoryIcon, formatINR, type ClearanceDeal, type Product } from '../core/models';
+import { eitherOf, paymentMethods } from '../core/storeBrand';
 import { useStorePath } from '../core/storefront';
 
 export function HomePage() {
   const pLink = useStorePath();
+  const { settings } = useSettings();
   const [products, setProducts] = useState<Product[]>([]);
   const [clearanceDeals, setClearanceDeals] = useState<ClearanceDeal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +37,7 @@ export function HomePage() {
 
   const slides = useMemo(() => {
     const [first, second] = categories;
+    const payBy = paymentMethods(settings);
     return [
       {
         title: 'Everyday essentials, delivered free',
@@ -50,14 +54,14 @@ export function HomePage() {
         theme: 'orange' as const,
       },
       {
-        title: 'Pay on delivery, or online',
-        text: second ? `Try our ${second.name} range — UPI, cards, netbanking or cash.` : 'UPI, cards, netbanking or cash — your choice.',
+        title: payBy.length > 1 ? 'Pay on delivery, or online' : 'Pay when it arrives',
+        text: `${second ? `Try our ${second.name} range. ` : ''}Pay by ${eitherOf(payBy)}.`,
         cta: 'Explore deals',
         link: `${pLink('/products')}?sort=price_asc`,
         theme: 'blue' as const,
       },
     ];
-  }, [categories]);
+  }, [categories, settings]);
 
   useEffect(() => {
     if (paused) return;

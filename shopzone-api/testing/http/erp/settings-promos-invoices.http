@@ -10,8 +10,9 @@
 @adminToken = replace-with-admin-jwt
 
 ### Get Store Settings (public)
-# Description: What a visitor may read: store name, contact details, GSTIN, UPI id
-# Expected: 200 OK with exactly: id, storeName, legalName, gstin, stateCode, address, phone, email, tagline, footerNote, upiId.
+# Description: What a visitor may read: store name, contact details, GSTIN, UPI id, shop address, and whether it sells online
+# Expected: 200 OK with exactly: id, storeName, legalName, gstin, stateCode, address, phone, email, tagline, footerNote, upiId,
+#           slug, onlineStore, openForOrders.
 #           It must NOT contain invoicePrefix, posPrefix, nextInvoiceSeq, subscriptionPlan, featureFlags(Json), rolePermissions(Json),
 #           ownerName, monthlyRent, planExpiresAt, rentStatus or expiryRescueRulesJson
 # Dependencies: Public

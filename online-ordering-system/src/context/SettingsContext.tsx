@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../core/api';
 import type {
   FeatureFlags,
@@ -7,6 +7,7 @@ import type {
   StaffRoleKey,
   StoreSettings,
 } from '../core/models';
+import { UNNAMED_STORE } from '../core/storeBrand';
 import { useAuth } from './AuthContext';
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -50,6 +51,10 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
 
 interface SettingsContextValue {
   settings: StoreSettings | null;
+  /** The store's own name, as shoppers should read it. */
+  storeName: string;
+  /** False when the store has its online shop switched off, so the shopping pages are closed. */
+  sellsOnline: boolean;
   flags: FeatureFlags;
   rolePermissions: RolePermissions;
   canAccessModule: (role: string | undefined, mod: keyof StaffModuleFlags) => boolean;
@@ -59,6 +64,8 @@ interface SettingsContextValue {
 
 const SettingsContext = createContext<SettingsContextValue>({
   settings: null,
+  storeName: UNNAMED_STORE,
+  sellsOnline: true,
   flags: DEFAULT_FLAGS,
   rolePermissions: DEFAULT_ROLE_PERMISSIONS,
   canAccessModule: () => true,
@@ -71,12 +78,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const { admin, user } = useAuth();
   const activeStoreId = admin?.storeId ?? user?.storeId ?? null;
   const isStaff = admin !== null;
+  const latestRequest = useRef(0);
 
   const refreshSettings = useCallback(async () => {
+    const request = ++latestRequest.current;
     // Visitors and customers only get the public subset; the module switches and the plan are for signed-in staff.
     const load = isStaff ? api.getManagedSettings : api.getStoreSettings;
     try {
-      setSettings(await load());
+      const next = await load();
+      // The first request asks for the store visited last time, before the address has been looked up. If that reply comes
+      // in late it must not replace this store's name and UPI details.
+      if (request === latestRequest.current) setSettings(next);
     } catch {
       // keep default flags if backend is unreachable during initial render
     }
@@ -115,7 +127,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   return (
     <SettingsContext.Provider
-      value={{ settings, flags, rolePermissions, canAccessModule, refreshSettings, setSettings }}
+      value={{
+        settings,
+        storeName: settings?.storeName || UNNAMED_STORE,
+        sellsOnline: settings?.onlineStore !== false,
+        flags,
+        rolePermissions,
+        canAccessModule,
+        refreshSettings,
+        setSettings,
+      }}
     >
       {children}
     </SettingsContext.Provider>

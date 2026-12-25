@@ -110,8 +110,8 @@ rows. Stores are created by the platform owner with `POST /tenants`.
   also to the server log; reading another store's data is not recorded. Note that "platform owner" means any ADMIN account of
   store 1, so every admin you create in store 1 can open every store.
 - A visitor who is not signed in (the public storefront) names the store with `x-store-id`; without it, store 1.
-- `GET /settings` is public and returns only the store's name, contact details, GSTIN and UPI id (an allow-list in
-  `settings.service.ts`, so a new column stays private until it is listed). `GET /settings/manage` is for signed-in staff:
+- `GET /settings` is public and returns only the store's name, contact details, GSTIN, UPI id, shop address (`slug`) and
+  whether it sells online (an allow-list in `settings.service.ts`, so a new column stays private until it is listed). `GET /settings/manage` is for signed-in staff:
   the module switches for every role, and the plan, rent and invoice counter for an ADMIN only. Internal code reads the whole
   row with `SettingsService.get`, which no route returns.
 - Sign-up and customer login use the same header (the storefront sends it; see the web README). **The same email can have a separate account in every store**, so a
@@ -190,7 +190,12 @@ return 0.
 - **E-invoice and e-way numbers** come from the government portal and are typed in; the API never makes them.
 - **Opening stock** is never invented at start-up. `node prisma/backfill-opening-stock.js --store <id> --qty <n>` lists what
   a one-off backfill would do; add `--apply` to write it.
-- **Store addresses** (`/s/<slug>`) match the `slug` column only. An unknown address is a 404.
+- **Store addresses** (`/s/<slug>`) match the `slug` column only. An unknown address is a 404. A link to a store's shop must be
+  built from its `slug` too, never from its name: the owner can change the name, and the address does not follow.
+- **Online shop switch:** while a store's `onlineStore` module is off, or the store is suspended or expired, quotes, orders and
+  sign-ups are refused with a 403 (`isShopOpen` in `common/store-status.ts`). Customers can still sign in and see or cancel
+  past orders, and the counter is not affected. Staff need the module to open online orders, so orders still open when it is
+  switched off wait until it is on again.
 
 ## Switching products off, and showing them online
 

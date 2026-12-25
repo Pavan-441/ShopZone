@@ -341,6 +341,10 @@ export type RolePermissions = Record<StaffRoleKey, StaffModuleFlags>;
 
 export interface StoreSettings {
   id: number;
+  /** False when the store has no online shop (its "Online Storefront" module is off). */
+  onlineStore?: boolean;
+  /** False when it has no online shop, or is suspended or expired. */
+  openForOrders?: boolean;
   storeName: string;
   legalName: string;
   gstin?: string;
@@ -512,13 +516,13 @@ export const PAYMENT_LABEL: Record<string, string> = {
   REFUND_PENDING: 'Refund pending',
   REFUND_CHECK: 'Check for refund',
   REVERSED: 'Khata entry reversed',
-  KHATA: 'ShopZone Khata',
+  KHATA: 'Khata',
 };
 
 export const PAYMENT_METHOD_LABEL: Record<string, string> = {
   COD: 'Cash on delivery',
   UPI: 'UPI',
-  KHATA: 'ShopZone Khata',
+  KHATA: 'Khata',
   RAZORPAY: 'Online (Razorpay)',
 };
 

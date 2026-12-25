@@ -37,7 +37,7 @@ export function OrderDetailPage() {
   const toast = useToast();
 
   const [order, setOrder] = useState<Order | null>(null);
-  const { settings } = useSettings();
+  const { settings, storeName } = useSettings();
   const [printingInvoice, setPrintingInvoice] = useState(false);
   const stopPrinting = useCallback(() => setPrintingInvoice(false), []);
   const [loading, setLoading] = useState(true);
@@ -161,7 +161,7 @@ export function OrderDetailPage() {
         <div className="alert success no-print">
           <i className="fas fa-circle-check" />
           <div>
-            <strong>Order #{order.id} placed!</strong> Thank you for shopping with ShopZone.
+            <strong>Order #{order.id} placed!</strong> Thank you for shopping with {storeName}.
           </div>
         </div>
       )}

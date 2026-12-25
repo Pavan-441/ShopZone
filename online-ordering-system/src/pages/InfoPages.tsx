@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ProductCard } from '../components/ProductCard';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { useWishlist } from '../context/WishlistContext';
 import { api } from '../core/api';
@@ -112,12 +113,13 @@ export function HelpPage() {
 }
 
 export function StaticPage({ mode }: { mode: 'about' | 'terms' | 'privacy' }) {
-  const title = mode === 'about' ? 'About ShopZone' : mode === 'terms' ? 'Terms of Use' : 'Privacy Policy';
+  const { storeName } = useSettings();
+  const title = mode === 'about' ? `About ${storeName}` : mode === 'terms' ? 'Terms of Use' : 'Privacy Policy';
   return (
     <div className="container page stack" style={{ maxWidth: 760 }}>
       <div className="card card-body stack">
         <h1>{title}</h1>
-        {mode === 'about' && <p className="muted">ShopZone brings everyday groceries, drinks, snacks, and essentials straight to your door with transparent pricing and free delivery.</p>}
+        {mode === 'about' && <p className="muted">{storeName} brings everyday groceries, drinks, snacks, and essentials straight to your door with transparent pricing and free delivery.</p>}
         {mode === 'terms' && <p className="muted">Orders may be cancelled from My Orders prior to shipment. Online payments for cancelled orders are refunded to the original payment method within 5–7 working days.</p>}
         {mode === 'privacy' && <p className="muted">Your saved addresses and order history are stored securely on the server. Browser storage is used only for your active session, wishlist, and guest cart.</p>}
       </div>

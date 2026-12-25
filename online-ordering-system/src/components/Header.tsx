@@ -2,15 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useSettings } from '../context/SettingsContext';
 import { useWishlist } from '../context/WishlistContext';
 import { api } from '../core/api';
 import { categoryIcon, formatINR, type Product } from '../core/models';
 import { ProductImage } from './ProductImage';
+import { StoreBrand } from './StoreBrand';
 
 export function Header() {
   const { user, isLoggedIn, loginPrompt, logout } = useAuth();
   const { count: cartCount } = useCart();
   const { count: wishCount } = useWishlist();
+  // With the online shop switched off only the account and past orders are left, so nothing here offers to shop.
+  const { storeName, sellsOnline } = useSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const slugMatch = location.pathname.match(/^\/s\/([^/]+)/);
@@ -26,8 +30,8 @@ export function Header() {
   const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    api.getProducts().then(setProducts).catch(() => {});
-  }, []);
+    if (sellsOnline) api.getProducts().then(setProducts).catch(() => {});
+  }, [sellsOnline]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -86,62 +90,61 @@ export function Header() {
             <i className="fas fa-bars" />
           </button>
 
-          <Link to={pLink('/')} className="sz-brand" aria-label="ShopZone home">
-            <img src="/assets/ShopZone Logo.png" alt="ShopZone" width={40} height={40} />
-            <span>
-              Shop<b>Zone</b>
-            </span>
+          <Link to={pLink('/')} className="sz-brand" aria-label={`${storeName} home`}>
+            <StoreBrand size={40} />
           </Link>
 
-          <form className="sz-search" role="search" onSubmit={onSearch}>
-            <input
-              type="search"
-              className="sz-search-input"
-              placeholder="Search for products, brands and more"
-              aria-label="Search products"
-              autoComplete="off"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSuggestOpen(true);
-              }}
-              onFocus={() => setSuggestOpen(true)}
-            />
-            <button type="submit" className="sz-search-btn" aria-label="Search">
-              <i className="fas fa-magnifying-glass" />
-            </button>
+          {sellsOnline && (
+            <form className="sz-search" role="search" onSubmit={onSearch}>
+              <input
+                type="search"
+                className="sz-search-input"
+                placeholder="Search for products, brands and more"
+                aria-label="Search products"
+                autoComplete="off"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setSuggestOpen(true);
+                }}
+                onFocus={() => setSuggestOpen(true)}
+              />
+              <button type="submit" className="sz-search-btn" aria-label="Search">
+                <i className="fas fa-magnifying-glass" />
+              </button>
 
-            {suggestOpen && suggestions.length > 0 && (
-              <ul className="sz-suggestions card" role="listbox">
-                {suggestions.map((p) => (
+              {suggestOpen && suggestions.length > 0 && (
+                <ul className="sz-suggestions card" role="listbox">
+                  {suggestions.map((p) => (
+                    <li
+                      key={p.id}
+                      role="option"
+                      onMouseDown={() => {
+                        setSuggestOpen(false);
+                        navigate(pLink(`/products/${p.id}`));
+                      }}
+                    >
+                      <ProductImage src={p.imageUrl} alt="" className="sz-s-thumb" />
+                      <span className="grow">
+                        <span className="sz-s-name">{p.name}</span>
+                        <span className="subtle">in {p.category || 'All products'}</span>
+                      </span>
+                      <span className="price">{formatINR(p.price)}</span>
+                    </li>
+                  ))}
                   <li
-                    key={p.id}
-                    role="option"
+                    className="sz-see-all"
                     onMouseDown={() => {
                       setSuggestOpen(false);
-                      navigate(pLink(`/products/${p.id}`));
+                      navigate(`${pLink('/products')}?q=${encodeURIComponent(query.trim())}`);
                     }}
                   >
-                    <ProductImage src={p.imageUrl} alt="" className="sz-s-thumb" />
-                    <span className="grow">
-                      <span className="sz-s-name">{p.name}</span>
-                      <span className="subtle">in {p.category || 'All products'}</span>
-                    </span>
-                    <span className="price">{formatINR(p.price)}</span>
+                    <i className="fas fa-magnifying-glass" /> See all results for “{query.trim()}”
                   </li>
-                ))}
-                <li
-                  className="sz-see-all"
-                  onMouseDown={() => {
-                    setSuggestOpen(false);
-                    navigate(`${pLink('/products')}?q=${encodeURIComponent(query.trim())}`);
-                  }}
-                >
-                  <i className="fas fa-magnifying-glass" /> See all results for “{query.trim()}”
-                </li>
-              </ul>
-            )}
-          </form>
+                </ul>
+              )}
+            </form>
+          )}
 
           <nav className="sz-actions" aria-label="Account and cart">
             {isLoggedIn ? (
@@ -160,7 +163,7 @@ export function Header() {
                     </div>
                     <Link to={pLink('/account')}><i className="far fa-user" /> My Profile</Link>
                     <Link to={pLink('/orders')}><i className="fas fa-box" /> Orders</Link>
-                    <Link to={pLink('/wishlist')}><i className="far fa-heart" /> Wishlist</Link>
+                    {sellsOnline && <Link to={pLink('/wishlist')}><i className="far fa-heart" /> Wishlist</Link>}
                     <Link to={pLink('/help')}><i className="far fa-circle-question" /> Help Center</Link>
                     <button type="button" onClick={logout}>
                       <i className="fas fa-arrow-right-from-bracket" /> Logout
@@ -187,40 +190,46 @@ export function Header() {
               </>
             )}
 
-            <Link to={pLink('/wishlist')} className="sz-action sz-icon-only-sm" aria-label="Wishlist">
-              <span className="sz-icon-wrap">
-                <i className="far fa-heart" />
-                {wishCount > 0 && <span className="sz-count">{wishCount}</span>}
-              </span>
-              <span className="label">Wishlist</span>
-            </Link>
+            {sellsOnline && (
+              <>
+                <Link to={pLink('/wishlist')} className="sz-action sz-icon-only-sm" aria-label="Wishlist">
+                  <span className="sz-icon-wrap">
+                    <i className="far fa-heart" />
+                    {wishCount > 0 && <span className="sz-count">{wishCount}</span>}
+                  </span>
+                  <span className="label">Wishlist</span>
+                </Link>
 
-            <Link to={pLink('/cart')} className="sz-action" aria-label={`Cart, ${cartCount} items`}>
-              <span className="sz-icon-wrap">
-                <i className="fas fa-cart-shopping" />
-                {cartCount > 0 && <span className="sz-count">{cartCount > 99 ? '99+' : cartCount}</span>}
-              </span>
-              <span className="label">Cart</span>
-            </Link>
+                <Link to={pLink('/cart')} className="sz-action" aria-label={`Cart, ${cartCount} items`}>
+                  <span className="sz-icon-wrap">
+                    <i className="fas fa-cart-shopping" />
+                    {cartCount > 0 && <span className="sz-count">{cartCount > 99 ? '99+' : cartCount}</span>}
+                  </span>
+                  <span className="label">Cart</span>
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </div>
 
-      <nav className="sz-catbar" aria-label="Shop by category">
-        <div className="container sz-cats">
-          <Link to={pLink('/products')} className={currentCategory === null ? 'active' : ''}>
-            All products
-          </Link>
-          {categories.map((c) => (
-            <Link key={c} to={`${pLink('/products')}?category=${encodeURIComponent(c)}`} className={currentCategory === c ? 'active' : ''}>
-              {c}
+      {sellsOnline && (
+        <nav className="sz-catbar" aria-label="Shop by category">
+          <div className="container sz-cats">
+            <Link to={pLink('/products')} className={currentCategory === null ? 'active' : ''}>
+              All products
             </Link>
-          ))}
-          <span className="sz-cat-spacer" />
-          <Link to={pLink('/help')} className="sz-aux">Help</Link>
-          <Link to={pLink('/contact')} className="sz-aux">Contact</Link>
-        </div>
-      </nav>
+            {categories.map((c) => (
+              <Link key={c} to={`${pLink('/products')}?category=${encodeURIComponent(c)}`} className={currentCategory === c ? 'active' : ''}>
+                {c}
+              </Link>
+            ))}
+            <span className="sz-cat-spacer" />
+            <Link to={pLink('/help')} className="sz-aux">Help</Link>
+            <Link to={pLink('/contact')} className="sz-aux">Contact</Link>
+          </div>
+        </nav>
+      )}
 
       {drawerOpen && (
         <div className="backdrop drawer-backdrop" onClick={() => setDrawerOpen(false)}>
@@ -232,20 +241,22 @@ export function Header() {
                 <i className="fas fa-xmark" />
               </button>
             </div>
-            <div className="drawer-section">
-              <h4>Shop by category</h4>
-              <Link to={pLink('/products')}><i className="fas fa-store" /> All products</Link>
-              {categories.map((c) => (
-                <Link key={c} to={`${pLink('/products')}?category=${encodeURIComponent(c)}`}>
-                  <i className={`fas ${categoryIcon(c)}`} /> {c}
-                </Link>
-              ))}
-            </div>
+            {sellsOnline && (
+              <div className="drawer-section">
+                <h4>Shop by category</h4>
+                <Link to={pLink('/products')}><i className="fas fa-store" /> All products</Link>
+                {categories.map((c) => (
+                  <Link key={c} to={`${pLink('/products')}?category=${encodeURIComponent(c)}`}>
+                    <i className={`fas ${categoryIcon(c)}`} /> {c}
+                  </Link>
+                ))}
+              </div>
+            )}
             <div className="drawer-section">
               <h4>My account</h4>
               <Link to={pLink('/orders')}><i className="fas fa-box" /> My Orders</Link>
-              <Link to={pLink('/wishlist')}><i className="far fa-heart" /> Wishlist</Link>
-              <Link to={pLink('/cart')}><i className="fas fa-cart-shopping" /> Cart</Link>
+              {sellsOnline && <Link to={pLink('/wishlist')}><i className="far fa-heart" /> Wishlist</Link>}
+              {sellsOnline && <Link to={pLink('/cart')}><i className="fas fa-cart-shopping" /> Cart</Link>}
               <Link to={pLink('/account')}><i className="far fa-user" /> Profile</Link>
             </div>
             <div className="drawer-section">

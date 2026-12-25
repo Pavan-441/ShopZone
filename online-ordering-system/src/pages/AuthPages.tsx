@@ -3,17 +3,15 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { PasswordInput } from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage } from '../core/models';
-import { useStorePath } from '../core/storefront';
-
-function safeReturnUrl(raw: string | null, fallback = '/'): string {
-  return raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : fallback;
-}
+import { safeReturnUrl, useStorePath } from '../core/storefront';
 
 export function LoginPage() {
   const { startSession } = useAuth();
+  const { storeName, sellsOnline } = useSettings();
   const cart = useCart();
   const toast = useToast();
   const navigate = useNavigate();
@@ -49,7 +47,7 @@ export function LoginPage() {
   return (
     <div className="container page" style={{ maxWidth: 460 }}>
       <form className="card card-body stack" onSubmit={submit}>
-        <h1>Login to ShopZone</h1>
+        <h1>Login to {storeName}</h1>
         {cart.count > 0 && (
           <div className="alert info">
             <i className="fas fa-cart-shopping" /> {cart.count} item{cart.count === 1 ? '' : 's'} in your cart will be added to your account.
@@ -81,9 +79,11 @@ export function LoginPage() {
         <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
           {busy && <span className="spinner" />} Login
         </button>
-        <p className="muted" style={{ textAlign: 'center' }}>
-          New to ShopZone? <Link to={`${pLink('/signup')}?returnUrl=${encodeURIComponent(safeReturnUrl(params.get('returnUrl'), pLink('/')))}`}>Create an account</Link>
-        </p>
+        {sellsOnline && (
+          <p className="muted" style={{ textAlign: 'center' }}>
+            New to {storeName}? <Link to={`${pLink('/signup')}?returnUrl=${encodeURIComponent(safeReturnUrl(params.get('returnUrl'), pLink('/')))}`}>Create an account</Link>
+          </p>
+        )}
       </form>
 
       {forgotOpen && (
@@ -166,6 +166,7 @@ export function LoginPage() {
 
 export function SignupPage() {
   const { startSession } = useAuth();
+  const { storeName } = useSettings();
   const cart = useCart();
   const toast = useToast();
   const navigate = useNavigate();
@@ -185,7 +186,7 @@ export function SignupPage() {
     try {
       const res = await api.register({ name, email, password });
       startSession(res, email);
-      toast.success('Account created! Welcome to ShopZone.');
+      toast.success(`Account created! Welcome to ${storeName}.`);
       navigate(safeReturnUrl(params.get('returnUrl'), pLink('/')), { replace: true });
     } catch (err) {
       setError(errorMessage(err, 'Could not create account'));

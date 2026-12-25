@@ -349,7 +349,8 @@ export const api = {
 
   // GST, Promos & Settings (M3)
   /** Public: store name, contact details and UPI id only. */
-  getStoreSettings: () => request<StoreSettings>('/settings'),
+  getStoreSettings: (storeId?: number) =>
+    request<StoreSettings>('/settings', storeId ? { headers: { 'x-store-id': String(storeId) } } : {}),
   /** Signed-in staff: also the module switches (and, for an ADMIN, the plan and invoice counter). */
   getManagedSettings: () => request<StoreSettings>('/settings/manage', {}, 'admin'),
   updateStoreSettings: (data: Partial<StoreSettings>) =>

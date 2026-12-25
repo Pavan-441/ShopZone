@@ -408,6 +408,10 @@ export type RolePermissions = Record<StaffRoleKey, StaffModuleFlags>;
 
 export interface StoreSettings {
   id: number;
+  /** The store's saved web address: its online shop is at `/s/<slug>`. */
+  slug?: string | null;
+  /** False when the store has no online shop (its "Online Storefront" module is off). */
+  onlineStore?: boolean;
   storeName: string;
   legalName: string;
   gstin?: string;

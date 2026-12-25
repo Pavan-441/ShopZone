@@ -18,7 +18,7 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { postCustomerLedger } from '../common/customer-ledger';
 import { Role } from '../common/enums/role.enum';
 import { r2 } from '../common/money';
-import { isStoreOpen } from '../common/store-status';
+import { isShopOpen } from '../common/store-status';
 import { InventoryService } from '../inventory/inventory.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
@@ -380,7 +380,7 @@ export class OrdersService {
 
     // The customer's own store decides the UPI id, the GST origin state and the invoice numbering.
     const storeSettings = await this.settings.get(Number(user.storeId ?? 1));
-    if (!isStoreOpen(Number(storeSettings.id), storeSettings)) {
+    if (!isShopOpen(Number(storeSettings.id), storeSettings)) {
       throw new ForbiddenException('This store is not taking orders right now');
     }
 

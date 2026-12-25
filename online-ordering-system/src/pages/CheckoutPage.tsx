@@ -34,7 +34,7 @@ export function CheckoutPage() {
   const [showAll, setShowAll] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>('COD');
   const [upiReference, setUpiReference] = useState('');
-  const { settings } = useSettings();
+  const { storeName } = useSettings();
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<PaymentOrderResponse | null>(null);
@@ -178,7 +178,7 @@ export function CheckoutPage() {
       amount: orderSession.amount,
       currency: orderSession.currency,
       order_id: orderSession.razorpayOrderId,
-      name: 'ShopZone',
+      name: storeName,
       prefill: { name: user?.name, email: user?.email, contact: selected?.phone },
     });
     setVerifying(true);
@@ -380,7 +380,7 @@ export function CheckoutPage() {
                     <i className="fas fa-mobile-screen-button" />
                     <div className="grow">
                       <div className="strong">Pay with UPI</div>
-                      <div className="subtle">Pay {settings?.storeName ?? 'the store'} directly from any UPI app</div>
+                      <div className="subtle">Pay {storeName} directly from any UPI app</div>
                     </div>
                   </label>
                   {payment === 'UPI' && !quote && <div className="subtle" style={{ padding: '0 14px 14px' }}>Calculating your total…</div>}
@@ -398,9 +398,9 @@ export function CheckoutPage() {
                           className="btn btn-outline"
                           href={buildUpiLink({
                             upiId,
-                            payeeName: settings?.storeName ?? 'ShopZone',
+                            payeeName: storeName,
                             amount: payable,
-                            note: 'ShopZone order',
+                            note: 'Online order',
                           })}
                         >
                           <i className="fas fa-up-right-from-square" /> Open UPI app

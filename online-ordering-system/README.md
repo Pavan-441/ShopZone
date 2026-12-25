@@ -31,16 +31,24 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 
-## Which store this storefront belongs to
+## Which store a visitor sees
 
-All stores share one API and database, and the API learns which store a visitor means from the `x-store-id` header. A
-visitor who is not signed in must therefore say it, and a customer can only sign in to the store they are browsing (the same
-email can be a separate account in each store).
+Every store shares this one app, one API and one database. A store's shop is at `/s/<address>`. The address (`slug`) is set
+when the store is created and does not change when the store is renamed. An unknown address shows an error, never another store.
 
-The storefront takes its store, in order, from a `?store=2` link (remembered for later visits), from what it remembered, then
-from `VITE_STORE_ID` in the build. With none of these it is the first store. Give each store's customers a link or a
-deployment that sets one of them. Signed-in staff and customers always use the store of their own account, and the admin
-panel has no store switcher: only the API lets the platform owner open another store (see the API README).
+The plain address `/` opens the first store, unless the visitor came with `?store=2` (remembered for later visits) or the
+build sets `VITE_STORE_ID`. A signed-in customer always uses the store of their own account, and the same email can be a
+separate account in each store.
+
+- **Branding:** the name in the header, footer, browser tab and messages is the store's own, from `GET /settings`. Never write
+  "ShopZone" in a page. Stores cannot upload a logo yet, so all but the first get a tile with their initial. Only ways to pay
+  that the store really has are shown. Both live in `src/core/storeBrand.ts`.
+- **Closed shops:** with the store's "Online Storefront" module off, the shopping pages show a notice (`ShopClosedPage`), while
+  sign-in and past orders keep working. A suspended or expired store keeps its pages and gets a banner. The API refuses orders
+  and sign-ups in both cases.
+- **Hosting:** send every path to `index.html`, add this site's address to the API's `FRONTEND_ORIGIN`, and set
+  `VITE_STOREFRONT_URL` in the staff app. On an address such as `myshop.example.app` the first part is read as a store's
+  address, so share the `/s/...` links there.
 
 ## Printing the 80mm receipt
 

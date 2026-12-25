@@ -5,9 +5,11 @@
 .sz-topbar { background: var(--navy-900); color: #fff; }
 .sz-bar { display: flex; align-items: center; gap: 16px; height: var(--header-h); }
 .sz-hamburger { display: none; background: none; border: 0; color: #fff; font-size: 1.2rem; width: 36px; height: 36px; cursor: pointer; }
-.sz-brand { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; flex-shrink: 0; }
+/* The store's own name, up to 150 characters: it shortens with "..." instead of pushing the search and cart away. */
+.sz-brand { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; flex: 0 1 auto; min-width: 0; max-width: 300px; }
+.sz-brand .sz-brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sz-brand:hover { text-decoration: none; }
-.sz-brand img { width: 40px; height: 40px; border-radius: 8px; background: #fff; padding: 2px; object-fit: contain; }
+.sz-brand img { width: 40px; height: 40px; border-radius: 8px; background: #fff; padding: 2px; object-fit: contain; flex-shrink: 0; }
 .sz-brand b { color: var(--orange-500); }
 
 .sz-search { position: relative; flex: 1; display: flex; max-width: 720px; }
@@ -22,7 +24,7 @@
 .sz-s-name { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sz-see-all { border-top: 1px solid var(--border); color: var(--blue-600); font-weight: 600; font-size: 0.9rem; }
 
-.sz-actions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.sz-actions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
 .sz-action { display: flex; align-items: center; gap: 8px; color: #fff; background: none; border: 0; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 600; font-size: 0.92rem; }
 .sz-action:hover { background: rgba(255, 255, 255, 0.1); text-decoration: none; }
 .sz-action > i, .sz-icon-wrap > i { font-size: 1.2rem; }
@@ -70,11 +72,17 @@
   .sz-actions .label { display: none; }
   .sz-bar { flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 10px; gap: 10px 12px; }
   .sz-hamburger { display: inline-flex; align-items: center; justify-content: center; }
-  .sz-brand { margin-right: auto; }
+  .sz-brand { flex: 1 1 0; max-width: none; }
   .sz-search { order: 3; flex-basis: 100%; max-width: none; }
   .sz-aux, .sz-cat-spacer { display: none; }
 }
-@media (max-width: 480px) { .sz-icon-only-sm { display: none; } }
+@media (max-width: 480px) {
+  .sz-icon-only-sm { display: none; }
+  /* A phone has room for about ten letters beside the logo, so the store's name takes two lines instead of being cut. */
+  .sz-brand { font-size: 1rem; line-height: 1.2; }
+  .sz-brand .sz-brand-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .sz-login-btn { padding: 8px 14px; }
+}
 
 /* Home Hero + Category Strip + Rails */
 .sz-home { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; }
@@ -144,6 +152,8 @@
 .sz-footer-col h4 { color: #8d99b8; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; }
 .sz-footer-col a { color: #e6ebf5; }
 .sz-footer-brand { font-size: 1.4rem; font-weight: 700; color: #fff !important; display: inline-flex; align-items: center; gap: 8px; }
+.sz-footer-brand img { width: 34px; height: 34px; border-radius: 6px; background: #fff; padding: 2px; object-fit: contain; flex-shrink: 0; }
+.sz-footer-brand .sz-brand-name { min-width: 0; overflow-wrap: anywhere; }
 .sz-footer-brand b { color: var(--orange-500); }
 .sz-footer-bottom { background: var(--navy-950); color: #8d99b8; font-size: 0.82rem; padding: 14px 0; }
 .sz-pay { display: flex; align-items: center; gap: 8px; }

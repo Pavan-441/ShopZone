@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { getStorefrontUrl } from '../core/storefrontUrl';
+import { useSettings } from '../context/SettingsContext';
 
 const PORTAL_LINKS = [
   { to: '/pos/login', label: 'POS Terminal', icon: 'fa-cash-register' },
 ];
 
 export function Header() {
-  const { user, boundLocation, isLoggedIn, logout } = useAuth();
-  const storefrontUrl = getStorefrontUrl(boundLocation?.storeName);
+  const { user, isLoggedIn, logout } = useAuth();
+  const { storefrontUrl } = useSettings();
   const location = useLocation();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -49,16 +49,18 @@ export function Header() {
           <span style={{ flex: 1 }} />
 
           <nav className="sz-actions" aria-label="Portal actions">
-            <a
-              href={storefrontUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="sz-action"
-              aria-label="Online Storefront"
-            >
-              <i className="fas fa-bag-shopping" />
-              <span className="label">Online Storefront</span>
-            </a>
+            {storefrontUrl && (
+              <a
+                href={storefrontUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sz-action"
+                aria-label="Online Storefront"
+              >
+                <i className="fas fa-bag-shopping" />
+                <span className="label">Online Storefront</span>
+              </a>
+            )}
 
             {isLoggedIn ? (
               <div className="sz-account">
@@ -103,14 +105,16 @@ export function Header() {
             </Link>
           ))}
           <span className="sz-cat-spacer" />
-          <a
-            href={storefrontUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="sz-aux"
-          >
-            Online Storefront <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.72rem', marginLeft: 4 }} />
-          </a>
+          {storefrontUrl && (
+            <a
+              href={storefrontUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sz-aux"
+            >
+              Online Storefront <i className="fas fa-arrow-up-right-from-square" style={{ fontSize: '0.72rem', marginLeft: 4 }} />
+            </a>
+          )}
         </div>
       </nav>
 
@@ -132,12 +136,14 @@ export function Header() {
                 </Link>
               ))}
             </div>
-            <div className="drawer-section">
-              <h4>Customer Store</h4>
-              <a href={storefrontUrl} target="_blank" rel="noopener noreferrer">
-                <i className="fas fa-bag-shopping" /> Online Storefront
-              </a>
-            </div>
+            {storefrontUrl && (
+              <div className="drawer-section">
+                <h4>Customer Store</h4>
+                <a href={storefrontUrl} target="_blank" rel="noopener noreferrer">
+                  <i className="fas fa-bag-shopping" /> Online Storefront
+                </a>
+              </div>
+            )}
             {isLoggedIn && (
               <div className="drawer-section">
                 <h4>Session</h4>

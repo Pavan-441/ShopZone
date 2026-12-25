@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
-import { isStoreOpen } from '../common/store-status';
+import { isShopOpen, sellsOnline } from '../common/store-status';
 import { UPI_ID_PATTERN } from '../common/upi-id';
 import type { StoreSettings } from '@prisma/client';
 import type { Numeric } from '../prisma/decimal-as-number';
@@ -40,6 +40,12 @@ export interface PublicStoreSettings {
   tagline: string | null;
   footerNote: string | null;
   upiId: string | null;
+  /** The store's web address: its shop is at `/s/<slug>`. */
+  slug: string | null;
+  /** False when the store has no online shop (its "Online Storefront" module is off). */
+  onlineStore: boolean;
+  /** False when it has no online shop, or is suspended or expired. */
+  openForOrders: boolean;
 }
 
 export interface StaffStoreSettings extends PublicStoreSettings {
@@ -73,6 +79,9 @@ export function toPublicSettings(row: StoreSettingsRow): PublicStoreSettings {
     tagline: row.tagline,
     footerNote: row.footerNote,
     upiId: row.upiId,
+    slug: row.slug,
+    onlineStore: sellsOnline(row),
+    openForOrders: isShopOpen(Number(row.id), row),
   };
 }
 
@@ -252,12 +261,13 @@ export class SettingsService implements OnModuleInit {
       storeName: store.storeName,
       tagline: store.tagline,
       rentStatus: store.rentStatus,
-      openForOrders: isStoreOpen(Number(store.id), store),
+      onlineStore: sellsOnline(store),
+      openForOrders: isShopOpen(Number(store.id), store),
       featureFlags: parseFlags(store.featureFlagsJson),
     };
   }
 
-  /** `GET /settings`: contact details and the UPI id only. */
+  /** `GET /settings`: contact details, the UPI id, the shop's address and whether it sells online. */
   async getPublic(storeId = 1): Promise<PublicStoreSettings> {
     return toPublicSettings(await this.findRow(storeId));
   }

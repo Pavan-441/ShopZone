@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   OnModuleInit,
@@ -14,7 +15,7 @@ import { Role } from '../common/enums/role.enum';
 import { isDevOrTest, jwtSecret } from '../common/security/jwt-secret';
 import { DEFAULT_STORE_ID } from '../common/store-context';
 import { isRole, type TokenScope } from '../common/store-scope';
-import { isStoreOpen } from '../common/store-status';
+import { isStoreOpen, sellsOnline } from '../common/store-status';
 import { parseCustomRole } from '../settings/module-flags';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
 import { MailService } from '../mail/mail.service';
@@ -150,7 +151,7 @@ export class AuthService implements OnModuleInit {
 
   /** Creates a customer account in `storeId`. The same email can have a separate account in every store. */
   async register(dto: RegisterDto, storeId = DEFAULT_STORE_ID) {
-    await this.assertStoreOpen(storeId);
+    await this.assertCanJoin(storeId);
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
       where: { storeId_email: { storeId: BigInt(storeId), email } },
@@ -348,7 +349,7 @@ export class AuthService implements OnModuleInit {
       to: email,
       subject: `Your verification code: ${otp}`,
       text: [
-        `Your ShopZone verification code is ${otp}.`,
+        `Your verification code is ${otp}.`,
         'It is valid for 10 minutes. Enter it with your new password to finish resetting it.',
         'If you did not ask to reset your password, ignore this email; your password has not changed.',
       ].join('\n\n'),
@@ -771,16 +772,20 @@ export class AuthService implements OnModuleInit {
     return this.buildStaffResponse(user, storeId, 'counter');
   }
 
-  /** A customer may only join a store that exists and is open for business (signing in to an old account is allowed). */
-  private async assertStoreOpen(storeId: number): Promise<void> {
-    if (storeId > DEFAULT_STORE_ID) {
-      const exists = await this.prisma.storeSettings.findUnique({
-        where: { id: BigInt(storeId) },
-        select: { id: true },
-      });
-      if (!exists) throw new BadRequestException(`Unknown store ${storeId}`);
-    }
+  /**
+   * A customer may only join a store that exists, is open for business and sells online. Signing in to an account they
+   * already have is always allowed, so they can still see past orders.
+   */
+  private async assertCanJoin(storeId: number): Promise<void> {
+    const store = await this.prisma.storeSettings.findUnique({
+      where: { id: BigInt(storeId) },
+      select: { featureFlagsJson: true },
+    });
+    if (!store && storeId > DEFAULT_STORE_ID)
+      throw new BadRequestException(`Unknown store ${storeId}`);
     await this.assertStoreActive(storeId);
+    if (store && !sellsOnline(store))
+      throw new ForbiddenException('This store does not sell online');
   }
 
   private async assertStoreActive(storeId: number): Promise<void> {

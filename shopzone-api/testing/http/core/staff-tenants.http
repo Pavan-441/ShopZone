@@ -12,6 +12,9 @@
 @customerToken = replace-with-customer-jwt
 @tenantId = replace-with-a-test-store-id
 @renewalRequestId = replace-with-a-pending-request-id
+# For the closed-shop cases: a customer of @tenantId, and that store's own admin
+@tenantCustomerToken = replace-with-a-customer-jwt-of-the-test-store
+@tenantCustomerId = replace-with-that-customer-id
 @tenantAdminToken = replace-with-the-test-store-admin-jwt
 @ownerId = replace-with-the-store-admin-user-id
 @cashierId = replace-with-a-cashier-user-id
@@ -256,7 +259,7 @@ Content-Type: application/json
 
 ### Resolve a Store Address
 # Description: Matches the store's own slug only, never its name
-# Expected: 200 OK with storeId and openForOrders
+# Expected: 200 OK with storeId, onlineStore and openForOrders
 # Dependencies: A store with slug "shopzone"
 GET {{baseUrl}}/settings/resolve/shopzone
 
@@ -267,6 +270,89 @@ GET {{baseUrl}}/settings/resolve/shopzone
 # Expected: 404 Not Found, "There is no store at this address"
 # Dependencies: Public
 GET {{baseUrl}}/settings/resolve/no-such-store
+
+###
+
+### Switch a Store's Online Shop Off
+# Description: Moves one module switch; the plan and every other switch stay as they are
+# Expected: 200 OK; featureFlags.onlineStore false, featureFlags.pos still true
+# Dependencies: @tenantId, a test store that sells online. "Switch the Online Shop Back On" below undoes it
+PUT {{baseUrl}}/tenants/{{tenantId}}
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "featureFlags": { "onlineStore": false }
+}
+
+###
+
+### Public Settings of a Closed Shop
+# Description: The storefront reads this to show its "not selling online" page
+# Expected: 200 OK with onlineStore false and openForOrders false
+# Dependencies: The switch is off
+GET {{baseUrl}}/settings
+x-store-id: {{tenantId}}
+
+###
+
+### Join a Closed Shop (refused)
+# Description: Nobody can sign up at a store that does not sell online
+# Expected: 403 Forbidden, "This store does not sell online"
+# Dependencies: The switch is off. Creates nothing
+POST {{baseUrl}}/auth/register
+x-store-id: {{tenantId}}
+Content-Type: application/json
+
+{
+  "name": "Late Shopper",
+  "email": "late-shopper@example.test",
+  "password": "NewPass123"
+}
+
+###
+
+### Quote at a Closed Shop (refused)
+# Description: Orders and payment orders are refused by the same check, before anything is paid
+# Expected: 403 Forbidden, "This store is not taking orders right now"
+# Dependencies: The switch is off; @tenantCustomerToken. The cart may be empty
+POST {{baseUrl}}/orders/quote
+Authorization: Bearer {{tenantCustomerToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+### Past Orders of a Closed Shop
+# Description: Customers keep their history
+# Expected: 200 OK with the customer's orders
+# Dependencies: The switch is off; @tenantCustomerToken, @tenantCustomerId
+GET {{baseUrl}}/orders/user/{{tenantCustomerId}}
+Authorization: Bearer {{tenantCustomerToken}}
+
+###
+
+### The Counter of a Closed Shop
+# Description: The switch is only about the online shop; the counter keeps its products (and its sign-in and bills)
+# Expected: 200 OK with the store's products
+# Dependencies: The switch is off; @tenantAdminToken
+GET {{baseUrl}}/products
+Authorization: Bearer {{tenantAdminToken}}
+
+###
+
+### Switch the Online Shop Back On
+# Description: Undoes "Switch a Store's Online Shop Off"
+# Expected: 200 OK; featureFlags.onlineStore true
+# Dependencies: @tenantId
+PUT {{baseUrl}}/tenants/{{tenantId}}
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "featureFlags": { "onlineStore": true }
+}
 
 ###
 
