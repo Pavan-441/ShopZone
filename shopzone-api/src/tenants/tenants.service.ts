@@ -36,6 +36,11 @@ export const DEFAULT_PLAN_PRICES: PlanPrices = {
   PREMIUM: 1999,
 };
 
+/** The platform client inside a transaction. */
+type PlatformTx = Parameters<
+  Parameters<PlatformPrismaService['$transaction']>[0]
+>[0];
+
 @Injectable()
 export class TenantsService {
   // Creating and managing stores is the one job that is about every store, so it uses the platform client.
@@ -369,29 +374,116 @@ export class TenantsService {
     return this.toSafeStore(updated);
   }
 
+  /**
+   * Adds paid days to a store. Any renewal request the store has waiting is closed as accepted in the same step, so
+   * accepting it later cannot add the days a second time.
+   */
   async renewTenant(id: number, days = 30, caller: StoreIdentity) {
     this.assertSuperAdmin(caller);
-    const store = await this.prisma.storeSettings.findUnique({
-      where: { id: BigInt(id) },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const store = await this.extendPlan(tx, BigInt(id), days);
+      await this.closePendingRequests(tx, store.id);
+      return store;
     });
-    if (!store) throw new NotFoundException(`Tenant store #${id} not found`);
+    return this.toSafeStore(updated);
+  }
 
-    const baseDate =
-      store.planExpiresAt && store.planExpiresAt > new Date()
+  /** Extends from the current expiry, or from today when the plan has already run out, and makes the store active. */
+  private async extendPlan(tx: PlatformTx, storeId: bigint, days: number) {
+    const store = await tx.storeSettings.findUnique({
+      where: { id: storeId },
+    });
+    if (!store)
+      throw new NotFoundException(`Tenant store #${storeId} not found`);
+
+    const now = new Date();
+    const nextExpiry = new Date(
+      store.planExpiresAt && store.planExpiresAt > now
         ? store.planExpiresAt
-        : new Date();
-    const nextExpiry = new Date(baseDate);
+        : now,
+    );
     nextExpiry.setDate(nextExpiry.getDate() + days);
 
-    const updated = await this.prisma.storeSettings.update({
+    return tx.storeSettings.update({
       where: { id: store.id },
-      data: {
-        planExpiresAt: nextExpiry,
-        rentStatus: 'ACTIVE',
+      data: { planExpiresAt: nextExpiry, rentStatus: 'ACTIVE' },
+    });
+  }
+
+  private closePendingRequests(tx: PlatformTx, storeId: bigint) {
+    return tx.contact.updateMany({
+      where: { requestStoreId: storeId, requestStatus: 'PENDING' },
+      data: { requestStatus: 'ACCEPTED', decidedAt: new Date() },
+    });
+  }
+
+  /** Accepts a store owner's renewal request: the store gets the days it asked for. */
+  async acceptRenewal(requestId: number, caller: StoreIdentity) {
+    this.assertSuperAdmin(caller);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const request = await this.decideRequest(tx, requestId, 'ACCEPTED');
+      const store = await this.extendPlan(tx, request.storeId, request.days);
+      await this.closePendingRequests(tx, store.id);
+      return store;
+    });
+    return this.toSafeStore(updated);
+  }
+
+  /** Declines a store owner's renewal request. The store keeps its current plan and expiry date. */
+  async declineRenewal(
+    requestId: number,
+    reason: string | undefined,
+    caller: StoreIdentity,
+  ) {
+    this.assertSuperAdmin(caller);
+    await this.prisma.$transaction((tx) =>
+      this.decideRequest(tx, requestId, 'DECLINED', reason?.trim() || null),
+    );
+    return { id: requestId, requestStatus: 'DECLINED' as const };
+  }
+
+  /**
+   * Moves a request out of PENDING. The status is part of the update's condition, so when two people decide at the
+   * same moment only one of them succeeds.
+   */
+  private async decideRequest(
+    tx: PlatformTx,
+    requestId: number,
+    requestStatus: 'ACCEPTED' | 'DECLINED',
+    decisionNote: string | null = null,
+  ) {
+    const { count } = await tx.contact.updateMany({
+      where: { id: BigInt(requestId), requestStatus: 'PENDING' },
+      data: { requestStatus, decisionNote, decidedAt: new Date() },
+    });
+    const request = await tx.contact.findUnique({
+      where: { id: BigInt(requestId) },
+      select: { requestStoreId: true, requestDays: true, requestStatus: true },
+    });
+    if (!request?.requestStoreId)
+      throw new NotFoundException(`Renewal request #${requestId} not found`);
+    if (count === 0)
+      throw new ConflictException(
+        `This request was already ${(request.requestStatus ?? '').toLowerCase()}`,
+      );
+    return { storeId: request.requestStoreId, days: request.requestDays ?? 30 };
+  }
+
+  /** A store's newest renewal request, for its owner to see the outcome. The message itself belongs to store 1. */
+  async latestRenewalRequest(storeId: number) {
+    const request = await this.prisma.contact.findFirst({
+      where: { requestStoreId: BigInt(storeId) },
+      orderBy: { id: 'desc' },
+      select: {
+        requestStatus: true,
+        requestDays: true,
+        paymentRef: true,
+        decisionNote: true,
+        decidedAt: true,
+        createdAt: true,
       },
     });
-
-    return this.toSafeStore(updated);
+    return { request };
   }
 
   /** Sends a test email for a store, so the Super Admin can check its mailbox (or the platform account) works. */
@@ -464,7 +556,8 @@ export class TenantsService {
 
   /**
    * A store owner asks the platform owner to renew. No payment is taken here, so nothing is extended: the request
-   * lands in the Super Admin's inquiries, and the Super Admin renews from the Tenants screen once paid.
+   * lands in the Super Admin's inquiries, who accepts it once paid or declines it. A store has one request waiting at
+   * a time; asking again only adds a payment reference to it.
    */
   async requestRenewal(
     storeId: number,
@@ -481,33 +574,52 @@ export class TenantsService {
     });
     if (!store) throw new NotFoundException(`Store #${storeId} not found`);
 
-    const subject = `Renewal request: ${store.storeName} (store #${storeId})`;
-    const since = new Date(Date.now() - 24 * 60 * 60_000);
-    const recent = await this.prisma.contact.findFirst({
-      where: { storeId: BigInt(1), subject, createdAt: { gte: since } },
-      select: { id: true },
+    const ref = dto.paymentRef?.trim() || null;
+    const waiting = await this.prisma.contact.findFirst({
+      where: { requestStoreId: store.id, requestStatus: 'PENDING' },
+      orderBy: { id: 'desc' },
+      select: { id: true, requestDays: true },
     });
-    if (!recent) {
-      const expiry = store.planExpiresAt
-        ? store.planExpiresAt.toISOString().slice(0, 10)
-        : 'not set';
-      const ref = dto.paymentRef?.trim();
-      await this.prisma.contact.create({
-        data: {
-          storeId: BigInt(1),
-          name: owner.name.slice(0, 255),
-          email: (owner.email || store.locationEmail || '').slice(0, 255),
-          subject,
-          message: [
-            `${store.storeName} asks to renew for ${dto.days ?? 30} days.`,
-            `Plan: ${store.subscriptionPlan}. Monthly rent: ${store.monthlyRent}. Expires: ${expiry}. Status: ${store.rentStatus}.`,
-            ref
-              ? `Payment reference given by the owner: ${ref} (check it before renewing).`
-              : 'No payment reference given.',
-          ].join('\n'),
-        },
-      });
+    const days = waiting?.requestDays ?? dto.days ?? 30;
+    const expiry = store.planExpiresAt
+      ? store.planExpiresAt.toISOString().slice(0, 10)
+      : 'not set';
+    const message = [
+      `${store.storeName} asks to renew for ${days} days.`,
+      `Plan: ${store.subscriptionPlan}. Monthly rent: ${store.monthlyRent}. Expires: ${expiry}. Status: ${store.rentStatus}.`,
+      ref
+        ? `Payment reference given by the owner: ${ref} (check it before renewing).`
+        : 'No payment reference given.',
+    ].join('\n');
+
+    if (waiting) {
+      if (ref) {
+        await this.prisma.contact.updateMany({
+          where: { id: waiting.id, requestStatus: 'PENDING' },
+          data: { paymentRef: ref, message },
+        });
+      }
+      return {
+        requested: true,
+        message: ref
+          ? 'Payment reference added to the request you already sent.'
+          : 'Your request is already with the platform owner, waiting for a decision.',
+      };
     }
+
+    await this.prisma.contact.create({
+      data: {
+        storeId: BigInt(1),
+        name: owner.name.slice(0, 255),
+        email: (owner.email || store.locationEmail || '').slice(0, 255),
+        subject: `Renewal request: ${store.storeName} (store #${storeId})`,
+        message,
+        requestStoreId: store.id,
+        requestDays: days,
+        requestStatus: 'PENDING',
+        paymentRef: ref,
+      },
+    });
     return {
       requested: true,
       message:

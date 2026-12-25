@@ -28,7 +28,9 @@ describe('TenantsService', () => {
       posBill: { count: jest.fn().mockResolvedValue(0) },
       contact: {
         findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
@@ -163,6 +165,13 @@ describe('TenantsService', () => {
     const res = await service.renewTenant(2, 30, superAdmin);
     expect(res.rentStatus).toBe('ACTIVE');
     expect(res.planExpiresAt).toBeInstanceOf(Date);
+    // A request the store had waiting is closed, so accepting it later cannot add the days again.
+    expect(prisma.contact.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { requestStoreId: 2n, requestStatus: 'PENDING' },
+        data: expect.objectContaining({ requestStatus: 'ACCEPTED' }),
+      }),
+    );
   });
 
   describe('renewal request from a store owner', () => {
@@ -187,17 +196,114 @@ describe('TenantsService', () => {
       expect(prisma.storeSettings.update).not.toHaveBeenCalled();
       expect(prisma.contact.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ storeId: 1n, email: owner.email }),
+          data: expect.objectContaining({
+            storeId: 1n,
+            email: owner.email,
+            requestStoreId: 3n,
+            requestDays: 30,
+            requestStatus: 'PENDING',
+            paymentRef: 'UTR123',
+          }),
         }),
       );
     });
 
-    it('does not send a second request within a day', async () => {
+    it('keeps one waiting request per store and adds a later payment reference to it', async () => {
       const { service, prisma } = makeService();
       prisma.storeSettings.findUnique.mockResolvedValue(store);
-      prisma.contact.findFirst.mockResolvedValue({ id: 5n });
+      prisma.contact.findFirst.mockResolvedValue({ id: 5n, requestDays: 30 });
+
       await service.requestRenewal(3, owner, {});
+      expect(prisma.contact.updateMany).not.toHaveBeenCalled();
+
+      await service.requestRenewal(3, owner, { paymentRef: 'UTR9' });
+      expect(prisma.contact.updateMany.mock.calls[0][0]).toMatchObject({
+        where: { id: 5n, requestStatus: 'PENDING' },
+        data: { paymentRef: 'UTR9' },
+      });
       expect(prisma.contact.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deciding a renewal request', () => {
+    const pending = (prisma: any) => {
+      prisma.contact.updateMany.mockResolvedValue({ count: 1 });
+      prisma.contact.findUnique.mockResolvedValue({
+        requestStoreId: 3n,
+        requestDays: 60,
+        requestStatus: 'ACCEPTED',
+      });
+      prisma.storeSettings.findUnique.mockResolvedValue({
+        id: 3n,
+        planExpiresAt: new Date('2099-01-01T00:00:00Z'),
+        featureFlagsJson: '{}',
+      });
+      prisma.storeSettings.update.mockImplementation(async ({ data }: any) => ({
+        id: 3n,
+        featureFlagsJson: '{}',
+        ...data,
+      }));
+    };
+
+    it('accepting adds the days the store asked for, once', async () => {
+      const { service, prisma } = makeService();
+      pending(prisma);
+      const res = await service.acceptRenewal(9, superAdmin);
+      expect(prisma.contact.updateMany.mock.calls[0][0].where).toEqual({
+        id: 9n,
+        requestStatus: 'PENDING',
+      });
+      expect(prisma.storeSettings.update).toHaveBeenCalledTimes(1);
+      const added =
+        (res.planExpiresAt as Date).getTime() -
+        Date.parse('2099-01-01T00:00:00Z');
+      expect(Math.round(added / 86_400_000)).toBe(60);
+      expect(res.rentStatus).toBe('ACTIVE');
+    });
+
+    it('refuses a request that was already decided', async () => {
+      const { service, prisma } = makeService();
+      pending(prisma);
+      prisma.contact.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.acceptRenewal(9, superAdmin)).rejects.toThrow(
+        'already accepted',
+      );
+      expect(prisma.storeSettings.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses an ordinary message', async () => {
+      const { service, prisma } = makeService();
+      prisma.contact.findUnique.mockResolvedValue({ requestStoreId: null });
+      await expect(service.acceptRenewal(1, superAdmin)).rejects.toThrow(
+        'not found',
+      );
+    });
+
+    it('declining saves the reason and leaves the store as it is', async () => {
+      const { service, prisma } = makeService();
+      pending(prisma);
+      await service.declineRenewal(9, ' No payment received ', superAdmin);
+      expect(prisma.contact.updateMany.mock.calls[0][0].data).toMatchObject({
+        requestStatus: 'DECLINED',
+        decisionNote: 'No payment received',
+      });
+      expect(prisma.storeSettings.update).not.toHaveBeenCalled();
+    });
+
+    it('only the platform owner can decide', async () => {
+      const { service, prisma } = makeService();
+      const owner = {
+        role: Role.ADMIN,
+        scope: 'store' as const,
+        homeStoreId: 3,
+      };
+      await expect(service.acceptRenewal(9, owner)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(service.declineRenewal(9, undefined, owner)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.contact.updateMany).not.toHaveBeenCalled();
     });
   });
 });

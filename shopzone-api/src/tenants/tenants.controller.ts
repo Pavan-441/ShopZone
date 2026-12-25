@@ -20,6 +20,7 @@ import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import {
   CreateTenantDto,
+  DeclineRenewalDto,
   RenewTenantDto,
   TestEmailDto,
   SelfServeRenewDto,
@@ -58,6 +59,34 @@ export class TenantsController {
       caller,
       dto,
     );
+  }
+
+  @Get('my/renewal')
+  myRenewal(@CurrentUser() caller: AuthUser) {
+    return this.tenantsService.latestRenewalRequest(
+      caller.homeStoreId ?? caller.storeId ?? 1,
+    );
+  }
+
+  @Post('renewal-requests/:id/accept')
+  @HttpCode(HttpStatus.OK)
+  @SuperAdminOnly()
+  acceptRenewal(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.tenantsService.acceptRenewal(id, caller);
+  }
+
+  @Post('renewal-requests/:id/decline')
+  @HttpCode(HttpStatus.OK)
+  @SuperAdminOnly()
+  declineRenewal(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: DeclineRenewalDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.tenantsService.declineRenewal(id, dto.reason, caller);
   }
 
   @Get()

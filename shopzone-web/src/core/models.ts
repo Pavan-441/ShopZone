@@ -339,6 +339,8 @@ export interface PaymentOrderResponse {
   keyId?: string;
 }
 
+export type RenewalStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED';
+
 export interface ContactMessage {
   id: number;
   name: string;
@@ -346,7 +348,20 @@ export interface ContactMessage {
   subject: string;
   message: string;
   createdAt?: string;
+  /** Set only when the message is a store owner's renewal request. */
+  requestStatus?: RenewalStatus | null;
+  requestStoreId?: number | null;
+  requestDays?: number | null;
+  paymentRef?: string | null;
+  decisionNote?: string | null;
+  decidedAt?: string | null;
 }
+
+/** A store's newest renewal request, as its owner sees it. */
+export type RenewalRequest = Pick<
+  ContactMessage,
+  'requestStatus' | 'requestDays' | 'paymentRef' | 'decisionNote' | 'decidedAt' | 'createdAt'
+>;
 
 export interface AddressFields {
   fullName: string;

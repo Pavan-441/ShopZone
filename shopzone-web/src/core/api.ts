@@ -6,6 +6,7 @@ import type {
   CheckoutPayload,
   ClearanceDeal,
   ContactMessage,
+  RenewalRequest,
   CopilotResponse,
   Coupon,
   CustomRole,
@@ -604,6 +605,15 @@ export const api = {
     request<{ requested: boolean; message: string }>(
       '/tenants/my/renew',
       { method: 'POST', body: JSON.stringify(data ?? { days: 30 }) },
+      'admin',
+    ),
+  getMyRenewal: () => request<{ request: RenewalRequest | null }>('/tenants/my/renewal', {}, 'admin'),
+  acceptRenewal: (requestId: number) =>
+    request<TenantStore>(`/tenants/renewal-requests/${requestId}/accept`, { method: 'POST' }, 'admin'),
+  declineRenewal: (requestId: number, reason?: string) =>
+    request<{ id: number; requestStatus: 'DECLINED' }>(
+      `/tenants/renewal-requests/${requestId}/decline`,
+      { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) },
       'admin',
     ),
   sendTenantTestEmail: (id: number, to?: string) =>

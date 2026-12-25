@@ -278,6 +278,17 @@ model Contact {
   name      String    @db.VarChar(255)
   subject   String    @db.VarChar(255)
 
+  /// Set by the API only when this message is a store owner's renewal request; all empty on an ordinary message.
+  /// The contact form is public, so a request is recognised by these fields and never by its subject.
+  requestStoreId BigInt?   @map("request_store_id")
+  requestDays    Int?      @map("request_days")
+  /// PENDING, ACCEPTED or DECLINED
+  requestStatus  String?   @map("request_status") @db.VarChar(20)
+  paymentRef     String?   @map("payment_ref") @db.VarChar(80)
+  decisionNote   String?   @map("decision_note") @db.VarChar(300)
+  decidedAt      DateTime? @map("decided_at") @db.DateTime(6)
+
+  @@index([requestStoreId, requestStatus])
   @@map("contacts")
 }
 

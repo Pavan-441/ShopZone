@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { DEFAULT_ROLE_PERMISSIONS, useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
-import { errorMessage, formatINR, type FeatureFlags, type RolePermissions, type StaffModuleFlags, type StaffRoleKey, type StoreSettings } from '../core/models';
+import { errorMessage, formatINR, type FeatureFlags, type RenewalRequest, type RolePermissions, type StaffModuleFlags, type StaffRoleKey, type StoreSettings } from '../core/models';
 
 const FEATURE_META: Array<{ key: keyof FeatureFlags; label: string; desc: string }> = [
   { key: 'pos', label: 'POS Billing Terminal', desc: 'Counter billing, cash shifts, split payments & thermal/A4 receipts' },
@@ -49,6 +49,39 @@ const PLAN_PRESETS: Record<'SILVER' | 'GOLD' | 'PREMIUM', FeatureFlags> = {
   },
 };
 
+/** What happened to the owner's newest renewal request. */
+function RenewalOutcome({ renewal }: { renewal: RenewalRequest }) {
+  const date = (value?: string | null) => (value ? new Date(value).toLocaleDateString() : '');
+  return (
+    <div className="card-body row wrap" style={{ borderTop: '1px solid var(--border)' }}>
+      {renewal.requestStatus === 'PENDING' && (
+        <>
+          <span className="badge warning">Waiting</span>
+          <span>
+            Renewal for {renewal.requestDays} days requested on {date(renewal.createdAt)}
+            {renewal.paymentRef ? `, payment reference ${renewal.paymentRef}` : ''}.
+          </span>
+        </>
+      )}
+      {renewal.requestStatus === 'ACCEPTED' && (
+        <>
+          <span className="badge success">Accepted</span>
+          <span>Your last renewal request was accepted on {date(renewal.decidedAt)}.</span>
+        </>
+      )}
+      {renewal.requestStatus === 'DECLINED' && (
+        <>
+          <span className="badge danger">Declined</span>
+          <span>
+            Your last renewal request was declined on {date(renewal.decidedAt)}.
+            {renewal.decisionNote ? ` Reason: ${renewal.decisionNote}` : ''} You can send a new one.
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AdminSettingsPage() {
   const { admin } = useAuth();
   const { settings, setSettings, refreshSettings } = useSettings();
@@ -61,6 +94,7 @@ export function AdminSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [renewing, setRenewing] = useState(false);
   const [renewalRef, setRenewalRef] = useState('');
+  const [renewal, setRenewal] = useState<RenewalRequest | null>(null);
 
   const isStoreAdmin = admin?.role === 'ADMIN';
   const isSuperAdmin = admin?.role === 'ADMIN' && (admin?.storeId ?? 1) === 1;
@@ -81,6 +115,12 @@ export function AdminSettingsPage() {
       void refreshSettings();
     }
   }, [settings, refreshSettings]);
+
+  useEffect(() => {
+    if (!isRentedStoreAdmin) return;
+    // The card works without this line, so a failure here is not worth an error message.
+    api.getMyRenewal().then((res) => setRenewal(res.request), () => setRenewal(null));
+  }, [isRentedStoreAdmin]);
 
   function applyPlanPreset(nextPlan: 'SILVER' | 'GOLD' | 'PREMIUM') {
     setPlan(nextPlan);
@@ -132,6 +172,7 @@ export function AdminSettingsPage() {
       const res = await api.requestRenewal({ days: 30, paymentRef: renewalRef.trim() || undefined });
       setRenewalRef('');
       toast.success(res.message);
+      setRenewal((await api.getMyRenewal()).request);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -257,11 +298,16 @@ export function AdminSettingsPage() {
                   placeholder="e.g. UTR number"
                 />
               </div>
-              <button type="button" className="btn btn-accent" disabled={renewing} onClick={handleRequestRenewal}>
-                {renewing ? 'Sending...' : 'Request renewal (+30 days)'}
+              <button type="button" className="btn btn-accent" disabled={renewing || (renewal?.requestStatus === 'PENDING' && !renewalRef.trim())} onClick={handleRequestRenewal}>
+                {renewing
+                  ? 'Sending...'
+                  : renewal?.requestStatus === 'PENDING'
+                    ? 'Add payment reference'
+                    : 'Request renewal (+30 days)'}
               </button>
             </div>
           </div>
+          {renewal && <RenewalOutcome renewal={renewal} />}
         </section>
       )}
 

@@ -251,14 +251,23 @@ export class UpdatePlanPricesDto {
 export class SelfServeRenewDto {
   @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(366)
   days?: number;
 
   @IsOptional()
   @IsString()
   @MaxLength(80)
   paymentRef?: string;
+}
+
+export class DeclineRenewalDto {
+  /** Shown to the store owner. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
 }
 
 export class TestEmailDto {

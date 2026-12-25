@@ -11,6 +11,8 @@
 @managerToken = replace-with-manager-jwt
 @customerToken = replace-with-customer-jwt
 @tenantId = replace-with-a-test-store-id
+@renewalRequestId = replace-with-a-pending-request-id
+@tenantAdminToken = replace-with-the-test-store-admin-jwt
 @ownerId = replace-with-the-store-admin-user-id
 @cashierId = replace-with-a-cashier-user-id
 
@@ -203,6 +205,38 @@ Content-Type: application/json
 {
   "days": 30
 }
+
+###
+
+### Accept a Renewal Request
+# Description: Adds the days the store asked for
+# Expected: 200 OK with a later planExpiresAt; 409 Conflict the second time; 404 for an ordinary message
+# Dependencies: @renewalRequestId, the id of a PENDING request from GET /contact. The extra days stay
+POST {{baseUrl}}/tenants/renewal-requests/{{renewalRequestId}}/accept
+Authorization: Bearer {{superAdminToken}}
+
+###
+
+### Decline a Renewal Request
+# Description: Closes the request with a reason for the owner; the store's plan does not change
+# Expected: 200 OK with requestStatus DECLINED; 409 Conflict when already decided
+# Dependencies: @renewalRequestId, still PENDING
+POST {{baseUrl}}/tenants/renewal-requests/{{renewalRequestId}}/decline
+Authorization: Bearer {{superAdminToken}}
+Content-Type: application/json
+
+{
+  "reason": "No payment received for this reference"
+}
+
+###
+
+### Accept a Renewal Request as a Store Owner (refused)
+# Description: Only the platform Super Admin can decide a request
+# Expected: 403 Forbidden
+# Dependencies: @tenantAdminToken, @renewalRequestId
+POST {{baseUrl}}/tenants/renewal-requests/{{renewalRequestId}}/accept
+Authorization: Bearer {{tenantAdminToken}}
 
 ###
 

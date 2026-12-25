@@ -264,7 +264,7 @@ GET {{baseUrl}}/invoices/verify/sample-invoice-hash-123
 
 ### Request Subscription Renewal (Store Owner)
 # Description: Sends a renewal request to the platform owner; does NOT extend the plan (no payment is taken here)
-# Expected: 201 Created with requested: true; 403 for the platform's own store; one message per store per day
+# Expected: 201 Created with requested: true; 403 for the platform's own store; one waiting request per store, asking again only adds the paymentRef
 # Dependencies: Store ADMIN token of a rented store
 POST {{baseUrl}}/tenants/my/renew
 Authorization: Bearer {{adminToken}}
@@ -274,5 +274,14 @@ Content-Type: application/json
   "days": 30,
   "paymentRef": "UTR123456789"
 }
+
+###
+
+### Latest Renewal Request (Store Owner)
+# Description: The store's newest renewal request, with the platform owner's decision
+# Expected: 200 OK with request.requestStatus PENDING, ACCEPTED or DECLINED; request is null when none was sent
+# Dependencies: Store ADMIN token of a rented store
+GET {{baseUrl}}/tenants/my/renewal
+Authorization: Bearer {{adminToken}}
 
 ###
