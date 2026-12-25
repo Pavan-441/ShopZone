@@ -1,3 +1,4 @@
+import { useSettings } from '../../context/SettingsContext';
 import { formatINR, type PosBill } from '../../core/models';
 
 export type BillsView = 'all' | 'held';
@@ -34,6 +35,7 @@ export function RecentBillsModal({
   onExchange,
   onVoid,
 }: Props) {
+  const { can } = useSettings();
   const listed = view === 'held' ? heldBills : bills;
   return (
     <div className="backdrop no-print" role="dialog" aria-modal="true" aria-label="Recent POS bills">
@@ -85,17 +87,18 @@ export function RecentBillsModal({
                       <td>
                         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => onPrint(b)}>Print</button>
-                          {(b.status === 'HELD' || (b.status === 'COMPLETED' && b.shift?.status === 'OPEN')) && (
+                          {((b.status === 'HELD' && can('posBill.create')) ||
+                            (b.status === 'COMPLETED' && b.shift?.status === 'OPEN' && can('posBill.update'))) && (
                             <button type="button" className="btn btn-outline btn-sm" onClick={() => onOpen(b)}>{b.status === 'HELD' ? 'Recall' : 'Edit'}</button>
                           )}
-                          {b.status === 'HELD' && (
+                          {b.status === 'HELD' && can('posBill.create') && (
                             <button type="button" className="btn btn-danger btn-sm" onClick={() => onVoid(b)}>Discard</button>
                           )}
-                          {b.status === 'COMPLETED' && (
-                            <>
-                              <button type="button" className="btn btn-primary btn-sm" onClick={() => onExchange(b)}>Exchange</button>
-                              <button type="button" className="btn btn-danger btn-sm" onClick={() => onVoid(b)}>Void</button>
-                            </>
+                          {b.status === 'COMPLETED' && can('posExchange.create') && (
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => onExchange(b)}>Exchange</button>
+                          )}
+                          {b.status === 'COMPLETED' && can('posBill.authorize') && (
+                            <button type="button" className="btn btn-danger btn-sm" onClick={() => onVoid(b)}>Void</button>
                           )}
                         </div>
                       </td>

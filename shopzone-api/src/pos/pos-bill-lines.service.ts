@@ -93,12 +93,24 @@ export class PosBillLinesService {
     return r2(totalCost);
   }
 
+  /**
+   * Deletes the lines and payments a bill had when it was locked. Call it after the bill's new lines are saved.
+   *
+   * The ids and the order are about what MySQL locks. A DELETE by bill also locks the gap after the bill's rows,
+   * usually the end of the table, where every other till's new rows go; a DELETE by id does not. Deleting a held line
+   * locks such a gap in the allocations table as well, through its foreign key, unless the bill's new allocations are
+   * already in it. Done otherwise, two tills that complete held bills at the same moment deadlock.
+   */
   async clearLines(
     tx: StoreTransaction,
-    billId: bigint,
+    old: Partial<Pick<LockedBill, 'items' | 'payments'>>,
   ): Promise<void> {
-    await tx.posBillItem.deleteMany({ where: { posBillId: billId } });
-    await tx.posPayment.deleteMany({ where: { posBillId: billId } });
+    const items = (old.items ?? []).map((item) => item.id);
+    const payments = (old.payments ?? []).map((payment) => payment.id);
+    if (items.length > 0)
+      await tx.posBillItem.deleteMany({ where: { id: { in: items } } });
+    if (payments.length > 0)
+      await tx.posPayment.deleteMany({ where: { id: { in: payments } } });
   }
 
   async restoreItems(

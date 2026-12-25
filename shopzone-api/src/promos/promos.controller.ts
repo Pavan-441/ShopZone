@@ -16,7 +16,7 @@ import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { CouponDto, SchemeRuleDto, ValidateCouponDto } from './dto/promos.dto';
@@ -41,6 +41,7 @@ export class PromosController {
   }
 
   @Post('coupons')
+  @RequireOperation('coupon.create')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
@@ -49,6 +50,7 @@ export class PromosController {
   }
 
   @Put('coupons/:id')
+  @RequireOperation('coupon.create')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
@@ -57,6 +59,7 @@ export class PromosController {
   }
 
   @Delete('coupons/:id')
+  @RequireOperation('coupon.delete')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
@@ -73,6 +76,7 @@ export class PromosController {
   }
 
   @Post('schemes')
+  @RequireOperation('scheme.create')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')
@@ -81,6 +85,7 @@ export class PromosController {
   }
 
   @Delete('schemes/:id')
+  @RequireOperation('scheme.delete')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('promos')

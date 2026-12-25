@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import {
@@ -10,6 +11,7 @@ import {
 
 export function AdminKhataPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [customers, setCustomers] = useState<CustomerKhataSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -154,47 +156,49 @@ export function AdminKhataPage() {
               </button>
             </div>
             <div className="card-body stack" style={{ gap: 16 }}>
-              <form className="stack" style={{ gap: 10 }} onSubmit={submitAdjustment}>
-                <div className="row" style={{ gap: 10 }}>
-                  <div className="field grow">
-                    <label>Correction (Manager/Admin)</label>
-                    <select className="input" value={entryType} onChange={(e) => setEntryType(e.target.value as '' | 'CREDIT' | 'DEBIT')}>
-                      <option value="">Choose…</option>
-                      <option value="CREDIT">CREDIT (Reduce balance)</option>
-                      <option value="DEBIT">DEBIT (Increase balance)</option>
-                    </select>
+              {can('khataCorrection.authorize') && (
+                <form className="stack" style={{ gap: 10 }} onSubmit={submitAdjustment}>
+                  <div className="row" style={{ gap: 10 }}>
+                    <div className="field grow">
+                      <label>Correction (Manager/Admin)</label>
+                      <select className="input" value={entryType} onChange={(e) => setEntryType(e.target.value as '' | 'CREDIT' | 'DEBIT')}>
+                        <option value="">Choose…</option>
+                        <option value="CREDIT">CREDIT (Reduce balance)</option>
+                        <option value="DEBIT">DEBIT (Increase balance)</option>
+                      </select>
+                    </div>
+                    {entryType && (
+                      <div className="field" style={{ width: 130 }}>
+                        <label>Amount (₹)</label>
+                        <input
+                          className="input"
+                          type="number"
+                          min={0.01}
+                          step="0.01"
+                          required
+                          value={amountInput}
+                          onChange={(e) => setAmountInput(e.target.value)}
+                        />
+                      </div>
+                    )}
                   </div>
                   {entryType && (
-                    <div className="field" style={{ width: 130 }}>
-                      <label>Amount (₹)</label>
+                    <div className="field">
+                      <label>Notes</label>
                       <input
                         className="input"
-                        type="number"
-                        min={0.01}
-                        step="0.01"
                         required
-                        value={amountInput}
-                        onChange={(e) => setAmountInput(e.target.value)}
+                        placeholder="Reason for adjustment..."
+                        value={notesInput}
+                        onChange={(e) => setNotesInput(e.target.value)}
                       />
                     </div>
                   )}
-                </div>
-                {entryType && (
-                  <div className="field">
-                    <label>Notes</label>
-                    <input
-                      className="input"
-                      required
-                      placeholder="Reason for adjustment..."
-                      value={notesInput}
-                      onChange={(e) => setNotesInput(e.target.value)}
-                    />
-                  </div>
-                )}
-                <button type="submit" className="btn btn-primary" disabled={saving || !entryType}>
-                  {saving && <span className="spinner" />} Save Credit Update
-                </button>
-              </form>
+                  <button type="submit" className="btn btn-primary" disabled={saving || !entryType}>
+                    {saving && <span className="spinner" />} Save Credit Update
+                  </button>
+                </form>
+              )}
 
               <div>
                 <h3 style={{ marginBottom: 8 }}>Ledger History</h3>

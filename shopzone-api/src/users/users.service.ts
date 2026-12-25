@@ -9,7 +9,8 @@ import * as bcrypt from 'bcryptjs';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
-import { parseCustomRole } from '../settings/module-flags';
+import { field, parseJson, readCustomRole } from '../settings/module-flags';
+import { isRoleOperation } from '../settings/role-operations';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { CreateStaffDto, CustomRoleDto, STAFF_ROLES, UpdateStaffStatusDto } from './dto/staff.dto';
 
@@ -23,6 +24,42 @@ const SAFE_USER_SELECT = {
   customRoleId: true,
   customRole: { select: { id: true, name: true, permissionsJson: true } },
 };
+
+interface RoleRow {
+  id: bigint;
+  storeId: bigint;
+  name: string;
+  description: string | null;
+  permissionsJson: string;
+  active: boolean;
+  createdAt: Date;
+  _count: { users: number };
+}
+
+/** A role as the owner sees it: what was saved for it, also while it is switched off. */
+const toRoleView = (role: RoleRow) => ({
+  id: Number(role.id),
+  storeId: Number(role.storeId),
+  name: role.name,
+  description: role.description,
+  active: role.active,
+  permissions: readCustomRole(parseJson(role.permissionsJson)),
+  userCount: role._count.users,
+  createdAt: role.createdAt,
+});
+
+/**
+ * The permissions to store. A request without `operations` (a page opened before they existed) must not widen the role,
+ * so the operations already `saved` are kept.
+ */
+function rolePermissionsJson(submitted: CustomRoleDto['permissions'], saved?: string): string {
+  const requested: unknown = field(submitted, 'operations');
+  if (requested !== undefined && !(Array.isArray(requested) && requested.every(isRoleOperation))) {
+    throw new BadRequestException('The role has an unknown permission. Reload the page and try again.');
+  }
+  const operations = requested ?? field(parseJson(saved), 'operations');
+  return JSON.stringify(readCustomRole({ ...submitted, operations }));
+}
 
 @Injectable()
 export class UsersService {
@@ -98,83 +135,84 @@ export class UsersService {
       include: { _count: { select: { users: true } } },
       orderBy: { name: 'asc' },
     });
-    return roles.map((r) => ({
-      id: Number(r.id),
-      storeId: Number(r.storeId),
-      name: r.name,
-      description: r.description,
-      permissions: parseCustomRole(r.permissionsJson || '{}'),
-      userCount: r._count.users,
-      createdAt: r.createdAt,
-    }));
+    return roles.map(toRoleView);
   }
 
   async createRole(dto: CustomRoleDto, storeId = 1) {
     const name = dto.name.trim();
-    const existing = await this.prisma.customRole.findFirst({
-      where: { storeId: BigInt(storeId), name },
-    });
-    if (existing) {
-      throw new ConflictException(`Role "${name}" already exists in this store`);
-    }
+    await this.assertRoleNameFree(name, storeId);
     const created = await this.prisma.customRole.create({
       data: {
         storeId: BigInt(storeId),
         name,
         description: dto.description?.trim() || null,
-        permissionsJson: JSON.stringify(dto.permissions ?? {}),
+        permissionsJson: rolePermissionsJson(dto.permissions),
       },
+      include: { _count: { select: { users: true } } },
     });
-    return {
-      id: Number(created.id),
-      storeId: Number(created.storeId),
-      name: created.name,
-      description: created.description,
-      permissions: parseCustomRole(created.permissionsJson || '{}'),
-      userCount: 0,
-      createdAt: created.createdAt,
-    };
+    return toRoleView(created);
   }
 
   async updateRole(id: number, dto: CustomRoleDto, storeId = 1) {
-    const existing = await this.prisma.customRole.findFirst({
-      where: { id: BigInt(id), storeId: BigInt(storeId) },
-    });
-    if (!existing) throw new NotFoundException(`Custom role #${id} not found`);
-
+    const existing = await this.findRole(id, storeId);
     const name = dto.name.trim();
-    if (name !== existing.name) {
-      const conflict = await this.prisma.customRole.findFirst({
-        where: { storeId: BigInt(storeId), name, id: { not: existing.id } },
-      });
-      if (conflict) throw new ConflictException(`Role "${name}" already exists in this store`);
-    }
-
+    if (name !== existing.name) await this.assertRoleNameFree(name, storeId, existing.id);
     const updated = await this.prisma.customRole.update({
       where: { id: existing.id },
       data: {
         name,
         description: dto.description?.trim() || null,
-        permissionsJson: JSON.stringify(dto.permissions ?? {}),
+        permissionsJson: rolePermissionsJson(dto.permissions, existing.permissionsJson),
       },
+      include: { _count: { select: { users: true } } },
     });
-    return {
-      id: Number(updated.id),
-      storeId: Number(updated.storeId),
-      name: updated.name,
-      description: updated.description,
-      permissions: parseCustomRole(updated.permissionsJson || '{}'),
-      createdAt: updated.createdAt,
-    };
+    return toRoleView(updated);
   }
 
-  async deleteRole(id: number, storeId = 1) {
-    const existing = await this.prisma.customRole.findFirst({
-      where: { id: BigInt(id), storeId: BigInt(storeId) },
+  /** Switches a role on or off. While it is off, the people who have it can open nothing. */
+  async setRoleActive(id: number, active: boolean, storeId = 1) {
+    const existing = await this.findRole(id, storeId);
+    const updated = await this.prisma.customRole.update({
+      where: { id: existing.id },
+      data: { active },
+      include: { _count: { select: { users: true } } },
     });
-    if (!existing) throw new NotFoundException(`Custom role #${id} not found`);
+    return toRoleView(updated);
+  }
+
+  /** A role in use is never deleted: its people would silently get everything their standard role allows. */
+  async deleteRole(id: number, storeId = 1) {
+    const existing = await this.findRole(id, storeId);
+    const users = await this.prisma.user.count({ where: { customRoleId: existing.id } });
+    if (users > 0) {
+      throw new ConflictException(
+        `Role "${existing.name}" is given to ${users} staff ${users === 1 ? 'account' : 'accounts'} (disabled ones count too). Give them another role first.`,
+      );
+    }
     await this.prisma.customRole.delete({ where: { id: existing.id } });
     return { message: `Role "${existing.name}" deleted` };
+  }
+
+  private async findRole(id: number, storeId: number) {
+    const role = await this.prisma.customRole.findFirst({
+      where: { id: BigInt(id), storeId: BigInt(storeId) },
+    });
+    if (!role) throw new NotFoundException(`Custom role #${id} not found in this store`);
+    return role;
+  }
+
+  private async assertRoleNameFree(name: string, storeId: number, exceptId?: bigint) {
+    const taken = await this.prisma.customRole.findFirst({
+      where: { storeId: BigInt(storeId), name, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    });
+    if (taken) throw new ConflictException(`Role "${name}" already exists in this store`);
+  }
+
+  /** The role to give a staff member. A switched-off role would lock them out, so it cannot be given. */
+  private async assignableRoleId(id: number, storeId: number): Promise<bigint> {
+    const role = await this.findRole(id, storeId);
+    if (!role.active) throw new ConflictException(`Role "${role.name}" is switched off. Switch it on first.`);
+    return role.id;
   }
 
   async findStaff(storeId = 1) {
@@ -206,7 +244,23 @@ export class UsersService {
     }
   }
 
+  /**
+   * A custom role limits what a person can do, so they must not get around it: only the owner gives or removes custom
+   * roles, and someone who has one cannot create or change staff accounts (a new account, or a colleague's PIN, would
+   * let them sign in without the limit).
+   */
+  private assertMayManageStaff(caller: AuthUser, customRoleId: number | null | undefined): void {
+    if (caller.role === Role.ADMIN) return;
+    if (caller.customRolePermissions) {
+      throw new ForbiddenException('Your role does not allow managing staff accounts');
+    }
+    if (customRoleId !== undefined && customRoleId !== null) {
+      throw new ForbiddenException('Only an ADMIN can give someone a custom role');
+    }
+  }
+
   async createStaff(dto: CreateStaffDto, caller: AuthUser) {
+    this.assertMayManageStaff(caller, dto.customRoleId);
     if (dto.role === String(Role.ADMIN) && caller.role !== Role.ADMIN) {
       throw new ForbiddenException('Only ADMIN can create ADMIN accounts');
     }
@@ -233,11 +287,7 @@ export class UsersService {
 
     let resolvedCustomRoleId: bigint | null = null;
     if (dto.customRoleId) {
-      const cr = await this.prisma.customRole.findFirst({
-        where: { id: BigInt(dto.customRoleId), storeId: BigInt(storeId) },
-      });
-      if (!cr) throw new NotFoundException(`Custom role #${dto.customRoleId} not found in this store`);
-      resolvedCustomRoleId = cr.id;
+      resolvedCustomRoleId = await this.assignableRoleId(dto.customRoleId, storeId);
     }
 
     const password = rawPassword ? await bcrypt.hash(rawPassword, 10) : null;
@@ -262,6 +312,7 @@ export class UsersService {
   }
 
   async updateStaffStatus(id: number, dto: UpdateStaffStatusDto, caller: AuthUser) {
+    this.assertMayManageStaff(caller, dto.customRoleId);
     const existing = await this.prisma.user.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException(`User not found with ID ${id}`);
     const storeId = caller.storeId ?? 1;
@@ -292,15 +343,9 @@ export class UsersService {
       data.tokenVersion = { increment: 1 };
     }
     if (dto.customRoleId !== undefined) {
-      if (dto.customRoleId === null) {
-        data.customRoleId = null;
-      } else {
-        const cr = await this.prisma.customRole.findFirst({
-          where: { id: BigInt(dto.customRoleId), storeId: BigInt(storeId) },
-        });
-        if (!cr) throw new NotFoundException(`Custom role #${dto.customRoleId} not found in this store`);
-        data.customRoleId = cr.id;
-      }
+      if (caller.role !== Role.ADMIN) throw new ForbiddenException('Only an ADMIN can change a custom role');
+      data.customRoleId =
+        dto.customRoleId === null ? null : await this.assignableRoleId(dto.customRoleId, storeId);
     }
 
     const updated = await this.prisma.user.update({
@@ -320,7 +365,7 @@ export class UsersService {
   private assertCanEdit(targetRole: string, targetId: number, caller: AuthUser): void {
     if (caller.id === targetId || caller.role === Role.ADMIN) return;
     const editable: string[] = [Role.CUSTOMER, Role.B2B_BUYER, Role.CASHIER, Role.WAREHOUSE];
-    if (caller.role === Role.MANAGER && editable.includes(targetRole)) return;
+    if (caller.role === Role.MANAGER && !caller.customRolePermissions && editable.includes(targetRole)) return;
     throw new ForbiddenException('Only an ADMIN can edit this account');
   }
 

@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import * as bcrypt from 'bcryptjs';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
+import { parseCustomRole } from '../settings/module-flags';
 import { UsersService } from './users.service';
 
 describe('UsersService (Staff Management)', () => {
@@ -123,5 +124,72 @@ describe('UsersService (Staff Management)', () => {
     await expect(
       service.updateStaffStatus(999, { active: false }, adminCaller),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('custom roles', () => {
+    const saved = {
+      id: 7n,
+      storeId: 1n,
+      name: 'Clerk',
+      description: null,
+      permissionsJson: JSON.stringify({ products: true, operations: ['product.create'] }),
+      active: true,
+      createdAt: new Date(),
+      _count: { users: 0 },
+    };
+    const limited = { ...managerCaller, customRolePermissions: parseCustomRole(saved) };
+
+    function makeRoles(role: Partial<typeof saved> = {}, users = 0) {
+      const row = { ...saved, ...role };
+      const { service, prisma } = makeService({
+        count: jest.fn().mockResolvedValue(users),
+        findUnique: jest.fn().mockResolvedValue({ id: 2n, storeId: 1n, role: Role.MANAGER }),
+      });
+      const customRole = {
+        findFirst: jest.fn().mockResolvedValue(row),
+        update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...row, ...data })),
+        delete: jest.fn().mockResolvedValue(row),
+      };
+      Object.assign(prisma, { customRole });
+      return { service, customRole };
+    }
+
+    it('keeps the saved operations when a page from before they existed saves the role', async () => {
+      const { service } = makeRoles();
+      const role = await service.updateRole(7, { name: 'Clerk', permissions: { products: true } });
+      expect(role.permissions.operations).toEqual(['product.create']);
+    });
+
+    it('refuses an operation it does not know', async () => {
+      const { service } = makeRoles();
+      const permissions = { products: true, operations: ['product.fly'] } as never;
+      await expect(service.updateRole(7, { name: 'Clerk', permissions })).rejects.toThrow('unknown permission');
+    });
+
+    it('does not delete a role someone still has', async () => {
+      const used = makeRoles({}, 2);
+      await expect(used.service.deleteRole(7)).rejects.toThrow('2 staff accounts');
+      expect(used.customRole.delete).not.toHaveBeenCalled();
+      const free = makeRoles();
+      await free.service.deleteRole(7);
+      expect(free.customRole.delete).toHaveBeenCalled();
+    });
+
+    it('does not give anyone a switched-off role', async () => {
+      const { service } = makeRoles({ active: false });
+      await expect(service.updateStaffStatus(2, { customRoleId: 7 }, adminCaller)).rejects.toThrow('switched off');
+    });
+
+    it('nobody but the owner changes who has which role', async () => {
+      const { service } = makeRoles();
+      await expect(service.updateStaffStatus(2, { customRoleId: null }, managerCaller)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('someone with a custom role cannot get around it through another staff account', async () => {
+      const { service } = makeRoles();
+      const account = { name: 'Second me', passcode: '4821', role: 'MANAGER' as const };
+      await expect(service.createStaff(account, limited)).rejects.toThrow(ForbiddenException);
+      await expect(service.updateStaffStatus(3, { passcode: '4821' }, limited)).rejects.toThrow(ForbiddenException);
+    });
   });
 });

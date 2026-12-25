@@ -46,7 +46,10 @@ model CustomRole {
   storeId         BigInt   @default(1) @map("store_id")
   name            String   @db.VarChar(80)
   description     String?  @db.VarChar(200)
+  /// The modules the role opens, plus `operations`: what it may do there (see settings/role-operations.ts).
   permissionsJson String   @map("permissions_json") @db.Text
+  /// Switched off: the people with this role can open nothing until it is on again.
+  active          Boolean  @default(true)
   createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(6)
 
   users User[]

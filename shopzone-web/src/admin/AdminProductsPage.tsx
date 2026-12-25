@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ProductImage } from '../components/ProductImage';
 import { StockBadge } from '../components/StockBadge';
 import { Switch } from '../components/Switch';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { MAX_IMAGE_BYTES, prepareImageUpload, type PreparedImage } from '../core/imageResize';
@@ -12,6 +13,7 @@ const isOn = (p: Product): boolean => p.enabled ?? true;
 
 export function AdminProductsPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [products, setProducts] = useState<Product[]>([]);
   const [loaded, setLoaded] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [query, setQuery] = useState('');
@@ -237,9 +239,11 @@ export function AdminProductsPage() {
             onChange={(e) => setQuery(e.target.value)}
             style={{ width: 220, minHeight: 38 }}
           />
-          <button type="button" className="btn btn-accent" onClick={() => openModal('new')}>
-            <i className="fas fa-plus" /> Add product
-          </button>
+          {can('product.create') && (
+            <button type="button" className="btn btn-accent" onClick={() => openModal('new')}>
+              <i className="fas fa-plus" /> Add product
+            </button>
+          )}
         </div>
       </div>
 
@@ -293,7 +297,7 @@ export function AdminProductsPage() {
                       on={isOn(p)}
                       label={`Sell ${p.name}`}
                       title={isOn(p) ? 'In use. Switch off to take it out of every list.' : 'Switched off. Switch on to sell it again.'}
-                      disabled={switching.has(p.id)}
+                      disabled={!can('product.update') || switching.has(p.id)}
                       onChange={(on) => flip(p, 'enabled', on)}
                     />
                   </td>
@@ -303,15 +307,19 @@ export function AdminProductsPage() {
                         on={p.showOnline ?? true}
                         label={`Show ${p.name} in the online store`}
                         title={(p.showOnline ?? true) ? 'Shown in the online store' : 'Hidden from the online store'}
-                        disabled={switching.has(p.id)}
+                        disabled={!can('product.update') || switching.has(p.id)}
                         onChange={(on) => flip(p, 'showOnline', on)}
                       />
                     </td>
                   )}
                   <td>
                     <div className="row">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => openModal(p)}>Edit</button>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p)}>Delete</button>
+                      {can('product.update') && (
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openModal(p)}>Edit</button>
+                      )}
+                      {can('product.delete') && (
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => remove(p)}>Delete</button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -474,7 +482,7 @@ export function AdminProductsPage() {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/gif"
-                      disabled={imageBusy}
+                      disabled={imageBusy || !can('productPicture.update')}
                       onChange={(e) => {
                         void pickImage(e.target.files?.[0]);
                         e.target.value = '';
@@ -489,7 +497,7 @@ export function AdminProductsPage() {
                             ? 'The picture will be removed when you press Save.'
                             : 'Any photo works: it is shrunk to fit automatically.'}
                     </div>
-                    {(newImage || (editing !== 'new' && editing?.imageUrl && !removeImage)) && (
+                    {(newImage || (can('productPicture.delete') && editing !== 'new' && editing?.imageUrl && !removeImage)) && (
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"

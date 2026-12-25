@@ -10,6 +10,7 @@ import type {
   CopilotResponse,
   Coupon,
   CustomRole,
+  CustomRolePermissions,
   ExpiryRescueRunResult,
   GstReport,
   InventoryAlerts,
@@ -125,7 +126,7 @@ export interface LoginResponse {
   storeId?: number;
   customRoleId?: number | null;
   customRoleName?: string | null;
-  customRolePermissions?: Record<string, boolean> | null;
+  customRolePermissions?: CustomRolePermissions | null;
   cartId?: number;
   accessToken: string;
   message?: string;
@@ -204,10 +205,12 @@ export const api = {
 
   // Users & Staff
   getRoles: () => request<CustomRole[]>('/users/roles', {}, 'admin'),
-  createRole: (data: { name: string; description?: string; permissions: Record<string, boolean> }) =>
+  createRole: (data: { name: string; description?: string; permissions: CustomRolePermissions }) =>
     request<CustomRole>('/users/roles', { method: 'POST', body: JSON.stringify(data) }, 'admin'),
-  updateRole: (id: number, data: { name: string; description?: string; permissions: Record<string, boolean> }) =>
+  updateRole: (id: number, data: { name: string; description?: string; permissions: CustomRolePermissions }) =>
     request<CustomRole>(`/users/roles/${id}`, { method: 'PUT', body: JSON.stringify(data) }, 'admin'),
+  setRoleActive: (id: number, active: boolean) =>
+    request<CustomRole>(`/users/roles/${id}/active`, { method: 'PUT', body: JSON.stringify({ active }) }, 'admin'),
   deleteRole: (id: number) =>
     request<{ message: string }>(`/users/roles/${id}`, { method: 'DELETE' }, 'admin'),
   getStaff: () => request<StaffMember[]>('/users/staff', {}, 'admin'),

@@ -13,6 +13,7 @@ import { r2, sumBy } from '../common/money';
 import { PrismaService, StoreTransaction } from '../prisma/prisma.service';
 import { PromosService } from '../promos/promos.service';
 import { CreatePosBillDto, ExchangePosBillDto } from './dto/pos.dto';
+import type { LockedBill } from './pos-bill-lines.service';
 import { PosBillLinesService } from './pos-bill-lines.service';
 import { PosBillMoneyService } from './pos-bill-money.service';
 import { PosCustomersService } from './pos-customers.service';
@@ -110,7 +111,6 @@ export class PosService {
       if (existing.status !== 'HELD') {
         throw new ConflictException('Only HELD bills can be completed');
       }
-      await this.lines.clearLines(tx, existing.id);
       return this.writeBill(
         tx,
         existing,
@@ -176,7 +176,6 @@ export class PosService {
         if (existing.couponCode)
           await this.promosService.releaseCoupon(tx, existing.couponCode);
       }
-      await this.lines.clearLines(tx, existing.id);
       const saved = await this.writeBill(
         tx,
         existing,
@@ -385,11 +384,12 @@ export class PosService {
 
   /**
    * Fills a bill's row from priced lines: held (no stock, money or GST number moves) or completed (all of them do). The bill
-   * must be new, or already cleared of its earlier lines and effects.
+   * must be new, or its earlier effects already undone; the lines and payments it had are replaced here.
    */
   private async writeBill(
     tx: StoreTransaction,
-    bill: { id: bigint; billNumber: string; status: string },
+    bill: Pick<LockedBill, 'id' | 'billNumber' | 'status'> &
+      Partial<Pick<LockedBill, 'items' | 'payments'>>,
     dto: CreatePosBillDto,
     priced: PricedBill,
     cashierId: number,
@@ -419,6 +419,8 @@ export class PosService {
             priced.store.posPrefix || 'POS',
           )
         : bill.billNumber;
+    // Only now that the new lines are saved; `clearLines` says why.
+    await this.lines.clearLines(tx, bill);
     if (money) {
       if (priced.couponCode)
         await this.promosService.claimCoupon(tx, priced.couponCode);

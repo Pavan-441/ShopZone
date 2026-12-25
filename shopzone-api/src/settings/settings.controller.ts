@@ -7,6 +7,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
+import { assertOperation } from '../common/role-access';
 import { SettingsService, UpdateStoreSettingsDto } from './settings.service';
 
 @Controller('settings')
@@ -39,6 +40,7 @@ export class SettingsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.MANAGER)
   update(@Body() dto: UpdateStoreSettingsDto, @CurrentUser() caller: AuthUser) {
+    assertOperation(caller, 'gstDetails.update');
     return this.settingsService.update(dto, caller.role, caller.storeId ?? 1, isPlatformAdmin(caller), caller.id);
   }
 }

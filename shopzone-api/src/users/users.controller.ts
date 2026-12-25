@@ -16,7 +16,7 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { CreateStaffDto, CustomRoleDto, UpdateStaffStatusDto } from './dto/staff.dto';
+import { CreateStaffDto, CustomRoleDto, RoleActiveDto, UpdateStaffStatusDto } from './dto/staff.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
@@ -50,6 +50,16 @@ export class UsersController {
     @CurrentUser() caller: AuthUser,
   ) {
     return this.usersService.updateRole(id, dto, caller.storeId ?? 1);
+  }
+
+  @Put('roles/:id/active')
+  @Roles(Role.ADMIN)
+  setRoleActive(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RoleActiveDto,
+    @CurrentUser() caller: AuthUser,
+  ) {
+    return this.usersService.setRoleActive(id, dto.active, caller.storeId ?? 1);
   }
 
   @Delete('roles/:id')

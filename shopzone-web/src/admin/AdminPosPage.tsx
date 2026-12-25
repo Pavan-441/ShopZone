@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LanguageContext';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage, formatINR, type PosBill, type PosCustomerProfile, type PosShift, type Product } from '../core/models';
@@ -19,6 +20,7 @@ export function AdminPosPage() {
   const { admin } = useAuth();
   const { t } = useLang();
   const toast = useToast();
+  const { can } = useSettings();
   const searchRef = useRef<HTMLInputElement>(null);
   const bill = usePosBill(`shopzone_pos_draft_${admin?.storeId ?? 1}_${admin?.email ?? 'staff'}`);
   const {
@@ -124,7 +126,11 @@ export function AdminPosPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  // Changing a completed bill is its own permission; everything else here is ordinary billing.
+  const mayBill = can(editingBillId ? 'posBill.update' : 'posBill.create');
+
   async function submitBill(hold: boolean) {
+    if (!mayBill) return;
     if (!shift) {
       toast.info('Please open a POS shift first to hold or complete this bill');
       setShiftModal('open');
@@ -278,18 +284,20 @@ export function AdminPosPage() {
               <span className="badge success">
                 <span className="dot" /> Shift #{shift.id} Open · Drawer {formatINR(shift.expectedCash ?? shift.openingCash)}
               </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  changeShiftForm({ actualCash: String(shift.expectedCash ?? shift.openingCash) });
-                  setShiftModal('close');
-                }}
-              >
-                {t('pos.closeShift')}
-              </button>
+              {can('posBill.create') && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    changeShiftForm({ actualCash: String(shift.expectedCash ?? shift.openingCash) });
+                    setShiftModal('close');
+                  }}
+                >
+                  {t('pos.closeShift')}
+                </button>
+              )}
             </>
-          ) : (
+          ) : can('posBill.create') && (
             <button type="button" className="btn btn-accent" onClick={() => setShiftModal('open')}>
               <i className="fas fa-cash-register" /> {t('pos.openShift')}
             </button>
@@ -301,6 +309,7 @@ export function AdminPosPage() {
         <CatalogPanel bill={bill} results={results} query={query} onQueryChange={setQuery} searchRef={searchRef} />
         <BillPanel
           bill={bill}
+          mayBill={mayBill}
           shiftClosed={!shift && !loadingShift}
           submitting={submitting}
           onNewCustomer={() => setCustomerForm('new')}

@@ -90,14 +90,22 @@ export class PosBillMoneyService {
   ): Promise<void> {
     if (payments.length === 0) return;
     // Older payments have no shift of their own; fix them to their bill's shift before adding money from another one.
-    const bill = await tx.posBill.findUniqueOrThrow({
-      where: { id: billId },
-      select: { shiftId: true },
-    });
-    await tx.posPayment.updateMany({
+    // They are looked up first: an UPDATE that matches no payment locks the end of the table, where the payments of
+    // every other till go too, so two bills paid at the same moment would deadlock.
+    const older = await tx.posPayment.findMany({
       where: { posBillId: billId, shiftId: null },
-      data: { shiftId: bill.shiftId },
+      select: { id: true },
     });
+    if (older.length > 0) {
+      const bill = await tx.posBill.findUniqueOrThrow({
+        where: { id: billId },
+        select: { shiftId: true },
+      });
+      await tx.posPayment.updateMany({
+        where: { id: { in: older.map((payment) => payment.id) } },
+        data: { shiftId: bill.shiftId },
+      });
+    }
     await tx.posPayment.createMany({
       data: payments.map((p) => ({
         posBillId: billId,

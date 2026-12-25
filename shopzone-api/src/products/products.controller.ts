@@ -21,7 +21,7 @@ import {
   ViewerRole,
 } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { ProductImageUploadDto } from './dto/product-image.dto';
@@ -93,6 +93,7 @@ export class ProductsController {
   }
 
   @Post()
+  @RequireOperation('product.create')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -101,6 +102,7 @@ export class ProductsController {
   }
 
   @Put(':id')
+  @RequireOperation('product.update')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -114,6 +116,7 @@ export class ProductsController {
 
   /** Switch a product off (or on again) instead of deleting it: off, it is in no list to sell or order from. */
   @Put(':id/enabled')
+  @RequireOperation('product.update')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -127,6 +130,7 @@ export class ProductsController {
 
   /** Show or hide the product in the online storefront. Counter sales and stock are not affected. */
   @Put(':id/online')
+  @RequireOperation('product.update')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -145,6 +149,7 @@ export class ProductsController {
 
   /** Upload (or replace) the product's picture: JPEG, PNG or WebP, at most 100 KB. */
   @Put(':id/image')
+  @RequireOperation('productPicture.update')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -156,6 +161,7 @@ export class ProductsController {
   }
 
   @Delete(':id/image')
+  @RequireOperation('productPicture.delete')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')
@@ -164,6 +170,7 @@ export class ProductsController {
   }
 
   @Delete(':id')
+  @RequireOperation('product.delete')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('products')

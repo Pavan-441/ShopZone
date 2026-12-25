@@ -12,7 +12,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
-import type { StaffModuleFlags } from '../../settings/settings.service';
+import type { CustomRolePermissions } from '../../settings/module-flags';
 
 export const STAFF_ROLES = ['CASHIER', 'WAREHOUSE', 'MANAGER', 'ADMIN'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -85,6 +85,12 @@ export class CustomRoleDto {
   @MaxLength(200)
   description?: string;
 
+  /** The modules the role opens, and `operations`: the ids from settings/role-operations.ts it allows there. */
   @IsObject()
-  permissions!: Partial<StaffModuleFlags>;
+  permissions!: Partial<CustomRolePermissions>;
+}
+
+export class RoleActiveDto {
+  @IsBoolean()
+  active!: boolean;
 }

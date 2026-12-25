@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { StockBadge } from '../components/StockBadge';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage, formatINR, type InventoryAlerts, type Product, type ProductBatch, type StockMovement } from '../core/models';
 
 export function AdminInventoryPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [tab, setTab] = useState<'batches' | 'movements' | 'alerts'>('batches');
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
@@ -35,7 +37,7 @@ export function AdminInventoryPage() {
     try {
       const [b, m, a, p] = await Promise.all([
         api.getInventoryBatches(),
-        api.getInventoryMovements(),
+        can('stockMovement.view') ? api.getInventoryMovements() : [],
         api.getInventoryAlerts(),
         api.getAllProducts(),
       ]);
@@ -114,9 +116,11 @@ export function AdminInventoryPage() {
             {outOfStock.length} out of stock, {runningLow.length} low on stock, {alerts.expiringSoon.length} batch(es) expiring within 30 days
           </p>
         </div>
-        <button type="button" className="btn btn-accent" onClick={() => setAddingOpen(true)}>
-          <i className="fas fa-plus" /> Add Batch
-        </button>
+        {can('stockBatch.create') && (
+          <button type="button" className="btn btn-accent" onClick={() => setAddingOpen(true)}>
+            <i className="fas fa-plus" /> Add Batch
+          </button>
+        )}
       </div>
 
       <section className="card">
@@ -124,9 +128,11 @@ export function AdminInventoryPage() {
           <button type="button" className={`tab ${tab === 'batches' ? 'active' : ''}`} onClick={() => setTab('batches')}>
             Batches ({batches.length})
           </button>
-          <button type="button" className={`tab ${tab === 'movements' ? 'active' : ''}`} onClick={() => setTab('movements')}>
-            Stock Movements ({movements.length})
-          </button>
+          {can('stockMovement.view') && (
+            <button type="button" className={`tab ${tab === 'movements' ? 'active' : ''}`} onClick={() => setTab('movements')}>
+              Stock Movements ({movements.length})
+            </button>
+          )}
           <button type="button" className={`tab ${tab === 'alerts' ? 'active' : ''}`} onClick={() => setTab('alerts')}>
             Alerts ({alerts.lowStock.length + alerts.expiringSoon.length})
           </button>
@@ -163,9 +169,11 @@ export function AdminInventoryPage() {
                         </span>
                       </td>
                       <td>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAdjusting(b); setAdjDelta(''); setAdjNotes(''); }}>
-                          Adjust
-                        </button>
+                        {can('stockAdjustment.create') && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAdjusting(b); setAdjDelta(''); setAdjNotes(''); }}>
+                            Adjust
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

@@ -100,7 +100,17 @@ export async function nextDocumentNumber(tx: StoreTransaction, storeId: number, 
   });
 }
 
-/** Increments the counter `key`, creating it from `highestExisting` the first time. */
+/**
+ * Increments the counter `key`, creating it from `highestExisting` the first time.
+ *
+ * A plain SELECT, which takes no lock, first asks whether the counter exists. An UPDATE that matches no row still locks
+ * the gap where the row would go, so two first documents (of one store or of two) would each hold the gap the other's
+ * INSERT needs, and MySQL would abort one of them (deadlock, error 1213). INSERTs of different counters do not block
+ * each other, and first documents of the same series wait for one another and count on.
+ *
+ * One deadlock is left: when the first document of a series is rolled back while two or more others wait for its
+ * counter, MySQL lets one of them through and aborts the rest. `PrismaService` then runs their transactions again.
+ */
 async function takeNumber(
   tx: StoreTransaction,
   storeId: number,
@@ -108,16 +118,21 @@ async function takeNumber(
   highestExisting: (store: bigint) => Promise<number>,
 ): Promise<number> {
   const store = BigInt(storeId);
-  const bumped = await tx.$executeRaw`
-    UPDATE document_counters SET last_number = last_number + 1 WHERE store_id = ${store} AND kind = ${key}`;
+  const readCounter = (): Promise<Array<{ last_number: number }>> =>
+    tx.$queryRaw`SELECT last_number FROM document_counters WHERE store_id = ${store} AND kind = ${key}`;
+
+  const exists = (await readCounter()).length > 0;
+  const bumped = exists
+    ? await tx.$executeRaw`
+        UPDATE document_counters SET last_number = last_number + 1 WHERE store_id = ${store} AND kind = ${key}`
+    : 0;
   if (bumped === 0) {
     const highest = await highestExisting(store);
-    // Another request may create the row between the UPDATE and here; it then simply counts on from that row.
+    // Another request may create the row between the SELECT and here; it then simply counts on from that row.
     await tx.$executeRaw`
       INSERT INTO document_counters (store_id, kind, last_number) VALUES (${store}, ${key}, ${highest + 1})
       ON DUPLICATE KEY UPDATE last_number = last_number + 1`;
   }
-  const rows = await tx.$queryRaw<Array<{ last_number: number }>>`
-    SELECT last_number FROM document_counters WHERE store_id = ${store} AND kind = ${key}`;
+  const rows = await readCounter();
   return Number(rows[0].last_number);
 }

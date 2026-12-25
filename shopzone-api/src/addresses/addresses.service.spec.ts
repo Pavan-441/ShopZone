@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Role } from '../common/enums/role.enum';
+import { runInStore } from '../common/store-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddressesService } from './addresses.service';
 
@@ -19,7 +20,10 @@ describe('AddressesService', () => {
 
   function makeService(overrides: Record<string, unknown> = {}) {
     const tx = {
+      // The lock on the customer's row: they exist in this store.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 1n }]),
       address: {
+        findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 10, ...data })),
         update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 6, ...data })),
@@ -28,10 +32,8 @@ describe('AddressesService', () => {
       },
     };
     const prisma = {
-      user: { findUnique: jest.fn().mockResolvedValue({ id: 1 }) },
       address: {
         findMany: jest.fn().mockResolvedValue([]),
-        count: jest.fn().mockResolvedValue(0),
         findUnique: jest.fn().mockResolvedValue(null),
         ...overrides,
       },
@@ -41,15 +43,38 @@ describe('AddressesService', () => {
   }
 
   it('auto-defaults the first saved address and trims fields', async () => {
-    const { service } = makeService();
-    const res = await service.create(1, dto(false), caller);
+    const { service, tx } = makeService();
+    const res = await runInStore(1, () => service.create(1, dto(false), caller));
     expect(res.defaultAddress).toBe(true);
     expect(res.fullName).toBe('Asha Rao');
+    // There is no old default, and an UPDATE that matches nothing would deadlock with other customers' first addresses.
+    expect(tx.address.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('takes the default away from the address that had it', async () => {
+    const { service, tx } = makeService();
+    tx.address.findMany.mockResolvedValue([
+      { id: 5n, defaultAddress: true },
+      { id: 6n, defaultAddress: false },
+    ]);
+    await runInStore(1, () => service.create(1, dto(true), caller));
+    expect(tx.address.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [5n] } },
+      data: { defaultAddress: false },
+    });
   });
 
   it('enforces the 10-address limit', async () => {
-    const { service } = makeService({ count: jest.fn().mockResolvedValue(10) });
-    await expect(service.create(1, dto(false), caller)).rejects.toThrow(BadRequestException);
+    const { service, tx } = makeService();
+    tx.address.findMany.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({ id: BigInt(i), defaultAddress: i === 0 })));
+    await expect(runInStore(1, () => service.create(1, dto(false), caller))).rejects.toThrow(BadRequestException);
+  });
+
+  it('refuses a customer this store does not have', async () => {
+    const { service, tx } = makeService();
+    tx.$queryRaw.mockResolvedValue([]);
+    await expect(runInStore(1, () => service.create(1, dto(false), caller))).rejects.toThrow(NotFoundException);
+    expect(tx.address.create).not.toHaveBeenCalled();
   });
 
   it('promotes the next address when the default is deleted', async () => {

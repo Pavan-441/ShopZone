@@ -46,7 +46,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         storeId: true,
         tokenVersion: true,
         customRoleId: true,
-        customRole: { select: { id: true, name: true, permissionsJson: true } },
+        customRole: { select: { id: true, name: true, permissionsJson: true, active: true } },
       },
     });
     if (!user || !user.active || !isRole(user.role)) {
@@ -76,7 +76,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       homeStoreId: storeId,
       customRoleId: user.customRoleId ? Number(user.customRoleId) : null,
       customRoleName: user.customRole?.name ?? null,
-      customRolePermissions: parseCustomRole(user.customRole?.permissionsJson),
+      customRolePermissions: parseCustomRole(user.customRole),
     };
   }
 }

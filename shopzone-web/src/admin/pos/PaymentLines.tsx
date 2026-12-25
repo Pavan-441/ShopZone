@@ -1,4 +1,5 @@
 import { useLang } from '../../context/LanguageContext';
+import { useSettings } from '../../context/SettingsContext';
 import { formatINR } from '../../core/models';
 import type { TenderLine } from './types';
 import type { PosBillState } from './usePosBill';
@@ -6,6 +7,7 @@ import type { PosBillState } from './usePosBill';
 /** How the bill is paid, split over several methods if needed, and what is left for khata or change. */
 export function PaymentLines({ bill, onCollectBaaki }: { bill: PosBillState; onCollectBaaki: () => void }) {
   const { t } = useLang();
+  const { can } = useSettings();
   const {
     lines,
     setAutoFullSettle,
@@ -50,13 +52,11 @@ export function PaymentLines({ bill, onCollectBaaki }: { bill: PosBillState; onC
         >
           <i className="fas fa-qrcode" /> {t('pos.upi100')}
         </button>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm grow"
-          onClick={onCollectBaaki}
-        >
-          <i className="fas fa-hand-holding-dollar" /> {t('pos.collectBaaki')}
-        </button>
+        {can('khataReceipt.create') && (
+          <button type="button" className="btn btn-primary btn-sm grow" onClick={onCollectBaaki}>
+            <i className="fas fa-hand-holding-dollar" /> {t('pos.collectBaaki')}
+          </button>
+        )}
       </div>
       {payments.map((p, idx) => (
         <div key={idx} className="row" style={{ gap: 6 }}>

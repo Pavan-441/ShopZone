@@ -1,41 +1,16 @@
 import { useEffect, useState } from 'react';
 import { PasswordInput } from '../components/PasswordInput';
 import { useAuth } from '../context/AuthContext';
-import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import {
   errorMessage,
   type CustomRole,
   type StaffMember,
-  type StaffModuleFlags,
   type StaffRole,
 } from '../core/models';
-
-const MODULE_LIST: Array<{ key: keyof StaffModuleFlags; label: string }> = [
-  { key: 'pos', label: 'POS Billing' },
-  { key: 'products', label: 'Products' },
-  { key: 'inventory', label: 'Stock & Batches' },
-  { key: 'onlineStore', label: 'Online Orders' },
-  { key: 'khata', label: 'Credit Account' },
-  { key: 'purchases', label: 'Purchases' },
-  { key: 'returns', label: 'Returns' },
-  { key: 'promos', label: 'Promos' },
-  { key: 'analytics', label: 'Reports & P&L' },
-];
-
-const EMPTY_PERMS: Record<string, boolean> = {
-  pos: true,
-  products: false,
-  inventory: false,
-  onlineStore: false,
-  b2bMode: true,
-  khata: true,
-  purchases: false,
-  returns: false,
-  promos: false,
-  analytics: false,
-};
+import { RoleEditor } from './RoleEditor';
+import { RolesSection } from './RolesSection';
 
 const ROLE_LABELS: Record<StaffRole, string> = {
   CASHIER: 'Cashier (Billing Counter)',
@@ -46,9 +21,6 @@ const ROLE_LABELS: Record<StaffRole, string> = {
 
 export function AdminStaffPage() {
   const { admin } = useAuth();
-  const { flags } = useSettings();
-  // Only what the store has: products and stock are in every plan.
-  const modules = MODULE_LIST.filter((m) => m.key === 'products' || m.key === 'inventory' || flags[m.key]);
   const toast = useToast();
   const isOwner = admin?.role === 'ADMIN';
 
@@ -56,8 +28,8 @@ export function AdminStaffPage() {
   const [roles, setRoles] = useState<CustomRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [roleModalOpen, setRoleModalOpen] = useState(false);
-  const [editingRole, setEditingRole] = useState<CustomRole | null>(null);
+  // The role window: a role to change, 'new' for an empty one, or closed.
+  const [roleEditor, setRoleEditor] = useState<CustomRole | 'new' | null>(null);
   const [passcodeModalMember, setPasscodeModalMember] = useState<StaffMember | null>(null);
   const [newPasscode, setNewPasscode] = useState('');
   const [saving, setSaving] = useState(false);
@@ -70,12 +42,6 @@ export function AdminStaffPage() {
     role: 'CASHIER' as StaffRole,
     customRoleId: '',
   });
-  const [roleForm, setRoleForm] = useState({
-    name: '',
-    description: '',
-    permissions: { ...EMPTY_PERMS },
-  });
-
   async function load() {
     try {
       const [list, customRoles] = await Promise.all([api.getStaff(), api.getRoles()]);
@@ -168,52 +134,6 @@ export function AdminStaffPage() {
     }
   }
 
-  function openNewRoleModal() {
-    setEditingRole(null);
-    setRoleForm({ name: '', description: '', permissions: { ...EMPTY_PERMS } });
-    setRoleModalOpen(true);
-  }
-
-  function openEditRoleModal(r: CustomRole) {
-    setEditingRole(r);
-    setRoleForm({
-      name: r.name,
-      description: r.description ?? '',
-      permissions: { ...EMPTY_PERMS, ...(r.permissions as Record<string, boolean>) },
-    });
-    setRoleModalOpen(true);
-  }
-
-  async function handleSaveRole(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      if (editingRole) {
-        await api.updateRole(editingRole.id, roleForm);
-        toast.success(`Role "${roleForm.name.trim()}" updated`);
-      } else {
-        await api.createRole(roleForm);
-        toast.success(`Role "${roleForm.name.trim()}" created`);
-      }
-      setRoleModalOpen(false);
-      await load();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDeleteRole(r: CustomRole) {
-    try {
-      await api.deleteRole(r.id);
-      toast.info(`Role "${r.name}" deleted`);
-      await load();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  }
-
   return (
     <div className="stack">
       <div className="page-head">
@@ -223,7 +143,7 @@ export function AdminStaffPage() {
         </div>
         <div className="row" style={{ gap: 8 }}>
           {isOwner && (
-            <button type="button" className="btn btn-outline" onClick={openNewRoleModal}>
+            <button type="button" className="btn btn-outline" onClick={() => setRoleEditor('new')}>
               <i className="fas fa-shield-halved" /> + Create Role
             </button>
           )}
@@ -291,7 +211,7 @@ export function AdminStaffPage() {
                         >
                           <option value="">Default ({m.role})</option>
                           {roles.map((r) => (
-                            <option key={r.id} value={r.id}>{r.name}</option>
+                            <option key={r.id} value={r.id} disabled={!r.active}>{r.name}{r.active ? '' : ' (off)'}</option>
                           ))}
                         </select>
                       ) : (
@@ -350,136 +270,16 @@ export function AdminStaffPage() {
         )}
       </section>
 
-      {/* Location Custom Roles Section */}
-      <section className="card">
-        <div className="card-head wrap">
-          <div>
-            <h3>Location Roles &amp; Module Permissions ({roles.length})</h3>
-            <span className="subtle">Custom roles created for this store. Assigned employees get only the modules ticked below.</span>
-          </div>
-          {isOwner && (
-            <button type="button" className="btn btn-outline btn-sm" onClick={openNewRoleModal}>
-              + Create Role
-            </button>
-          )}
-        </div>
-        <div className="card-body table-wrap">
-          {roles.length === 0 ? (
-            <p className="subtle">No custom roles yet. Click &ldquo;+ Create Role&rdquo; to define a role like Senior Cashier or Stock Clerk.</p>
-          ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Role Name</th>
-                  <th>Allowed Modules</th>
-                  <th>Employees</th>
-                  {isOwner && <th>Actions</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {roles.map((r) => {
-                  const granted = modules.filter((m) => r.permissions?.[m.key] === true).map((m) => m.label);
-                  return (
-                    <tr key={r.id}>
-                      <td>
-                        <div className="strong">{r.name}</div>
-                        {r.description && <div className="subtle">{r.description}</div>}
-                      </td>
-                      <td>
-                        <div className="row wrap" style={{ gap: 4 }}>
-                          {granted.length === 0 ? (
-                            <span className="subtle">No modules granted</span>
-                          ) : (
-                            granted.map((g) => <span key={g} className="badge success">{g}</span>)
-                          )}
-                        </div>
-                      </td>
-                      <td>{r.userCount ?? 0}</td>
-                      {isOwner && (
-                        <td>
-                          <div className="row" style={{ gap: 6 }}>
-                            <button type="button" className="btn btn-outline btn-sm" onClick={() => openEditRoleModal(r)}>Edit</button>
-                            <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDeleteRole(r)}>Delete</button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
+      <RolesSection
+        roles={roles}
+        isOwner={isOwner}
+        onCreate={() => setRoleEditor('new')}
+        onEdit={setRoleEditor}
+        onChanged={load}
+      />
 
-      {roleModalOpen && (
-        <div className="backdrop" role="dialog" aria-modal="true">
-          <form className="modal" onSubmit={handleSaveRole} style={{ maxWidth: 560 }}>
-            <div className="card-head">
-              <h2>{editingRole ? `Edit Role: ${editingRole.name}` : 'Create Location Role'}</h2>
-              <button type="button" className="icon-btn" onClick={() => setRoleModalOpen(false)}>
-                <i className="fas fa-xmark" />
-              </button>
-            </div>
-            <div className="card-body form-grid">
-              <div className="field span-2">
-                <label>Role Name *</label>
-                <input
-                  className="input"
-                  required
-                  minLength={2}
-                  placeholder="e.g. Senior Cashier"
-                  value={roleForm.name}
-                  onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })}
-                />
-              </div>
-              <div className="field span-2">
-                <label>Description (optional)</label>
-                <input
-                  className="input"
-                  placeholder="e.g. Can handle POS billing, Credit Account, and Returns"
-                  value={roleForm.description}
-                  onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
-                />
-              </div>
-              <div className="span-2">
-                <label className="strong" style={{ display: 'block', marginBottom: 8 }}>Module Permissions</label>
-                <div className="form-grid">
-                  {modules.map((mod) => (
-                    <label
-                      key={mod.key}
-                      className="row"
-                      style={{
-                        padding: 8,
-                        border: '1px solid var(--border)',
-                        borderRadius: 'var(--radius)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(roleForm.permissions[mod.key])}
-                        onChange={(e) =>
-                          setRoleForm({
-                            ...roleForm,
-                            permissions: { ...roleForm.permissions, [mod.key]: e.target.checked },
-                          })
-                        }
-                      />
-                      <span className="grow">{mod.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div className="span-2 row" style={{ justifyContent: 'flex-end' }}>
-                <button type="button" className="btn btn-ghost" onClick={() => setRoleModalOpen(false)}>Cancel</button>
-                <button type="submit" className="btn btn-accent" disabled={saving}>
-                  {saving && <span className="spinner" />} {editingRole ? 'Save Role' : 'Create Role'}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
+      {roleEditor && (
+        <RoleEditor role={roleEditor === 'new' ? null : roleEditor} onClose={() => setRoleEditor(null)} onSaved={load} />
       )}
 
       {modalOpen && (
@@ -565,7 +365,7 @@ export function AdminStaffPage() {
                   >
                     <option value="">Use Default {form.role} Permissions</option>
                     {roles.map((r) => (
-                      <option key={r.id} value={r.id}>{r.name}</option>
+                      <option key={r.id} value={r.id} disabled={!r.active}>{r.name}{r.active ? '' : ' (off)'}</option>
                     ))}
                   </select>
                 </div>
