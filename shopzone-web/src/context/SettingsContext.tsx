@@ -7,6 +7,7 @@ import type {
   StaffRoleKey,
   StoreSettings,
 } from '../core/models';
+import { LIMITED_TO, moduleOf, type RoleOperation } from '../core/roleOperations';
 import { getStorefrontUrl } from '../core/storefrontUrl';
 import { useAuth } from './AuthContext';
 
@@ -59,6 +60,8 @@ interface SettingsContextValue {
   flags: FeatureFlags;
   rolePermissions: RolePermissions;
   canAccessModule: (role: string | undefined, mod: keyof StaffModuleFlags) => boolean;
+  /** Whether the signed-in person may do this. The API checks it too; this only decides what to show. */
+  can: (operation: RoleOperation) => boolean;
   /** False until a signed-in staff member's own store settings have loaded; modules count as closed until then. */
   flagsReady: boolean;
   refreshSettings: () => Promise<void>;
@@ -71,6 +74,7 @@ const SettingsContext = createContext<SettingsContextValue>({
   flags: DEFAULT_FLAGS,
   rolePermissions: DEFAULT_ROLE_PERMISSIONS,
   canAccessModule: () => true,
+  can: () => true,
   flagsReady: true,
   refreshSettings: async () => {},
   setSettings: () => {},
@@ -154,9 +158,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [flagsReady, flags, rolePermissions, admin?.customRolePermissions],
   );
 
+  const can = useCallback(
+    (operation: RoleOperation): boolean => {
+      const role = admin?.role;
+      if (!canAccessModule(role, moduleOf(operation))) return false;
+      if (!role || role === 'ADMIN') return true;
+      const limitedTo: readonly string[] | undefined = LIMITED_TO[operation];
+      if (limitedTo && !limitedTo.includes(role)) return false;
+      return admin?.customRolePermissions?.operations?.includes(operation) ?? true;
+    },
+    [canAccessModule, admin?.role, admin?.customRolePermissions],
+  );
+
   return (
     <SettingsContext.Provider
-      value={{ settings, storefrontUrl, flags, rolePermissions, canAccessModule, flagsReady, refreshSettings, setSettings }}
+      value={{ settings, storefrontUrl, flags, rolePermissions, canAccessModule, can, flagsReady, refreshSettings, setSettings }}
     >
       {children}
     </SettingsContext.Provider>

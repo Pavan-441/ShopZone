@@ -14,7 +14,7 @@ import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { CreateReturnDto, ReviewReturnDto } from './dto/returns.dto';
@@ -48,6 +48,7 @@ export class ReturnsController {
   }
 
   @Put('returns/:id/review')
+  @RequireOperation('returnRequest.authorize')
   @UseGuards(ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('returns')

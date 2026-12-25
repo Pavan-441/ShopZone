@@ -162,7 +162,7 @@ export interface AdminSession {
   portal?: 'super-admin' | 'admin' | 'pos';
   customRoleId?: number | null;
   customRoleName?: string | null;
-  customRolePermissions?: Partial<StaffModuleFlags> | null;
+  customRolePermissions?: CustomRolePermissions | null;
   token: string;
 }
 
@@ -176,13 +176,21 @@ export interface UserRecord {
 
 export type StaffRole = 'CASHIER' | 'WAREHOUSE' | 'MANAGER' | 'ADMIN';
 
+/** The modules a custom role opens and what it may do there (ids from `roleOperations.ts`). */
+export type CustomRolePermissions = Partial<StaffModuleFlags> & {
+  /** Missing only in a session that began before permissions had operations; the API decides then. */
+  operations?: string[];
+};
+
 export interface CustomRole {
   id: number;
   storeId: number;
   name: string;
   description?: string | null;
-  permissions: Partial<StaffModuleFlags>;
-  userCount?: number;
+  /** Switched off: its people can open nothing until it is on again. */
+  active: boolean;
+  permissions: CustomRolePermissions;
+  userCount: number;
   createdAt?: string;
 }
 

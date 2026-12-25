@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage, formatINR, type Coupon, type Product, type SchemeRule, type StoreSettings } from '../core/models';
@@ -7,6 +8,7 @@ type Tab = 'coupons' | 'schemes' | 'settings';
 
 export function AdminPromosPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [tab, setTab] = useState<Tab>('coupons');
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [schemes, setSchemes] = useState<SchemeRule[]>([]);
@@ -154,57 +156,61 @@ export function AdminPromosPage() {
           <button type="button" className={`btn btn-sm ${tab === 'schemes' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setTab('schemes')}>
             Schemes ({schemes.length})
           </button>
-          <button type="button" className={`btn btn-sm ${tab === 'settings' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setTab('settings')}>
-            Store GST Settings
-          </button>
+          {can('gstDetails.update') && (
+            <button type="button" className={`btn btn-sm ${tab === 'settings' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setTab('settings')}>
+              Store GST Settings
+            </button>
+          )}
         </div>
       </div>
 
       {tab === 'coupons' && (
         <div className="stack">
-          <form className="card" onSubmit={addCoupon}>
-            <div className="card-head"><h3>Create Coupon</h3></div>
-            <div className="card-body form-grid">
-              <div className="field">
-                <label>Code</label>
-                <input className="input" required placeholder="SAVE10" value={couponForm.code} onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} />
+          {can('coupon.create') && (
+            <form className="card" onSubmit={addCoupon}>
+              <div className="card-head"><h3>Create Coupon</h3></div>
+              <div className="card-body form-grid">
+                <div className="field">
+                  <label>Code</label>
+                  <input className="input" required placeholder="SAVE10" value={couponForm.code} onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })} />
+                </div>
+                <div className="field">
+                  <label>Type</label>
+                  <select className="input" value={couponForm.type} onChange={(e) => setCouponForm({ ...couponForm, type: e.target.value as 'PERCENT' | 'FLAT' })}>
+                    <option value="PERCENT">Percent (%)</option>
+                    <option value="FLAT">Flat (INR)</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Value</label>
+                  <input className="input" type="number" step="0.01" min="0.01" required value={couponForm.value} onChange={(e) => setCouponForm({ ...couponForm, value: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Min Order (INR)</label>
+                  <input className="input" type="number" step="0.01" min="0" value={couponForm.minOrderAmount} onChange={(e) => setCouponForm({ ...couponForm, minOrderAmount: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Max Discount (INR)</label>
+                  <input className="input" type="number" step="0.01" min="0" placeholder="Optional" value={couponForm.maxDiscount} onChange={(e) => setCouponForm({ ...couponForm, maxDiscount: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Usage Limit</label>
+                  <input className="input" type="number" min="1" placeholder="Optional" value={couponForm.usageLimit} onChange={(e) => setCouponForm({ ...couponForm, usageLimit: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Channel</label>
+                  <select className="input" value={couponForm.channel} onChange={(e) => setCouponForm({ ...couponForm, channel: e.target.value })}>
+                    <option value="ALL">ALL</option>
+                    <option value="ONLINE">ONLINE</option>
+                    <option value="POS">POS</option>
+                  </select>
+                </div>
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  <button type="submit" className="btn btn-accent">Add Coupon</button>
+                </div>
               </div>
-              <div className="field">
-                <label>Type</label>
-                <select className="input" value={couponForm.type} onChange={(e) => setCouponForm({ ...couponForm, type: e.target.value as 'PERCENT' | 'FLAT' })}>
-                  <option value="PERCENT">Percent (%)</option>
-                  <option value="FLAT">Flat (INR)</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Value</label>
-                <input className="input" type="number" step="0.01" min="0.01" required value={couponForm.value} onChange={(e) => setCouponForm({ ...couponForm, value: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Min Order (INR)</label>
-                <input className="input" type="number" step="0.01" min="0" value={couponForm.minOrderAmount} onChange={(e) => setCouponForm({ ...couponForm, minOrderAmount: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Max Discount (INR)</label>
-                <input className="input" type="number" step="0.01" min="0" placeholder="Optional" value={couponForm.maxDiscount} onChange={(e) => setCouponForm({ ...couponForm, maxDiscount: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Usage Limit</label>
-                <input className="input" type="number" min="1" placeholder="Optional" value={couponForm.usageLimit} onChange={(e) => setCouponForm({ ...couponForm, usageLimit: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Channel</label>
-                <select className="input" value={couponForm.channel} onChange={(e) => setCouponForm({ ...couponForm, channel: e.target.value })}>
-                  <option value="ALL">ALL</option>
-                  <option value="ONLINE">ONLINE</option>
-                  <option value="POS">POS</option>
-                </select>
-              </div>
-              <div className="field" style={{ justifyContent: 'flex-end' }}>
-                <button type="submit" className="btn btn-accent">Add Coupon</button>
-              </div>
-            </div>
-          </form>
+            </form>
+          )}
 
           <section className="card table-wrap">
             <table className="table">
@@ -221,7 +227,9 @@ export function AdminPromosPage() {
                     <td>{c.channel}</td>
                     <td><span className={`badge ${c.active ? 'success' : 'danger'}`}>{c.active ? 'Active' : 'Inactive'}</span></td>
                     <td>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => removeCoupon(c.id)}>Delete</button>
+                      {can('coupon.delete') && (
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeCoupon(c.id)}>Delete</button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -233,55 +241,57 @@ export function AdminPromosPage() {
 
       {tab === 'schemes' && (
         <div className="stack">
-          <form className="card" onSubmit={addScheme}>
-            <div className="card-head"><h3>Create Scheme Rule</h3></div>
-            <div className="card-body form-grid">
-              <div className="field">
-                <label>Name</label>
-                <input className="input" required placeholder="Buy 2 Get 10% Off" value={schemeForm.name} onChange={(e) => setSchemeForm({ ...schemeForm, name: e.target.value })} />
+          {can('scheme.create') && (
+            <form className="card" onSubmit={addScheme}>
+              <div className="card-head"><h3>Create Scheme Rule</h3></div>
+              <div className="card-body form-grid">
+                <div className="field">
+                  <label>Name</label>
+                  <input className="input" required placeholder="Buy 2 Get 10% Off" value={schemeForm.name} onChange={(e) => setSchemeForm({ ...schemeForm, name: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Rule Type</label>
+                  <select className="input" value={schemeForm.ruleType} onChange={(e) => setSchemeForm({ ...schemeForm, ruleType: e.target.value as 'QTY_SLAB_DISCOUNT' | 'BUY_X_GET_Y' })}>
+                    <option value="QTY_SLAB_DISCOUNT">Qty Slab Discount (%)</option>
+                    <option value="BUY_X_GET_Y">Buy X Get Y Free</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Product (optional)</label>
+                  <select className="input" value={schemeForm.productId} onChange={(e) => setSchemeForm({ ...schemeForm, productId: e.target.value })}>
+                    <option value="">Any / Category-based</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>Category (optional)</label>
+                  <input className="input" placeholder="e.g. Snacks" value={schemeForm.category} onChange={(e) => setSchemeForm({ ...schemeForm, category: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Min Qty</label>
+                  <input className="input" type="number" min="1" required value={schemeForm.minQty} onChange={(e) => setSchemeForm({ ...schemeForm, minQty: e.target.value })} />
+                </div>
+                <div className="field">
+                  <label>Free Qty</label>
+                  <input className="input" type="number" min="0" value={schemeForm.freeQty} onChange={(e) => setSchemeForm({ ...schemeForm, freeQty: e.target.value })} />
+                  {schemeForm.ruleType === 'BUY_X_GET_Y' && (
+                    <span className="subtle">
+                      Free units are among those in the bill or cart: with buy 2 get 1, taking 3 costs 2.
+                    </span>
+                  )}
+                </div>
+                <div className="field">
+                  <label>Discount %</label>
+                  <input className="input" type="number" step="0.01" min="0" max="100" value={schemeForm.discountPct} onChange={(e) => setSchemeForm({ ...schemeForm, discountPct: e.target.value })} />
+                </div>
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  <button type="submit" className="btn btn-accent">Add Scheme</button>
+                </div>
               </div>
-              <div className="field">
-                <label>Rule Type</label>
-                <select className="input" value={schemeForm.ruleType} onChange={(e) => setSchemeForm({ ...schemeForm, ruleType: e.target.value as 'QTY_SLAB_DISCOUNT' | 'BUY_X_GET_Y' })}>
-                  <option value="QTY_SLAB_DISCOUNT">Qty Slab Discount (%)</option>
-                  <option value="BUY_X_GET_Y">Buy X Get Y Free</option>
-                </select>
-              </div>
-              <div className="field">
-                <label>Product (optional)</label>
-                <select className="input" value={schemeForm.productId} onChange={(e) => setSchemeForm({ ...schemeForm, productId: e.target.value })}>
-                  <option value="">Any / Category-based</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Category (optional)</label>
-                <input className="input" placeholder="e.g. Snacks" value={schemeForm.category} onChange={(e) => setSchemeForm({ ...schemeForm, category: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Min Qty</label>
-                <input className="input" type="number" min="1" required value={schemeForm.minQty} onChange={(e) => setSchemeForm({ ...schemeForm, minQty: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Free Qty</label>
-                <input className="input" type="number" min="0" value={schemeForm.freeQty} onChange={(e) => setSchemeForm({ ...schemeForm, freeQty: e.target.value })} />
-                {schemeForm.ruleType === 'BUY_X_GET_Y' && (
-                  <span className="subtle">
-                    Free units are among those in the bill or cart: with buy 2 get 1, taking 3 costs 2.
-                  </span>
-                )}
-              </div>
-              <div className="field">
-                <label>Discount %</label>
-                <input className="input" type="number" step="0.01" min="0" max="100" value={schemeForm.discountPct} onChange={(e) => setSchemeForm({ ...schemeForm, discountPct: e.target.value })} />
-              </div>
-              <div className="field" style={{ justifyContent: 'flex-end' }}>
-                <button type="submit" className="btn btn-accent">Add Scheme</button>
-              </div>
-            </div>
-          </form>
+            </form>
+          )}
 
           <section className="card table-wrap">
             <table className="table">
@@ -297,7 +307,9 @@ export function AdminPromosPage() {
                     <td>Min {s.minQty} · {s.ruleType === 'BUY_X_GET_Y' ? `Free ${s.freeQty}` : `${s.discountPct}% off`}</td>
                     <td>{s.channel}</td>
                     <td>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => removeScheme(s.id)}>Delete</button>
+                      {can('scheme.delete') && (
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => removeScheme(s.id)}>Delete</button>
+                      )}
                     </td>
                   </tr>
                 ))}

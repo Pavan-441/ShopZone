@@ -1,3 +1,5 @@
+import { grantedOperations, type RoleOperation } from './role-operations';
+
 /** Which parts of the app a store has paid for, and which parts each staff role may open. */
 export interface FeatureFlags {
   pos: boolean;
@@ -13,6 +15,11 @@ export interface FeatureFlags {
 export interface StaffModuleFlags extends FeatureFlags {
   products: boolean;
   inventory: boolean;
+}
+
+/** What a custom role may open, and what it may do there. */
+export interface CustomRolePermissions extends StaffModuleFlags {
+  operations: RoleOperation[];
 }
 
 export type StaffRoleKey = 'MANAGER' | 'CASHIER' | 'WAREHOUSE';
@@ -174,12 +181,25 @@ const NO_MODULES: StaffModuleFlags = {
   inventory: false,
 };
 
+/** A custom role's permissions from stored or submitted data. Only modules named as `true` are open. */
+export function readCustomRole(source: unknown): CustomRolePermissions {
+  const modules = readModuleFlags(source, NO_MODULES);
+  return {
+    ...modules,
+    operations: grantedOperations(
+      field(source, 'operations'),
+      (module) => modules[module],
+    ),
+  };
+}
+
 /**
- * What a custom role may open. Only modules the role names as `true` are allowed. `null` means the person has no custom
- * role; unreadable permissions give access to nothing rather than falling back to the standard role.
+ * What a person's custom role lets them do. `null` means they have no custom role. A role that is switched off, or whose
+ * permissions cannot be read, gives access to nothing rather than falling back to the standard role.
  */
 export function parseCustomRole(
-  raw: string | null | undefined,
-): StaffModuleFlags | null {
-  return raw ? readModuleFlags(parseJson(raw), NO_MODULES) : null;
+  role: { permissionsJson: string; active: boolean } | null | undefined,
+): CustomRolePermissions | null {
+  if (!role) return null;
+  return readCustomRole(role.active ? parseJson(role.permissionsJson) : null);
 }

@@ -7,6 +7,8 @@ import type { PosBillState } from './usePosBill';
 
 interface Props {
   bill: PosBillState;
+  /** Whether this person may save the bill; without it they can only look up prices. */
+  mayBill: boolean;
   /** True once it is known that no shift is open. */
   shiftClosed: boolean;
   submitting: boolean;
@@ -20,6 +22,7 @@ interface Props {
 /** The current bill: customer, items, coupon, totals, payments and the hold and complete buttons. */
 export function BillPanel({
   bill,
+  mayBill,
   shiftClosed,
   submitting,
   onNewCustomer,
@@ -91,7 +94,7 @@ export function BillPanel({
           <div className="spread price-total"><span>{t('pos.total')}</span><span>{formatINR(netPayable)}</span></div>
         </div>
         <PaymentLines bill={bill} onCollectBaaki={onCollectBaaki} />
-        {shiftClosed && (
+        {mayBill && shiftClosed && (
           <div
             className="spread"
             style={{
@@ -108,12 +111,13 @@ export function BillPanel({
             </button>
           </div>
         )}
+        {!mayBill && <p className="subtle">Your role does not allow saving bills.</p>}
         <div className="row" style={{ gap: 8 }}>
           {!editingBillId && (
             <button
               type="button"
               className="btn btn-outline grow"
-              disabled={lines.length === 0 || submitting}
+              disabled={!mayBill || lines.length === 0 || submitting}
               onClick={() => onSubmit(true)}
             >
               {t('pos.hold')} [F8]
@@ -122,7 +126,7 @@ export function BillPanel({
           <button
             type="button"
             className="btn btn-accent grow"
-            disabled={lines.length === 0 || submitting}
+            disabled={!mayBill || lines.length === 0 || submitting}
             onClick={() => onSubmit(false)}
           >
             {submitting ? '...' : editingBillId ? 'Update & Print' : `${t('pos.completePrint')} [F9]`}

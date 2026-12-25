@@ -718,7 +718,9 @@ export class AuthService implements OnModuleInit {
         passcodeHash: { not: null },
       },
       include: {
-        customRole: { select: { id: true, name: true, permissionsJson: true } },
+        customRole: {
+          select: { id: true, name: true, permissionsJson: true, active: true },
+        },
       },
     });
 
@@ -809,15 +811,18 @@ export class AuthService implements OnModuleInit {
       role: string;
       tokenVersion: number;
       customRoleId?: bigint | null;
-      customRole?: { id: bigint; name: string; permissionsJson: string } | null;
+      customRole?: {
+        id: bigint;
+        name: string;
+        permissionsJson: string;
+        active: boolean;
+      } | null;
     },
     storeId: number,
     scope: TokenScope,
   ) {
     const accessToken = this.signToken(user, storeId, scope);
-    const customRolePermissions = parseCustomRole(
-      user.customRole?.permissionsJson,
-    );
+    const customRolePermissions = parseCustomRole(user.customRole);
     return {
       id: user.id,
       name: user.name,
@@ -861,7 +866,9 @@ export class AuthService implements OnModuleInit {
       },
       include: {
         cart: true,
-        customRole: { select: { id: true, name: true, permissionsJson: true } },
+        customRole: {
+          select: { id: true, name: true, permissionsJson: true, active: true },
+        },
       },
       orderBy: { id: 'asc' },
       take: 20,

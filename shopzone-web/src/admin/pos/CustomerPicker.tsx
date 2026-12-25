@@ -1,4 +1,5 @@
 import { useLang } from '../../context/LanguageContext';
+import { useSettings } from '../../context/SettingsContext';
 import { formatINR, type PosCustomerProfile } from '../../core/models';
 import type { PosBillState } from './usePosBill';
 
@@ -11,6 +12,7 @@ interface Props {
 /** Walk-in sale, or a saved shop or customer whose prices and khata apply. */
 export function CustomerPicker({ bill, onNew, onEdit }: Props) {
   const { t } = useLang();
+  const { can } = useSettings();
   const {
     customerMode,
     setCustomerMode,
@@ -41,13 +43,11 @@ export function CustomerPicker({ bill, onNew, onEdit }: Props) {
         >
           {t('pos.wholesale')}
         </button>
-        <button
-          type="button"
-          className="btn btn-accent btn-sm"
-          onClick={onNew}
-        >
-          + New
-        </button>
+        {can('posCustomer.create') && (
+          <button type="button" className="btn btn-accent btn-sm" onClick={onNew}>
+            + New
+          </button>
+        )}
       </div>
       {customerMode === 'profile' && (
         selectedCustomer ? (
@@ -62,13 +62,11 @@ export function CustomerPicker({ bill, onNew, onEdit }: Props) {
               </div>
             </div>
             <div className="row" style={{ gap: 4 }}>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => onEdit(selectedCustomer)}
-              >
-                Edit
-              </button>
+              {can('posCustomer.update') && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => onEdit(selectedCustomer)}>
+                  Edit
+                </button>
+              )}
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectCustomerProfile(null)}>Change</button>
             </div>
           </div>

@@ -27,7 +27,7 @@ export function AdminOrdersPage() {
   const [tab, setTab] = useState<'ALL' | OrderStatus>('ALL');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
-  const { settings } = useSettings();
+  const { settings, can } = useSettings();
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
   const stopPrinting = useCallback(() => setPrintOrder(null), []);
   const [saving, setSaving] = useState<number | null>(null);
@@ -58,9 +58,9 @@ export function AdminOrdersPage() {
   const refundCheck = (o: Order) => o.paymentMethod === 'UPI' && o.paymentStatus === 'REFUND_CHECK';
 
   function nextStatuses(o: Order): OrderStatus[] {
-    if (awaitingUpi(o)) return [o.orderStatus, 'CANCELLED'];
     const at = FLOW.indexOf(o.orderStatus);
-    return [...FLOW.slice(Math.max(at, 0)), 'CANCELLED'];
+    const forward = awaitingUpi(o) || !can('order.update') ? [o.orderStatus] : FLOW.slice(Math.max(at, 0));
+    return can('order.delete') ? [...forward, 'CANCELLED'] : forward;
   }
 
   async function reviewPayment(o: Order, outcome: 'CONFIRMED' | 'REJECTED') {
@@ -165,7 +165,7 @@ export function AdminOrdersPage() {
                         <td>
                           <div>{paymentMethodLabel(o.paymentMethod)}</div>
                           <span className={`badge ${statusTone(o.paymentStatus)}`}>{paymentStatusLabel(o)}</span>
-                          {refundCheck(o) && (
+                          {can('orderPayment.authorize') && refundCheck(o) && (
                             <div className="row" style={{ gap: 6, marginTop: 6 }}>
                               <button type="button" className="btn btn-accent btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'CONFIRMED')}>
                                 Money received
@@ -175,7 +175,7 @@ export function AdminOrdersPage() {
                               </button>
                             </div>
                           )}
-                          {awaitingUpi(o) && (
+                          {can('orderPayment.authorize') && awaitingUpi(o) && (
                             <div className="row" style={{ gap: 6, marginTop: 6 }}>
                               <button type="button" className="btn btn-accent btn-sm" disabled={reviewing === o.id} onClick={() => reviewPayment(o, 'CONFIRMED')}>
                                 Confirm
@@ -187,9 +187,9 @@ export function AdminOrdersPage() {
                           )}
                         </td>
                         <td>
-                          {isFinal ? (
+                          {isFinal || nextStatuses(o).length === 1 ? (
                             <span className={`badge ${statusTone(o.orderStatus)}`}>
-                              <i className="fas fa-lock" /> {STATUS_LABEL[o.orderStatus]}
+                              {isFinal && <i className="fas fa-lock" />} {STATUS_LABEL[o.orderStatus]}
                             </span>
                           ) : (
                             <select

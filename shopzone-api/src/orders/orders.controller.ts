@@ -15,9 +15,10 @@ import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
+import { assertOperation } from '../common/role-access';
 import { PaymentOrderSession, PaymentsService } from '../payments/payments.service';
 import {
   CancelOrderDto,
@@ -69,6 +70,7 @@ export class OrdersController {
   }
 
   @Put('orders/:orderId/status')
+  @RequireOperation('order.update', 'order.delete')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
   @RequireModule('onlineStore')
@@ -77,6 +79,7 @@ export class OrdersController {
     @Body() dto: UpdateOrderStatusDto,
     @CurrentUser() caller: AuthUser,
   ) {
+    assertOperation(caller, dto.status === 'CANCELLED' ? 'order.delete' : 'order.update');
     return this.ordersService.updateStatus(orderId, dto.status, caller);
   }
 
@@ -96,6 +99,7 @@ export class OrdersController {
    * (cancels the order) if it never arrived. Admin and Manager only, since it releases goods for shipping.
    */
   @Post('orders/:orderId/payment-review')
+  @RequireOperation('orderPayment.authorize')
   @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
   @Roles(Role.ADMIN, Role.MANAGER)
   @RequireModule('onlineStore')

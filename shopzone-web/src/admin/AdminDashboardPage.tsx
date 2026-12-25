@@ -26,7 +26,7 @@ type Loaded<T> = T | null | undefined;
 export function AdminDashboardPage() {
   const toast = useToast();
   const { admin } = useAuth();
-  const { canAccessModule } = useSettings();
+  const { canAccessModule, can } = useSettings();
   const [orders, setOrders] = useState<Loaded<Order[]>>();
   const [messages, setMessages] = useState<Loaded<ContactMessage[]>>();
   const [pnl, setPnl] = useState<Loaded<PnlReport>>();
@@ -38,17 +38,18 @@ export function AdminDashboardPage() {
   const [creatingPoFor, setCreatingPoFor] = useState<number | null>(null);
 
   const showOrders = canAccessModule(admin?.role, 'onlineStore');
-  const showInsights = canAccessModule(admin?.role, 'analytics');
-  const showStock = showInsights && canAccessModule(admin?.role, 'inventory');
+  const showProfit = can('profitReport.view');
+  const showReorder = can('reorder.view');
+  const showStock = showProfit && canAccessModule(admin?.role, 'inventory');
 
   const loadInsights = useCallback(async () => {
     const [p, c] = await Promise.all([
-      api.getPnlReport().catch(() => null),
-      api.getCopilot().catch(() => null),
+      showProfit ? api.getPnlReport().catch(() => null) : null,
+      showReorder ? api.getCopilot().catch(() => null) : null,
     ]);
     setPnl(p);
     setCopilot(c);
-  }, []);
+  }, [showProfit, showReorder]);
 
   useEffect(() => {
     api.getContactMessages().then(setMessages, () => setMessages(null));
@@ -59,8 +60,8 @@ export function AdminDashboardPage() {
   }, [showOrders]);
 
   useEffect(() => {
-    if (showInsights) void loadInsights();
-  }, [showInsights, loadInsights]);
+    if (showProfit || showReorder) void loadInsights();
+  }, [showProfit, showReorder, loadInsights]);
 
   useEffect(() => {
     // A slow reply for the period picked before must not replace the one picked last.
@@ -166,7 +167,7 @@ export function AdminDashboardPage() {
           <button type="button" className="btn btn-outline btn-sm" onClick={handleExportCsv} disabled={!overview}>
             <i className="fas fa-download" /> Export CSV
           </button>
-          {showInsights && (
+          {can('expiryRescue.authorize') && (
             <button
               type="button"
               className="btn btn-accent btn-sm"
@@ -209,7 +210,7 @@ export function AdminDashboardPage() {
         </section>
       )}
 
-      {(showOrders || showInsights) && (
+      {(showOrders || showProfit) && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14 }}>
           {showOrders && (
             <>
@@ -223,7 +224,7 @@ export function AdminDashboardPage() {
               />
             </>
           )}
-          {showInsights && (
+          {showProfit && (
             <FigureTile
               to="/terminal/reports" icon="fa-chart-line" color={TILE_COLORS.MONEY}
               label="Gross profit" value={pnl ? formatINR(pnl.grossProfit) : '—'}
@@ -399,7 +400,7 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {showInsights && (
+      {showReorder && (
         <section className="card">
           <div className="card-head">
             <div>
@@ -424,7 +425,7 @@ export function AdminDashboardPage() {
                 <div key={group.supplierName} className="card card-pad stack" style={{ gap: 10 }}>
                   <div className="spread wrap">
                     <strong>{group.supplierName}</strong>
-                    {group.supplierId !== null ? (
+                    {group.supplierId !== null ? can('purchaseOrder.create') && (
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"

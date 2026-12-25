@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import { errorMessage, formatINR, statusTone, type ReturnCondition, type ReturnRequest } from '../core/models';
 
 export function AdminReturnsPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [returnsList, setReturnsList] = useState<ReturnRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
@@ -128,7 +130,9 @@ export function AdminReturnsPage() {
                       <td>{r.creditNoteNo || '—'}</td>
                       <td style={{ textAlign: 'right' }}>{formatINR(r.refundAmount)}</td>
                       <td>
-                        {r.status === 'REQUESTED' ? (
+                        {!can('returnRequest.authorize') ? (
+                          <span className="subtle">—</span>
+                        ) : r.status === 'REQUESTED' ? (
                           <button type="button" className="btn btn-primary btn-sm" onClick={() => openReview(r)}>
                             Review
                           </button>

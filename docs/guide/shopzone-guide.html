@@ -62,7 +62,7 @@
       <div class="rule"></div>
     </div>
     <table class="meta" style="margin-top:18pt">
-      <tr><td>Version</td><td>2.20</td></tr>
+      <tr><td>Version</td><td>2.21</td></tr>
       <tr><td>Last updated</td><td>25 December 2026</td></tr>
       <tr><td>Reflects</td><td>Working copy of branch <code>feat/erp-m3-onwards</code> (includes uncommitted changes)</td></tr>
       <tr><td>Apps covered</td><td>NestJS API, React staff app, React storefront. The Flutter app is planned and only described as planned.</td></tr>
@@ -141,7 +141,7 @@
   <h3>A4. What decides what you can see</h3>
   <p>Three things must all allow a screen before it appears:</p>
   <ol>
-    <li><strong>Your role:</strong> CUSTOMER, B2B_BUYER, CASHIER, WAREHOUSE, MANAGER or ADMIN. A staff member can also be given a <em>custom role</em> with its own module list.</li>
+    <li><strong>Your role:</strong> CUSTOMER, B2B_BUYER, CASHIER, WAREHOUSE, MANAGER or ADMIN. A staff member can also be given a <em>custom role</em>: its own module list, and what they may do in each module (B9).</li>
     <li><strong>Your role's module permissions</strong> at this store. The owner edits these in Staff &amp; PINs or Store Settings.</li>
     <li><strong>The store's plan.</strong> Modules the plan does not include are switched off for everyone.</li>
   </ol>
@@ -314,12 +314,20 @@
   <p>The owner signs in at the counter like everyone else: location sign-in (B5), then their own PIN. The platform owner sets the owner's PIN when creating the store; the owner has no email or password. A lost PIN is reset by the platform owner (B10). The owner has every module the plan allows, plus:</p>
   <table>
     <tr><th>Screen</th><th>What you can do</th></tr>
-    <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> with their own modules, chosen from the ones your store has, and edit what each role can open at this location.</td></tr>
+    <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> (below).</td></tr>
     <tr><td>Customers</td><td>All customer and shop profiles.</td></tr>
     <tr><td>Staff Activity</td><td>The audit trail: who did what and when, with before and after values (product edits, stock changes, order status, Khata changes, bill voids, logins and password resets).</td></tr>
     <tr><td>Messages</td><td>Messages sent from the storefront Contact form.</td></tr>
     <tr><td>Store Settings</td><td><strong>Business &amp; invoice details</strong>: store and legal name, tagline, GSTIN, state code, phone, email, address, UPI ID, online invoice and POS bill prefixes (1–4 letters or digits, different from each other and from CN), footer note. These print on every bill. <strong>Feature controls</strong>: switch modules on or off within your plan. <strong>Role permissions</strong> for this location, listing only the modules your store has. <strong>Subscription</strong>: plan, rent and expiry date. Pay the platform owner, enter the UPI or bank reference if you have one, and choose <strong>Request renewal</strong>. The platform owner accepts or declines the request, and the outcome (with the reason, if one was given) shows here. While a request is waiting you can still add a payment reference to it; after a decline you can send a new one.</td></tr>
   </table>
+  <p><strong>Custom roles:</strong> on Staff &amp; PINs, choose <strong>Create Role</strong>.</p>
+  <ul>
+    <li>Tick the modules the role can open. Each one starts with everything allowed; clear what the person should not do in the grid of <strong>View, Create, Edit, Delete and Approve</strong>. For example, a cashier who can bill but not void, or a stock keeper who can add products but not delete them.</li>
+    <li>The buttons a role does not allow are hidden, and the server refuses the action as well. A change counts at once; the buttons at a counter that is already signed in follow at the next PIN sign-in.</li>
+    <li>Give the role to someone in the staff list. Their standard role still matters for a few things: UPI payment checks, balance corrections, GST details and e-invoice numbers need a Shop Manager, whatever the custom role says.</li>
+    <li>The <strong>On</strong> switch turns a role off: the people who have it can open nothing until it is on again. A role can be deleted only when no staff account has it.</li>
+    <li>The Manager, Cashier and Warehouse table in Store Settings stays by module. Prices and discounts typed on a bill are not limited by a role.</li>
+  </ul>
   <div class="box warn small"><p><strong>First steps for a new store:</strong> 1. Activate the counter with the location email and password, then unlock with the owner PIN the platform owner gave you; change it in Staff &amp; PINs if you like. 2. Fill in Business &amp; invoice details, especially GSTIN, state code and UPI ID. 3. Add products and opening stock. 4. Add staff with their own PINs. 5. Check which modules each role should see.</p></div>
   <p>If the store's rent lapses or the platform owner suspends it, staff and owner sign-ins are blocked until it is renewed. Customers can still log in to see past orders, but nobody can order or join until then.</p>
 
@@ -443,6 +451,15 @@
   <h2>Changelog</h2>
   <table>
     <tr><th style="width:26mm">Date</th><th style="width:14mm">Version</th><th>Changes</th></tr>
+    <tr><td>25 Dec 2026</td><td>2.21</td><td>
+      Custom roles (B9).
+      <ul class="small">
+        <li><strong>Added:</strong> a role now sets what a person may do in each module (view, create, edit, delete, approve), not only which modules open. Roles made before keep everything they allowed.</li>
+        <li><strong>Added:</strong> a role can be switched off.</li>
+        <li><strong>Fixed:</strong> deleting a role that people still had gave them everything their standard role allows. A role in use can no longer be deleted.</li>
+        <li><strong>Security:</strong> only the owner gives or removes custom roles, and people who have one cannot manage staff accounts.</li>
+      </ul>
+    </td></tr>
     <tr><td>25 Dec 2026</td><td>2.20</td><td><strong>Fixed:</strong> in Customers &amp; Shop Profiles, the Wholesale / B2B shop tick box now sits beside its label, with a note that wholesale bills use wholesale prices and need the shop's GSTIN.</td></tr>
     <tr><td>25 Dec 2026</td><td>2.19</td><td><strong>Changed:</strong> custom roles on Staff &amp; PINs also list only the modules the store has, without B2B Mode (B9).</td></tr>
     <tr><td>25 Dec 2026</td><td>2.18</td><td>

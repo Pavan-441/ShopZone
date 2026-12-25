@@ -367,7 +367,7 @@ Authorization: Bearer {{adminToken}}
 
 ### List Custom Roles
 # Description: Roles of the store
-# Expected: 200 OK with permissions
+# Expected: 200 OK with active, userCount, and permissions (the modules, and in operations what the role may do there)
 # Dependencies: Valid adminToken
 GET {{baseUrl}}/users/roles
 Authorization: Bearer {{adminToken}}
@@ -375,8 +375,8 @@ Authorization: Bearer {{adminToken}}
 ###
 
 ### Create a Custom Role
-# Description: Counter work only
-# Expected: 201 Created
+# Description: Counter work without voiding bills. The ids are in src/settings/role-operations.ts
+# Expected: 201 Created with exactly these operations
 # Dependencies: Valid adminToken
 # @name role
 POST {{baseUrl}}/users/roles
@@ -386,13 +386,32 @@ Content-Type: application/json
 {
   "name": "Counter Only",
   "permissions": {
-    "pos": true
+    "pos": true,
+    "operations": ["posBill.create", "posCustomer.create"]
   }
 }
 
 ###
 
 @roleId = {{role.response.body.id}}
+
+### Create a Role With an Unknown Permission (refused)
+# Description: Only known ids are saved
+# Expected: 400 Bad Request, "unknown permission"
+# Dependencies: Valid adminToken
+POST {{baseUrl}}/users/roles
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Odd role",
+  "permissions": {
+    "pos": true,
+    "operations": ["posBill.fly"]
+  }
+}
+
+###
 
 ### Create a Role as a Manager (refused)
 # Description: Admins only
@@ -410,8 +429,8 @@ Content-Type: application/json
 ###
 
 ### Update the Custom Role
-# Description: Add khata
-# Expected: 200 OK with khata true
+# Description: Add khata. Without "operations" the saved ones are kept, so the role is not widened by accident
+# Expected: 200 OK with khata true and the same operations as before
 # Dependencies: The role above
 PUT {{baseUrl}}/users/roles/{{roleId}}
 Authorization: Bearer {{adminToken}}
@@ -427,9 +446,37 @@ Content-Type: application/json
 
 ###
 
+### Switch the Custom Role Off
+# Description: The people who have it can open nothing until it is on again, and it cannot be given to anyone
+# Expected: 200 OK with active false. Send true to switch it on
+# Dependencies: The role above
+PUT {{baseUrl}}/users/roles/{{roleId}}/active
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "active": false
+}
+
+###
+
+### Give Someone a Custom Role as a Manager (refused)
+# Description: Only the owner decides who has which role
+# Expected: 403 Forbidden
+# Dependencies: Valid managerToken, @cashierId
+PUT {{baseUrl}}/users/{{cashierId}}/status
+Authorization: Bearer {{managerToken}}
+Content-Type: application/json
+
+{
+  "customRoleId": null
+}
+
+###
+
 ### Delete the Custom Role
 # Description: Clean up
-# Expected: 200 OK
+# Expected: 200 OK; 409 Conflict while any staff account, also a disabled one, still has it
 # Dependencies: The role above
 DELETE {{baseUrl}}/users/roles/{{roleId}}
 Authorization: Bearer {{adminToken}}

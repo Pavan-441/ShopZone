@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSettings } from '../context/SettingsContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
 import {
@@ -13,6 +14,7 @@ import {
 
 export function AdminPurchasesPage() {
   const toast = useToast();
+  const { can } = useSettings();
   const [tab, setTab] = useState<'suppliers' | 'orders' | 'bills'>('suppliers');
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [pos, setPos] = useState<PurchaseOrder[]>([]);
@@ -75,8 +77,8 @@ export function AdminPurchasesPage() {
     try {
       const [s, o, b, p] = await Promise.all([
         api.getSuppliers(),
-        api.getPurchaseOrders(),
-        api.getPurchaseBills(),
+        can('purchaseOrder.view') ? api.getPurchaseOrders() : [],
+        can('purchaseBill.view') ? api.getPurchaseBills() : [],
         api.getAllProducts(),
       ]);
       setSuppliers(s);
@@ -265,28 +267,38 @@ export function AdminPurchasesPage() {
       <div className="page-head">
         <div>
           <h1>Suppliers &amp; Purchases (GRN)</h1>
-          <p>{suppliers.length} suppliers · {pos.length} POs · {bills.length} purchase bills</p>
+          <p>
+            {suppliers.length} suppliers
+            {can('purchaseOrder.view') && ` · ${pos.length} POs`}
+            {can('purchaseBill.view') && ` · ${bills.length} purchase bills`}
+          </p>
         </div>
         <div className="row wrap">
-          <button type="button" className="btn btn-outline" onClick={() => openSupplierModal('new')}>
-            <i className="fas fa-plus" /> Add Supplier
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={suppliers.length === 0}
-            onClick={() => {
-              setPoSupplierId(suppliers[0] ? String(suppliers[0].id) : '');
-              setPoNotes('');
-              setPoLines([{ productId: '', orderedQty: '10', expectedRate: '0' }]);
-              setPoOpen(true);
-            }}
-          >
-            <i className="fas fa-file-invoice" /> New PO
-          </button>
-          <button type="button" className="btn btn-accent" disabled={suppliers.length === 0} onClick={() => openBillModal()}>
-            <i className="fas fa-truck-ramp-box" /> Post Purchase Bill (GRN)
-          </button>
+          {can('supplier.create') && (
+            <button type="button" className="btn btn-outline" onClick={() => openSupplierModal('new')}>
+              <i className="fas fa-plus" /> Add Supplier
+            </button>
+          )}
+          {can('purchaseOrder.create') && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={suppliers.length === 0}
+              onClick={() => {
+                setPoSupplierId(suppliers[0] ? String(suppliers[0].id) : '');
+                setPoNotes('');
+                setPoLines([{ productId: '', orderedQty: '10', expectedRate: '0' }]);
+                setPoOpen(true);
+              }}
+            >
+              <i className="fas fa-file-invoice" /> New PO
+            </button>
+          )}
+          {can('purchaseBill.create') && (
+            <button type="button" className="btn btn-accent" disabled={suppliers.length === 0} onClick={() => openBillModal()}>
+              <i className="fas fa-truck-ramp-box" /> Post Purchase Bill (GRN)
+            </button>
+          )}
         </div>
       </div>
 
@@ -295,12 +307,16 @@ export function AdminPurchasesPage() {
           <button type="button" className={`tab ${tab === 'suppliers' ? 'active' : ''}`} onClick={() => setTab('suppliers')}>
             Suppliers ({suppliers.length})
           </button>
-          <button type="button" className={`tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
-            Purchase Orders ({pos.length})
-          </button>
-          <button type="button" className={`tab ${tab === 'bills' ? 'active' : ''}`} onClick={() => setTab('bills')}>
-            Purchase Bills / GRN ({bills.length})
-          </button>
+          {can('purchaseOrder.view') && (
+            <button type="button" className={`tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
+              Purchase Orders ({pos.length})
+            </button>
+          )}
+          {can('purchaseBill.view') && (
+            <button type="button" className={`tab ${tab === 'bills' ? 'active' : ''}`} onClick={() => setTab('bills')}>
+              Purchase Bills / GRN ({bills.length})
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -327,25 +343,31 @@ export function AdminPurchasesPage() {
                     </td>
                     <td>
                       <div className="row">
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => openSupplierModal(s)}>Edit</button>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => api.getSupplierLedger(s.id).then(setLedgerData).catch((e) => toast.error(errorMessage(e)))}
-                        >
-                          Ledger
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => {
-                            setPayModal(s);
-                            setPayAmount(s.currentPayable > 0 ? String(s.currentPayable) : '');
-                            setPayNotes('');
-                          }}
-                        >
-                          Pay
-                        </button>
+                        {can('supplier.update') && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => openSupplierModal(s)}>Edit</button>
+                        )}
+                        {can('supplierLedger.view') && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => api.getSupplierLedger(s.id).then(setLedgerData).catch((e) => toast.error(errorMessage(e)))}
+                          >
+                            Ledger
+                          </button>
+                        )}
+                        {can('supplierPayment.create') && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              setPayModal(s);
+                              setPayAmount(s.currentPayable > 0 ? String(s.currentPayable) : '');
+                              setPayNotes('');
+                            }}
+                          >
+                            Pay
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -372,7 +394,7 @@ export function AdminPurchasesPage() {
                     <td><span className={`badge ${po.status === 'RECEIVED' ? 'success' : po.status === 'CANCELLED' ? 'danger' : 'info'}`}>{po.status}</span></td>
                     <td>
                       <div className="row">
-                        {po.status === 'DRAFT' && (
+                        {can('purchaseOrder.update') && po.status === 'DRAFT' && (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
@@ -381,7 +403,7 @@ export function AdminPurchasesPage() {
                             Mark Sent
                           </button>
                         )}
-                        {po.status !== 'RECEIVED' && po.status !== 'CANCELLED' && (
+                        {can('purchaseBill.create') && po.status !== 'RECEIVED' && po.status !== 'CANCELLED' && (
                           <button type="button" className="btn btn-accent btn-sm" onClick={() => openBillModal(po)}>
                             Receive GRN
                           </button>

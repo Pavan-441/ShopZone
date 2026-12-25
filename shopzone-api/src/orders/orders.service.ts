@@ -17,6 +17,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { postCustomerLedger } from '../common/customer-ledger';
 import { Role } from '../common/enums/role.enum';
+import { assertOperation } from '../common/role-access';
 import { r2 } from '../common/money';
 import { isShopOpen } from '../common/store-status';
 import { InventoryService } from '../inventory/inventory.service';
@@ -668,6 +669,7 @@ export class OrdersService {
     if (!isAdmin && caller.id !== Number(order.userId)) {
       throw new ForbiddenException('Access denied: You can only cancel your own orders');
     }
+    if (caller.id !== Number(order.userId)) assertOperation(caller, 'order.delete');
 
     const status = (order.orderStatus ?? '').toUpperCase();
     if (status === 'CANCELLED') {

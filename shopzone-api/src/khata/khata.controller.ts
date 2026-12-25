@@ -12,7 +12,7 @@ import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import { AdminKhataAdjustDto, KhataReceiptDto } from './dto/khata.dto';
@@ -45,6 +45,7 @@ export class KhataController {
 
   /** Money received from the customer; never more than they owe. */
   @Post(':userId/receipts')
+  @RequireOperation('khataReceipt.create')
   @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER)
   recordReceipt(
     @Param('userId', ParseIntPipe) userId: number,
@@ -56,6 +57,7 @@ export class KhataController {
 
   /** A correction without money. Cashiers cannot do this: it can write off a debt. */
   @Post(':userId/adjust')
+  @RequireOperation('khataCorrection.authorize')
   @Roles(Role.ADMIN, Role.MANAGER)
   adjustCustomerKhata(
     @Param('userId', ParseIntPipe) userId: number,

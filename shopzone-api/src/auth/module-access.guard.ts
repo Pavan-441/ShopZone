@@ -4,12 +4,15 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import {
   ModuleKey,
   REQUIRE_MODULE_KEY,
+  REQUIRE_OPERATION_KEY,
   SUPER_ADMIN_ONLY_KEY,
 } from '../common/decorators/require-module.decorator';
 import { Role } from '../common/enums/role.enum';
 import { PlatformPrismaService } from '../prisma/platform-prisma.service';
+import { hasOperation } from '../common/role-access';
 import { isPlatformAdmin } from '../common/store-scope';
 import { parseFlags, parseRolePermissions } from '../settings/module-flags';
+import type { RoleOperation } from '../settings/role-operations';
 
 @Injectable()
 export class ModuleAccessGuard implements CanActivate {
@@ -71,12 +74,21 @@ export class ModuleAccessGuard implements CanActivate {
       user.role === Role.WAREHOUSE
     ) {
       if (user.customRolePermissions) {
-        if (user.customRolePermissions[requiredModule] === true) {
-          return true;
+        if (user.customRolePermissions[requiredModule] !== true) {
+          throw new ForbiddenException(
+            `You do not have permission to access module: ${requiredModule}`,
+          );
         }
-        throw new ForbiddenException(
-          `You do not have permission to access module: ${requiredModule}`,
+        const operations = this.reflector.get<RoleOperation[] | undefined>(
+          REQUIRE_OPERATION_KEY,
+          context.getHandler(),
         );
+        if (operations && !operations.some((o) => hasOperation(user, o))) {
+          throw new ForbiddenException(
+            `Your role does not allow this action (${operations[0]})`,
+          );
+        }
+        return true;
       }
       const rolePerms = parseRolePermissions(settings?.rolePermissionsJson);
       if (rolePerms[user.role][requiredModule] === true) {

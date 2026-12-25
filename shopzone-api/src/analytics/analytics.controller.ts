@@ -15,7 +15,7 @@ import { ModuleAccessGuard } from '../auth/module-access.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/decorators/current-user.decorator';
-import { RequireModule } from '../common/decorators/require-module.decorator';
+import { RequireModule, RequireOperation } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
 import {
@@ -40,6 +40,7 @@ export class AnalyticsController {
   ) {}
 
   @Post('expiry-rescue/run')
+  @RequireOperation('expiryRescue.authorize')
   runExpiryRescue(@CurrentUser() caller: AuthUser) {
     return this.stock.runExpiryRescue(
       new Date(),
@@ -48,6 +49,7 @@ export class AnalyticsController {
   }
 
   @Get('copilot')
+  @RequireOperation('reorder.view')
   getCopilot(@CurrentUser() caller: AuthUser) {
     return this.stock.getReorderCopilot(
       new Date(),
@@ -56,6 +58,7 @@ export class AnalyticsController {
   }
 
   @Post('copilot/draft-po')
+  @RequireOperation('purchaseOrder.create')
   createDraftPo(
     @Body() dto: CreateDraftPoDto,
     @CurrentUser() caller: AuthUser,
@@ -64,21 +67,25 @@ export class AnalyticsController {
   }
 
   @Get('pnl')
+  @RequireOperation('profitReport.view')
   getPnl(@CurrentUser() caller: AuthUser) {
     return this.reports.getPnlReport(new Date(), caller.storeId ?? 1);
   }
 
   @Get('gst')
+  @RequireOperation('gstReport.view')
   getGst(@CurrentUser() caller: AuthUser, @Query('month') month?: string) {
     return this.reports.getGstReport(month, caller.storeId ?? 1);
   }
 
   @Get('balance-sheet')
+  @RequireOperation('balanceSheet.view')
   getBalanceSheet(@CurrentUser() caller: AuthUser) {
     return this.reports.getBalanceSheet(caller.storeId ?? 1);
   }
 
   @Get('ledger-book')
+  @RequireOperation('ledgerBook.view')
   getLedgerBook(
     @CurrentUser() caller: AuthUser,
     @Query('from') from?: string,
@@ -94,6 +101,7 @@ export class AnalyticsController {
   }
 
   @Get('einvoice/:source/:id')
+  @RequireOperation('einvoice.view')
   getEinvoice(
     @Param('source') source: string,
     @Param('id', ParseIntPipe) id: number,
@@ -103,6 +111,7 @@ export class AnalyticsController {
 
   /** Records the numbers the government portal issued; nothing is generated here. */
   @Put('einvoice/:source/:id/numbers')
+  @RequireOperation('einvoice.update')
   @Roles(Role.ADMIN, Role.MANAGER)
   savePortalNumbers(
     @Param('source') source: string,
@@ -113,6 +122,7 @@ export class AnalyticsController {
   }
 
   @Post('gstr2a/reconcile')
+  @RequireOperation('gstr2a.view')
   reconcileGstr2a(
     @Body() dto: Gstr2aReconcileDto,
     @CurrentUser() caller: AuthUser,
