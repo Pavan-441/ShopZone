@@ -171,3 +171,19 @@
 .switch[aria-checked='true']::after { transform: translateX(18px); }
 .switch:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
 .switch:disabled { opacity: 0.6; cursor: progress; }
+
+/* Staff app: the profile icon at the bottom of the side rail and its menu, which opens to the right. */
+.profile { position: relative; margin-top: auto; }
+.profile-btn {
+  width: 40px; height: 40px; border: 0; border-radius: 50%; background: #dbeafe; color: #1d4ed8;
+  font: inherit; font-weight: 700; font-size: 0.85rem; cursor: pointer;
+}
+.profile-btn:hover, .profile-btn[aria-expanded='true'] { box-shadow: 0 0 0 3px #bfdbfe; }
+.profile-btn:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
+.profile-menu { top: auto; right: auto; bottom: 0; left: calc(100% + 14px); max-height: calc(100vh - 28px); overflow-y: auto; }
+.profile-lang { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; margin: 4px 0; border-block: 1px solid var(--border); font-size: 0.92rem; }
+.sz-menu-head + .profile-lang { margin-top: -4px; border-top: 0; }
+.profile-lang span { display: flex; align-items: center; gap: 12px; }
+.profile-lang div { display: flex; gap: 4px; }
+.profile-lang button { width: auto; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 0.78rem; }
+.profile-lang button[aria-pressed='true'] { background: var(--orange-500); color: #fff; }

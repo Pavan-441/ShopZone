@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { getStorefrontUrl } from '../core/storefrontUrl';
 import type { StaffModuleFlags } from '../core/models';
 
 interface TileItem {
@@ -195,9 +194,8 @@ function getGreeting(): string {
 }
 
 export function TerminalHomePage() {
-  const { admin, boundLocation, logoutAdmin, clearBoundLocation } = useAuth();
+  const { admin, boundLocation } = useAuth();
   const { settings, canAccessModule } = useSettings();
-  const navigate = useNavigate();
   const [search, setSearch] = useState('');
 
   const role = admin?.role || 'CASHIER';
@@ -246,52 +244,6 @@ export function TerminalHomePage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {isAdmin && (
-            <a
-              href={getStorefrontUrl(settings?.storeName || boundLocation?.storeName)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-outline"
-              style={{ textDecoration: 'none' }}
-            >
-              <i className="fas fa-bag-shopping" /> View Storefront
-            </a>
-          )}
-          {admin?.portal === 'pos' ? (
-            <>
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  logoutAdmin();
-                  navigate('/pos/login');
-                }}
-              >
-                <i className="fas fa-lock" /> Lock
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  clearBoundLocation();
-                  navigate('/pos/login');
-                }}
-              >
-                Sign Out Location
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                clearBoundLocation();
-                navigate('/pos/login');
-              }}
-            >
-              <i className="fas fa-right-from-bracket" /> Logout
-            </button>
-          )}
         </div>
       </div>
 

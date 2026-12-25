@@ -28,7 +28,7 @@ import {
   RequireSuperAdmin,
 } from './components/Guards';
 import { Header } from './components/Header';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ToastProvider } from './context/ToastContext';
@@ -49,6 +49,12 @@ function PortalShell() {
   );
 }
 
+/** An activated counter shows only its lock screen, without the portal's header and footer. */
+function CounterShell() {
+  const { boundLocation } = useAuth();
+  return boundLocation ? <Outlet /> : <PortalShell />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -62,10 +68,13 @@ export default function App() {
                     <Route path="/login" element={<Navigate to="/pos/login" replace />} />
                     <Route path="/super-admin/login" element={<AdminLoginPage mode="super-admin" />} />
                     <Route path="/admin/*" element={<Navigate to="/pos/login" replace />} />
-                    <Route path="/pos/login" element={<AdminLoginPage mode="staff" />} />
-                    <Route path="/staff/login" element={<AdminLoginPage mode="staff" />} />
                     <Route path="/verify-invoice/:hash" element={<InvoiceVerifyPage />} />
                     <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+
+                  <Route element={<CounterShell />}>
+                    <Route path="/pos/login" element={<AdminLoginPage mode="staff" />} />
+                    <Route path="/staff/login" element={<AdminLoginPage mode="staff" />} />
                   </Route>
 
                   <Route path="/terminal" element={<RequireAdmin><TerminalLayout /></RequireAdmin>}>

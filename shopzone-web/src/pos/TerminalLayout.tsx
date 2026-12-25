@@ -1,25 +1,15 @@
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useLang, type Lang } from '../context/LanguageContext';
 import { useSettings } from '../context/SettingsContext';
-
-const LANG_OPTIONS: Array<{ code: Lang; label: string }> = [
-  { code: 'en', label: 'EN' },
-  { code: 'te', label: 'తె' },
-  { code: 'hi', label: 'हिं' },
-];
+import { ProfileMenu } from './ProfileMenu';
 
 export function TerminalLayout() {
-  const { admin, logoutAdmin, clearBoundLocation } = useAuth();
+  const { admin } = useAuth();
   const { canAccessModule } = useSettings();
-  const { lang, setLang } = useLang();
-  const navigate = useNavigate();
   const location = useLocation();
 
   const role = admin?.role || 'CASHIER';
   const isAdmin = role === 'ADMIN';
-  const isPosSession = admin?.portal === 'pos';
-  const displayName = admin?.name || admin?.email || 'Staff';
 
   const railLinkStyle = (active: boolean) => ({
     display: 'flex',
@@ -51,6 +41,8 @@ export function TerminalLayout() {
           position: 'sticky',
           top: 0,
           height: '100vh',
+          // Keeps the profile menu above the page, and below its dialogs.
+          zIndex: 30,
         }}
       >
         <img src="/assets/ShopZone Logo.png" alt="ShopZone" width={38} height={38} style={{ borderRadius: 8 }} />
@@ -81,78 +73,7 @@ export function TerminalLayout() {
           </Link>
         )}
 
-        <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, width: '100%' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, width: '100%' }}>
-            {LANG_OPTIONS.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => setLang(opt.code)}
-                style={{
-                  padding: '3px 4px',
-                  fontSize: '0.68rem',
-                  fontWeight: lang === opt.code ? 700 : 500,
-                  borderRadius: 6,
-                  border: '1px solid var(--border)',
-                  background: lang === opt.code ? 'var(--orange-500)' : 'transparent',
-                  color: lang === opt.code ? '#fff' : 'var(--muted)',
-                  cursor: 'pointer',
-                }}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            title={`${displayName} (${admin?.customRoleName || role})`}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: '50%',
-              background: '#dbeafe',
-              color: '#1d4ed8',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-              fontSize: '0.85rem',
-            }}
-          >
-            {displayName.slice(0, 2).toUpperCase()}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (isPosSession) {
-                logoutAdmin();
-                navigate('/pos/login');
-              } else {
-                clearBoundLocation();
-                navigate('/pos/login');
-              }
-            }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 4,
-              padding: '8px 6px',
-              borderRadius: 10,
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--text)',
-              fontSize: '0.72rem',
-              fontWeight: 600,
-              cursor: 'pointer',
-              width: '100%',
-            }}
-          >
-            <i className={`fas ${isPosSession ? 'fa-lock' : 'fa-right-from-bracket'}`} style={{ fontSize: '1rem' }} />
-            <span>{isPosSession ? 'Lock' : 'Logout'}</span>
-          </button>
-        </div>
+        <ProfileMenu />
       </aside>
 
       <main style={{ padding: '20px 24px', maxWidth: 1500, width: '100%', margin: '0 auto' }}>
