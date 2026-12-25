@@ -376,6 +376,7 @@ export const api = {
     request<Product[]>(`/pos/lookup?code=${encodeURIComponent(code)}`, {}, 'admin'),
   searchPosCustomers: (q = '') =>
     request<PosCustomerProfile[]>(`/pos/customers?q=${encodeURIComponent(q)}`, {}, 'admin'),
+  getPosCustomer: (id: number) => request<PosCustomerProfile>(`/pos/customers/${id}`, {}, 'admin'),
   createPosCustomer: (data: {
     name: string;
     businessName?: string;

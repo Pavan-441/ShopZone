@@ -28,9 +28,7 @@ const CUSTOMER_SELECT = {
 /** Customer profiles kept at the counter. */
 @Injectable()
 export class PosCustomersService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async searchCustomers(query = '', storeId = 1) {
     const q = query.trim();
@@ -55,6 +53,23 @@ export class PosCustomersService {
       take: 30,
     });
     return users.map((u) => ({ ...u, id: Number(u.id) }));
+  }
+
+  /**
+   * One customer by id, for opening a bill of theirs again; the search only returns the first ones. Also found when the
+   * profile has been switched off since, because the bill is still theirs.
+   */
+  async getCustomer(id: number, storeId = 1) {
+    const customer = await this.prisma.user.findFirst({
+      where: {
+        id: BigInt(id),
+        storeId: BigInt(storeId),
+        role: { in: CUSTOMER_ROLES },
+      },
+      select: CUSTOMER_SELECT,
+    });
+    if (!customer) throw new NotFoundException(`Customer #${id} not found`);
+    return { ...customer, id: Number(customer.id) };
   }
 
   async createCustomer(dto: CreatePosCustomerDto, storeId = 1) {

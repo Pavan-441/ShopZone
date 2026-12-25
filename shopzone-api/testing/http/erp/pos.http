@@ -90,6 +90,24 @@ Authorization: Bearer {{cashierToken}}
 
 ###
 
+### One Customer by ID
+# Description: The customer of a saved bill, however many customers the store has (the search returns the first 30)
+# Expected: 200 OK with name, role and currentBalance
+# Dependencies: Valid cashierToken; @customerId
+GET {{baseUrl}}/pos/customers/{{customerId}}
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### A Staff Account as a Customer (refused)
+# Description: Only customers are found here
+# Expected: 404 Not Found, "Customer #<id> not found"
+# Dependencies: Valid cashierToken; @ownerId
+GET {{baseUrl}}/pos/customers/{{ownerId}}
+Authorization: Bearer {{cashierToken}}
+
+###
+
 ### Create Customer
 # Description: Save a customer who can use khata
 # Expected: 201 Created with currentBalance 0. Copy `id` into @customerId
@@ -193,6 +211,20 @@ Content-Type: application/json
       "qty": 3
     }
   ]
+}
+
+###
+
+### Quote a Cash Sale of a "GST Extra" Product
+# Description: No customer, so the rate is the MRP, and MRP already includes GST
+# Expected: 200 OK with totalAmount equal to the product's MRP; with "customerId" added it is the selling price plus GST
+# Dependencies: Valid cashierToken; @productId of a product with taxInclusive false, a GST rate and an MRP
+POST {{baseUrl}}/pos/quote
+Authorization: Bearer {{cashierToken}}
+Content-Type: application/json
+
+{
+  "items": [{ "productId": {{productId}}, "qty": 1 }]
 }
 
 ###

@@ -12,14 +12,12 @@ interface Props {
 export function CustomerPicker({ bill, onNew, onEdit }: Props) {
   const { t } = useLang();
   const {
-    setLines,
     customerMode,
     setCustomerMode,
     selectedCustomer,
     custQuery,
     setCustQuery,
     custResults,
-    computeEffectiveRate,
     selectCustomerProfile,
   } = bill;
 
@@ -31,7 +29,7 @@ export function CustomerPicker({ bill, onNew, onEdit }: Props) {
           className={`btn btn-sm grow ${customerMode === 'walkin' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => {
             setCustomerMode('walkin');
-            selectCustomerProfile(null, 'walkin');
+            selectCustomerProfile(null);
           }}
         >
           {t('pos.walkin')}
@@ -39,15 +37,7 @@ export function CustomerPicker({ bill, onNew, onEdit }: Props) {
         <button
           type="button"
           className={`btn btn-sm grow ${customerMode === 'profile' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => {
-            setCustomerMode('profile');
-            setLines((prev) =>
-              prev.map((l) => ({
-                ...l,
-                unitPrice: computeEffectiveRate(l.product, l.qty, l.unitMode ?? 'BASE', selectedCustomer, 'profile'),
-              })),
-            );
-          }}
+          onClick={() => setCustomerMode('profile')}
         >
           {t('pos.wholesale')}
         </button>
@@ -90,6 +80,7 @@ export function CustomerPicker({ bill, onNew, onEdit }: Props) {
               value={custQuery}
               onChange={(e) => setCustQuery(e.target.value)}
             />
+            <span className="subtle">Choose the shop to get its rates. Until then every item stays at MRP.</span>
             {custResults.length > 0 && (
               <div style={{ maxHeight: 150, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
                 {custResults.map((c) => (

@@ -38,6 +38,7 @@ describe('PosService', () => {
       },
       user: {
         findMany: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         create: jest.fn(),
       },
@@ -64,17 +65,18 @@ describe('PosService', () => {
     const audit: any = { log: jest.fn() };
 
     const customers = new PosCustomersService(prisma);
+    const pricing = new PosPricingService(prisma, inventoryService, new GstCalculatorService(), settingsService, promosService);
     const service = new PosService(
       prisma,
       customers,
-      new PosPricingService(prisma, inventoryService, new GstCalculatorService(), settingsService, promosService),
+      pricing,
       new PosBillLinesService(inventoryService),
       new PosBillMoneyService(),
       promosService,
       audit,
     );
 
-    return { service, shifts: new PosShiftsService(prisma), customers, prisma, inventoryService, promosService, audit };
+    return { service, pricing, shifts: new PosShiftsService(prisma), customers, prisma, inventoryService, promosService, audit };
   };
 
   it('rejects opening a second shift when one is already OPEN', async () => {
@@ -144,6 +146,66 @@ describe('PosService', () => {
         payments: [{ method: 'CASH', amount: 400 }],
       }),
     ).rejects.toThrow(/440/);
+  });
+
+  describe('a product whose own price is "GST extra" (500 + 12%, MRP 590)', () => {
+    const ghee = {
+      id: 5n,
+      name: 'Ghee',
+      price: 500,
+      mrp: 590,
+      gstRate: 12,
+      taxInclusive: false,
+      conversionFactor: 1,
+      active: true,
+    };
+    const quoteFor = async (items: Array<{ qty: number; unitPrice?: number }>, customerId?: number) => {
+      const { pricing, prisma } = makeService();
+      prisma.product.findMany.mockResolvedValue([ghee]);
+      return pricing.quote({ customerId, items: items.map((i) => ({ productId: 5, ...i })) });
+    };
+
+    it('costs a walk-in customer exactly the MRP, with the GST taken out of it', async () => {
+      for (const unitPrice of [undefined, 590]) {
+        const quote = await quoteFor([{ qty: 1, unitPrice }]);
+        expect(quote.totalAmount).toBe(590);
+        expect(quote.subtotal).toBe(526.79);
+        expect(quote.cgstAmount + quote.sgstAmount).toBeCloseTo(63.21, 2);
+      }
+    });
+
+    it('costs a walk-in customer the lower rate the cashier typed, and nothing on top', async () => {
+      expect((await quoteFor([{ qty: 2, unitPrice: 550 }])).totalAmount).toBe(1100);
+    });
+
+    it('still adds the GST for a saved customer, who pays the selling price', async () => {
+      const quote = await quoteFor([{ qty: 1 }], 7);
+      expect(quote.subtotal).toBe(500);
+      expect(quote.totalAmount).toBe(560);
+    });
+  });
+
+  it('offers only products in use at the counter, but still prices a switched-off one that is on a bill', async () => {
+    const { pricing, prisma } = makeService();
+    prisma.product.findMany.mockResolvedValue([]);
+    await pricing.lookupProduct('coffee');
+    expect(prisma.product.findMany.mock.calls[0][0].where).toMatchObject({ active: true, enabled: true });
+
+    prisma.product.findMany.mockResolvedValue([
+      { id: 5n, name: 'Coffee', price: 200, mrp: 220, gstRate: 5, taxInclusive: true, active: true, enabled: false },
+    ]);
+    expect((await pricing.quote({ items: [{ productId: 5, qty: 1 }] })).totalAmount).toBe(220);
+    expect(prisma.product.findMany.mock.calls[1][0].where).not.toHaveProperty('enabled');
+  });
+
+  it('finds the customer of a bill by id, and never a staff account', async () => {
+    const { customers, prisma } = makeService();
+    prisma.user.findFirst.mockResolvedValueOnce({ id: 41n, name: 'Ramesh', role: 'B2B_BUYER' });
+    expect(await customers.getCustomer(41, 1)).toMatchObject({ id: 41, role: 'B2B_BUYER' });
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 41n, storeId: 1n, role: { in: ['CUSTOMER', 'B2B_BUYER'] } } }),
+    );
+    await expect(customers.getCustomer(1, 1)).rejects.toThrow(/Customer #1 not found/);
   });
 
   /** A completed walk-in bill: 4 units from two batches, 200 paid in cash. */

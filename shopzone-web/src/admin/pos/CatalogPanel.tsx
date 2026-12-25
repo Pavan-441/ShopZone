@@ -1,7 +1,9 @@
 import { useState, type RefObject } from 'react';
 import { ProductImage } from '../../components/ProductImage';
+import { StockBadge } from '../../components/StockBadge';
 import { useLang } from '../../context/LanguageContext';
 import { formatINR, type Product } from '../../core/models';
+import { gstNote } from './billing';
 import type { PosBillState } from './usePosBill';
 
 interface Props {
@@ -64,6 +66,8 @@ export function CatalogPanel({ bill, results, query, onQueryChange, searchRef }:
               {results.map((p) => {
                 const out = (p.availableStock ?? 0) <= 0;
                 const displayPrice = computeEffectiveRate(p, 1, 'BASE');
+                // Out of stock fades the picture and the text, never the badge: its red is what says why.
+                const faded = out ? { opacity: 0.55 } : undefined;
                 return (
                   <button
                     key={p.id}
@@ -75,7 +79,6 @@ export function CatalogPanel({ bill, results, query, onQueryChange, searchRef }:
                       padding: 10,
                       textAlign: 'left',
                       cursor: out ? 'not-allowed' : 'pointer',
-                      opacity: out ? 0.55 : 1,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 6,
@@ -87,20 +90,17 @@ export function CatalogPanel({ bill, results, query, onQueryChange, searchRef }:
                       <ProductImage
                         src={p.imageUrl}
                         alt={p.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', ...faded }}
                       />
-                      <span
-                        className={`badge ${out ? 'danger' : 'success'}`}
-                        style={{ position: 'absolute', top: 4, right: 4, fontSize: '0.7rem' }}
-                      >
-                        {p.availableStock ?? 0}
+                      <span style={{ position: 'absolute', top: 4, right: 4 }}>
+                        <StockBadge product={p} compact />
                       </span>
                     </div>
-                    <div className="strong" style={{ fontSize: '0.86rem', lineHeight: 1.25 }}>{p.name}</div>
-                    <div className="spread" style={{ marginTop: 'auto', fontSize: '0.84rem' }}>
+                    <div className="strong" style={{ fontSize: '0.86rem', lineHeight: 1.25, ...faded }}>{p.name}</div>
+                    <div style={{ marginTop: 'auto', fontSize: '0.84rem', ...faded }}>
                       <strong style={{ color: 'var(--navy-900)' }}>{formatINR(displayPrice)}</strong>
                       {p.wholesalePrice != null && selectedCustomer != null && selectedCustomer.role !== 'B2B_BUYER' && (
-                        <span className="subtle" style={{ fontSize: '0.72rem' }}>W: {formatINR(p.wholesalePrice)}</span>
+                        <div className="subtle" style={{ fontSize: '0.72rem' }}>W: {formatINR(p.wholesalePrice)}{gstNote(p)}</div>
                       )}
                     </div>
                   </button>
@@ -118,11 +118,7 @@ export function CatalogPanel({ bill, results, query, onQueryChange, searchRef }:
                     <tr key={p.id}>
                       <td><strong>{p.name}</strong></td>
                       <td className="subtle">{p.sku || '—'} {p.barcode ? `/ ${p.barcode}` : ''}</td>
-                      <td>
-                        <span className={`badge ${(p.availableStock ?? 0) > 0 ? 'success' : 'danger'}`}>
-                          {p.availableStock ?? 0}
-                        </span>
-                      </td>
+                      <td><StockBadge product={p} /></td>
                       <td>{formatINR(computeEffectiveRate(p, 1, 'BASE'))}</td>
                       <td>
                         <button

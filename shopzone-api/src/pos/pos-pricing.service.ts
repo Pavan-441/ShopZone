@@ -71,6 +71,7 @@ export class PosPricingService {
     claimedCoupon: string | null = null,
   ) {
     const ids = [...new Set(dto.items.map((i) => BigInt(i.productId)))];
+    // Not only the products in use: a held bill, a correction or an exchange may hold one that was switched off since.
     const products = await this.prisma.product.findMany({
       where: { id: { in: ids }, active: true },
     });
@@ -120,7 +121,7 @@ export class PosPricingService {
         unitPrice: l.unitPrice,
         quantity: l.quantity,
         gstRate: l.product.gstRate ?? 0,
-        taxInclusive: l.product.taxInclusive ?? true,
+        taxInclusive: l.taxInclusive,
         lineDiscount: r2(l.manualDiscount + l.offer.discount),
       })),
       store.stateCode,
@@ -138,28 +139,35 @@ export class PosPricingService {
   }
 
   /**
-   * Quantity in base units and the rate per base unit. With no rate sent, a walk-in sale is charged MRP and a saved
-   * customer the selling price.
+   * Quantity in base units, the rate per base unit and whether that rate already holds the GST. With no rate sent, a
+   * walk-in sale is charged MRP and a saved customer the selling price. MRP includes GST by law, so a walk-in rate does
+   * too, even when the product's own price is "GST extra"; otherwise the customer would pay more than MRP.
    */
   private rateFor(
     item: PosBillItemInputDto,
-    product: { conversionFactor: number; mrp: number | null; price: number },
+    product: {
+      conversionFactor: number;
+      mrp: number | null;
+      price: number;
+      taxInclusive: boolean;
+    },
     hasCustomer: boolean,
-  ): { quantity: number; unitPrice: number } {
+  ): { quantity: number; unitPrice: number; taxInclusive: boolean } {
     const factor =
       item.unitMode === 'SECONDARY' && product.conversionFactor > 1
         ? product.conversionFactor
         : 1;
-    const defaultRate =
+    const walkInMrp =
       !hasCustomer && product.mrp !== null && product.mrp > 0
         ? product.mrp
-        : product.price;
+        : null;
     return {
       quantity: item.qty * factor,
       unitPrice:
         item.unitPrice === undefined
-          ? defaultRate
+          ? (walkInMrp ?? product.price)
           : Math.round((item.unitPrice / factor) * 10000) / 10000,
+      taxInclusive: walkInMrp !== null || (product.taxInclusive ?? true),
     };
   }
 

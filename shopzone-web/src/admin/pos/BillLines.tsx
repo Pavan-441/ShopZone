@@ -1,4 +1,5 @@
 import { formatINR } from '../../core/models';
+import { gstNote } from './billing';
 import type { UnitMode } from './types';
 import type { PosBillState } from './usePosBill';
 
@@ -60,6 +61,7 @@ export function BillLines({ bill }: { bill: PosBillState }) {
                   l.qty * (l.unitMode === 'SECONDARY' ? (l.product.conversionFactor ?? 1) : 1) >= (l.product.minB2bQty ?? 1)
                     ? `Bulk ${l.product.minB2bQty}+: ${formatINR(l.product.wholesalePrice)}/pc`
                     : `W: ${formatINR(l.product.wholesalePrice)}`}
+                  {gstNote(l.product)}
                 </span>
               )}
               {l.product.secondaryUnit && (l.product.conversionFactor ?? 1) > 1 && (

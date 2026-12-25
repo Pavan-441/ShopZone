@@ -73,6 +73,14 @@ export class PosController {
     return this.customers.searchCustomers(q, user.storeId ?? 1);
   }
 
+  @Get('customers/:id')
+  getCustomer(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.customers.getCustomer(id, user.storeId ?? 1);
+  }
+
   @Post('customers')
   createCustomer(@Body() dto: CreatePosCustomerDto, @CurrentUser() user: AuthUser) {
     return this.customers.createCustomer(dto, user.storeId ?? 1);

@@ -1,7 +1,13 @@
 import { formatINR, type PosBill } from '../../core/models';
 
+export type BillsView = 'all' | 'held';
+
 interface Props {
   bills: PosBill[];
+  /** Every held bill, also one too old to be among the recent `bills`. */
+  heldBills: PosBill[];
+  view: BillsView;
+  onViewChange: (view: BillsView) => void;
   /** Kept by the page, so the search is still there when the window is opened again. */
   query: string;
   onQueryChange: (query: string) => void;
@@ -10,10 +16,25 @@ interface Props {
   /** Recall a held bill, or edit a completed one while its shift is open. */
   onOpen: (bill: PosBill) => void;
   onExchange: (bill: PosBill) => void;
+  /** Cancel a completed bill, or throw away a held one. */
   onVoid: (bill: PosBill) => void;
 }
 
-export function RecentBillsModal({ bills, query, onQueryChange, onClose, onPrint, onOpen, onExchange, onVoid }: Props) {
+/** The counter's bills, opened from the buttons at the top of the page so they never take room on the page itself. */
+export function RecentBillsModal({
+  bills,
+  heldBills,
+  view,
+  onViewChange,
+  query,
+  onQueryChange,
+  onClose,
+  onPrint,
+  onOpen,
+  onExchange,
+  onVoid,
+}: Props) {
+  const listed = view === 'held' ? heldBills : bills;
   return (
     <div className="backdrop no-print" role="dialog" aria-modal="true" aria-label="Recent POS bills">
       <div className="modal" style={{ maxWidth: 860, width: '100%' }}>
@@ -21,6 +42,14 @@ export function RecentBillsModal({ bills, query, onQueryChange, onClose, onPrint
           <h2 style={{ margin: 0 }}>Recent POS bills</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             <i className="fas fa-xmark" />
+          </button>
+        </div>
+        <div className="tabs" style={{ padding: '0 14px' }}>
+          <button type="button" className={`tab ${view === 'all' ? 'active' : ''}`} onClick={() => onViewChange('all')}>
+            All bills
+          </button>
+          <button type="button" className={`tab ${view === 'held' ? 'active' : ''}`} onClick={() => onViewChange('held')}>
+            Held ({heldBills.length})
           </button>
         </div>
         <div className="card-body stack" style={{ gap: 10 }}>
@@ -37,7 +66,7 @@ export function RecentBillsModal({ bills, query, onQueryChange, onClose, onPrint
                 <tr><th>Bill No.</th><th>Customer</th><th>Status</th><th>Total</th><th>Actions</th></tr>
               </thead>
               <tbody>
-                {bills
+                {listed
                   .filter((b) => {
                     const q = query.trim().toLowerCase();
                     return !q || b.billNumber.toLowerCase().includes(q) || (b.customerName ?? '').toLowerCase().includes(q);
@@ -59,6 +88,9 @@ export function RecentBillsModal({ bills, query, onQueryChange, onClose, onPrint
                           {(b.status === 'HELD' || (b.status === 'COMPLETED' && b.shift?.status === 'OPEN')) && (
                             <button type="button" className="btn btn-outline btn-sm" onClick={() => onOpen(b)}>{b.status === 'HELD' ? 'Recall' : 'Edit'}</button>
                           )}
+                          {b.status === 'HELD' && (
+                            <button type="button" className="btn btn-danger btn-sm" onClick={() => onVoid(b)}>Discard</button>
+                          )}
                           {b.status === 'COMPLETED' && (
                             <>
                               <button type="button" className="btn btn-primary btn-sm" onClick={() => onExchange(b)}>Exchange</button>
@@ -69,8 +101,8 @@ export function RecentBillsModal({ bills, query, onQueryChange, onClose, onPrint
                       </td>
                     </tr>
                   ))}
-                {bills.length === 0 && (
-                  <tr><td colSpan={5} className="muted">No POS bills yet.</td></tr>
+                {listed.length === 0 && (
+                  <tr><td colSpan={5} className="muted">{view === 'held' ? 'No bills on hold.' : 'No POS bills yet.'}</td></tr>
                 )}
               </tbody>
             </table>

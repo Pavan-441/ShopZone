@@ -207,6 +207,13 @@ A product has two switches, both on by default. The rules are in `src/products/p
 A cart holding a product that is hidden, switched off or deleted is refused a quote, an online payment and a COD order with
 409. An order the customer has already paid for by Razorpay or UPI is still accepted, so no payment is left without an order.
 
+## Counter rates
+
+A bill without a saved customer is a cash sale: it starts at MRP, whatever the quantity, and MRP includes GST even when the
+product's own price is "GST extra" (`taxInclusive: false`). A saved customer pays the selling or wholesale price, taxed the
+way the product says. The counter screen (`shopzone-web/src/admin/pos/billing.ts`) and `PosPricingService` apply the same
+rules, because a bill whose two totals differ cannot be completed.
+
 ## Product pictures
 
 Pictures are uploaded, not linked: `PUT /products/:id/image` with `{ "dataBase64": "..." }` (JPEG, PNG or WebP, at most

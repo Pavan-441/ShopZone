@@ -18,7 +18,7 @@ export function usePosBill(draftKey: string) {
   const [editingBillId, setEditingBillId] = useState<number | null>(null);
   const [editingBillNumber, setEditingBillNumber] = useState<string | null>(null);
   const [autoFullSettle, setAutoFullSettle] = useState(true);
-  const [customerMode, setCustomerMode] = useState<'walkin' | 'profile'>('walkin');
+  const [customerMode, setCustomerMode] = useState<CustomerMode>('walkin');
   const [selectedCustomer, setSelectedCustomer] = useState<PosCustomerProfile | null>(null);
   const [custQuery, setCustQuery] = useState('');
   const [custResults, setCustResults] = useState<PosCustomerProfile[]>([]);
@@ -128,7 +128,12 @@ export function usePosBill(draftKey: string) {
     return () => clearTimeout(t);
   }, [custQuery, customerMode, selectedCustomer]);
 
-  const { grossSubtotal, taxableSubtotal, totalTax, lineTaxes, netPayable } = billTotals(lines, offers, couponDiscount);
+  const { grossSubtotal, taxableSubtotal, totalTax, lineTaxes, netPayable } = billTotals(
+    lines,
+    offers,
+    couponDiscount,
+    selectedCustomer,
+  );
   const offerFor = (idx: number) => offerAt(lines, offers, idx);
   const totalPaid = Number(
     payments.reduce((s, p) => s + (Number(p.amount) || 0), 0).toFixed(2),
@@ -187,12 +192,11 @@ export function usePosBill(draftKey: string) {
     p: Product,
     qty: number,
     unitMode: UnitMode = 'BASE',
-    profile: PosCustomerProfile | null = selectedCustomer,
-    mode: CustomerMode = customerMode,
-  ): number => effectiveRate(p, qty, unitMode, profile, mode);
+    customer: PosCustomerProfile | null = selectedCustomer,
+  ): number => effectiveRate(p, qty, unitMode, customer);
 
-  function selectCustomerProfile(profile: PosCustomerProfile | null, nextMode?: 'walkin' | 'profile') {
-    const resolvedMode = nextMode ?? (profile ? 'profile' : customerMode);
+  /** Puts the bill in a customer's name, or in nobody's, and gives every line the rate that goes with that. */
+  function selectCustomerProfile(profile: PosCustomerProfile | null) {
     setSelectedCustomer(profile);
     if (profile) {
       setCustomerName(profile.businessName ? `${profile.businessName} (${profile.name})` : profile.name);
@@ -206,7 +210,7 @@ export function usePosBill(draftKey: string) {
     setLines((prev) =>
       prev.map((l) => ({
         ...l,
-        unitPrice: computeEffectiveRate(l.product, l.qty, l.unitMode ?? 'BASE', profile, resolvedMode),
+        unitPrice: computeEffectiveRate(l.product, l.qty, l.unitMode ?? 'BASE', profile),
       })),
     );
   }
@@ -289,47 +293,51 @@ export function usePosBill(draftKey: string) {
     }
   }
 
-  async function startEditBill(b: PosBill) {
-    try {
-      const [all, customers] = await Promise.all([
-        api.getProducts(),
-        b.customerId ? api.searchPosCustomers('') : Promise.resolve([]),
-      ]);
-      const map = new Map(all.map((p) => [p.id, p]));
-      const loadedLines: CartLine[] = b.items.map((item) => {
-        const prod = map.get(item.productId) ?? {
+  /**
+   * A saved bill's lines and customer. The customer is loaded by id and must be found: without them the bill would turn
+   * into a cash sale at the customer's rates, and drop off their khata when it is saved.
+   */
+  async function loadSavedBill(b: PosBill): Promise<{ lines: CartLine[]; customer: PosCustomerProfile | null }> {
+    const [products, customer] = await Promise.all([
+      api.getAllProducts(),
+      b.customerId ? api.getPosCustomer(b.customerId) : null,
+    ]);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return {
+      customer,
+      lines: b.items.map((item) => ({
+        product: byId.get(item.productId) ?? {
           id: item.productId,
           name: item.productName,
           price: item.unitPrice,
           availableStock: 999,
-        };
-        return {
-          product: prod,
-          qty: item.qty,
-          unitPrice: item.unitPrice,
-          discountAmount: item.manualDiscount ?? item.discountAmount,
-          unitMode: (item as { unitMode?: 'BASE' | 'SECONDARY' }).unitMode ?? 'BASE',
-        };
-      });
-      setLines(loadedLines);
+        },
+        qty: item.qty,
+        unitPrice: item.unitPrice,
+        discountAmount: item.manualDiscount ?? item.discountAmount,
+        unitMode: 'BASE',
+      })),
+    };
+  }
+
+  function showSavedBill(b: PosBill, { lines: savedLines, customer }: Awaited<ReturnType<typeof loadSavedBill>>) {
+    setLines(savedLines);
+    setCouponCode(b.couponCode ?? '');
+    setAppliedCoupon(b.couponCode ?? null);
+    setCouponDiscount(0);
+    setCustomerMode(customer ? 'profile' : 'walkin');
+    setSelectedCustomer(customer);
+    setCustomerName(b.customerName ?? '');
+    setCustomerPhone(b.customerPhone ?? '');
+    setBuyerGstin(b.buyerGstin ?? '');
+  }
+
+  async function startEditBill(b: PosBill) {
+    try {
+      showSavedBill(b, await loadSavedBill(b));
       setEditingBillId(b.id);
       setEditingBillNumber(b.billNumber);
       setHeldBillId(null);
-      setCouponCode(b.couponCode ?? '');
-      setAppliedCoupon(b.couponCode ?? null);
-      setCouponDiscount(0);
-
-      const matchedCust = b.customerId ? customers.find((c) => c.id === b.customerId) ?? null : null;
-      if (matchedCust) {
-        setCustomerMode('profile');
-        setSelectedCustomer(matchedCust);
-      } else {
-        setCustomerMode('walkin');
-        setSelectedCustomer(null);
-      }
-      setCustomerName(b.customerName ?? '');
-      setCustomerPhone(b.customerPhone ?? '');
-      setBuyerGstin(b.buyerGstin ?? '');
 
       const nonKhataPayments = b.payments.filter((p) => p.method !== 'KHATA_CREDIT');
       if (nonKhataPayments.length > 0) {
@@ -347,54 +355,19 @@ export function usePosBill(draftKey: string) {
       }
       toast.info(`Editing ${b.billNumber} — add/edit items and click Update & Print`);
     } catch (err) {
-      toast.error(errorMessage(err));
+      toast.error(`Could not open ${b.billNumber}: ${errorMessage(err)}`);
     }
   }
 
   async function recallHeldBill(b: PosBill) {
     try {
-      const [all, customers] = await Promise.all([
-        api.getProducts(),
-        b.customerId ? api.searchPosCustomers('') : Promise.resolve([]),
-      ]);
-      const map = new Map(all.map((p) => [p.id, p]));
-      const recalled: CartLine[] = b.items.map((item) => {
-        const prod = map.get(item.productId) ?? {
-          id: item.productId,
-          name: item.productName,
-          price: item.unitPrice,
-          availableStock: 999,
-        };
-        return {
-          product: prod,
-          qty: item.qty,
-          unitPrice: item.unitPrice,
-          discountAmount: item.manualDiscount ?? item.discountAmount,
-          unitMode: (item as { unitMode?: 'BASE' | 'SECONDARY' }).unitMode ?? 'BASE',
-        };
-      });
-      setLines(recalled);
+      showSavedBill(b, await loadSavedBill(b));
       setEditingBillId(null);
       setEditingBillNumber(null);
       setHeldBillId(b.id);
-      setCouponCode(b.couponCode ?? '');
-      setAppliedCoupon(b.couponCode ?? null);
-      setCouponDiscount(0);
-
-      const matchedCust = b.customerId ? customers.find((c) => c.id === b.customerId) ?? null : null;
-      if (matchedCust) {
-        setCustomerMode('profile');
-        setSelectedCustomer(matchedCust);
-      } else {
-        setCustomerMode('walkin');
-        setSelectedCustomer(null);
-      }
-      setCustomerName(b.customerName ?? '');
-      setCustomerPhone(b.customerPhone ?? '');
-      setBuyerGstin(b.buyerGstin ?? '');
       toast.info(`Recalled ${b.billNumber}`);
     } catch (err) {
-      toast.error(errorMessage(err));
+      toast.error(`Could not open ${b.billNumber}: ${errorMessage(err)}`);
     }
   }
 

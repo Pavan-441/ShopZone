@@ -10,7 +10,7 @@ import { CollectBaakiModal } from './pos/CollectBaakiModal';
 import { CustomerProfileModal } from './pos/CustomerProfileModal';
 import { ExchangeModal } from './pos/ExchangeModal';
 import { ReceiptModal, type ReceiptMode } from './pos/ReceiptModal';
-import { RecentBillsModal } from './pos/RecentBillsModal';
+import { RecentBillsModal, type BillsView } from './pos/RecentBillsModal';
 import { ShiftModal, type ShiftForm } from './pos/ShiftModal';
 import { usePosBill } from './pos/usePosBill';
 
@@ -53,9 +53,11 @@ export function AdminPosPage() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Product[]>([]);
   const [bills, setBills] = useState<PosBill[]>([]);
+  const [heldBills, setHeldBills] = useState<PosBill[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
-  const [recentOpen, setRecentOpen] = useState(false);
+  // The window with the bills: all of them, only the held ones, or closed.
+  const [billsView, setBillsView] = useState<BillsView | null>(null);
   const [recentQuery, setRecentQuery] = useState('');
   const [receiptBill, setReceiptBill] = useState<PosBill | null>(null);
   const [receiptMode, setReceiptMode] = useState<ReceiptMode>('thermal');
@@ -66,13 +68,15 @@ export function AdminPosPage() {
 
   async function refresh() {
     try {
-      const [s, b, p] = await Promise.all([
+      const [s, b, held, p] = await Promise.all([
         api.getCurrentPosShift(),
         api.getPosBills(),
+        api.getPosBills('HELD'),
         api.getProducts(),
       ]);
       setShift(s);
       setBills(b);
+      setHeldBills(held);
       if (!query.trim()) setResults(p.slice(0, 12));
     } catch (err) {
       toast.error(errorMessage(err));
@@ -240,15 +244,16 @@ export function AdminPosPage() {
 
   async function voidBill(b: PosBill) {
     try {
-      await api.voidPosBill(b.id, 'Voided at POS counter');
-      toast.info(`Bill ${b.billNumber} voided & stock restored`);
+      const held = b.status === 'HELD';
+      await api.voidPosBill(b.id, held ? 'Held bill discarded at POS counter' : 'Voided at POS counter');
+      // It may be the one on the screen right now, and that can no longer be completed.
+      if (b.id === heldBillId) clearBill();
+      toast.info(held ? `Held bill ${b.billNumber} discarded` : `Bill ${b.billNumber} voided & stock restored`);
       await refresh();
     } catch (err) {
       toast.error(errorMessage(err));
     }
   }
-
-  const heldBills = bills.filter((b) => b.status === 'HELD');
 
   return (
     <div className="stack">
@@ -258,9 +263,14 @@ export function AdminPosPage() {
           <p className="subtle">Shortcuts: <code>F2</code> Search · <code>F8</code> {t('pos.hold')} · <code>F9</code> {t('pos.completePrint')}</p>
         </div>
         <div className="row">
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => setRecentOpen(true)}>
-            <i className="fas fa-receipt" /> Recent bills
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setBillsView('all')}>
+            <i className="fas fa-receipt" /> {t('pos.recentBills')}
           </button>
+          {heldBills.length > 0 && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setBillsView('held')}>
+              <i className="fas fa-pause" /> {t('pos.heldBills')} ({heldBills.length})
+            </button>
+          )}
           {loadingShift ? (
             <span className="subtle">Checking shift...</span>
           ) : shift ? (
@@ -286,19 +296,6 @@ export function AdminPosPage() {
           )}
         </div>
       </div>
-
-      {heldBills.length > 0 && (
-        <div className="card no-print" style={{ padding: '10px 16px' }}>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <strong className="subtle">Held Bills:</strong>
-            {heldBills.map((hb) => (
-              <button key={hb.id} type="button" className="btn btn-outline btn-sm" onClick={() => recallHeldBill(hb)}>
-                {hb.billNumber} ({hb.items.length} items · {formatINR(hb.totalAmount)})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       <div className="layout-summary no-print">
         <CatalogPanel bill={bill} results={results} query={query} onQueryChange={setQuery} searchRef={searchRef} />
@@ -370,22 +367,25 @@ export function AdminPosPage() {
         />
       )}
 
-      {recentOpen && (
+      {billsView && (
         <RecentBillsModal
           bills={bills}
+          heldBills={heldBills}
+          view={billsView}
+          onViewChange={setBillsView}
           query={recentQuery}
           onQueryChange={setRecentQuery}
-          onClose={() => setRecentOpen(false)}
+          onClose={() => setBillsView(null)}
           onPrint={(b) => {
-            setRecentOpen(false);
+            setBillsView(null);
             setReceiptBill(b);
           }}
           onOpen={(b) => {
-            setRecentOpen(false);
+            setBillsView(null);
             void (b.status === 'HELD' ? recallHeldBill(b) : startEditBill(b));
           }}
           onExchange={(b) => {
-            setRecentOpen(false);
+            setBillsView(null);
             setExchangeBill(b);
           }}
           onVoid={(b) => void voidBill(b)}

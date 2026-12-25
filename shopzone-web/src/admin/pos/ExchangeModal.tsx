@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { StockBadge } from '../../components/StockBadge';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../core/api';
-import { errorMessage, formatINR, type PosBill, type Product } from '../../core/models';
+import { errorMessage, formatINR, type PosBill, type PosCustomerProfile, type PosQuote, type Product } from '../../core/models';
+import { billTotals, effectiveRate } from './billing';
+import type { CartLine } from './types';
 
 interface Props {
   bill: PosBill;
@@ -15,13 +18,47 @@ interface Props {
 export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
   const toast = useToast();
   const [exchangeReturns, setExchangeReturns] = useState<Record<number, number>>({});
-  const [exchangeNewLines, setExchangeNewLines] = useState<Array<{ product: Product; qty: number; unitPrice: number }>>([]);
+  const [exchangeNewLines, setExchangeNewLines] = useState<CartLine[]>([]);
   const [exchangeQuery, setExchangeQuery] = useState('');
   const [exchangePayMode, setExchangePayMode] = useState<'CASH' | 'UPI' | 'CARD' | 'KHATA_CREDIT'>('CASH');
-  const [exchangeOfferDiscount, setExchangeOfferDiscount] = useState(0);
+  const [exchangeOffers, setExchangeOffers] = useState<PosQuote['lines']>([]);
   const [exchangePayAmount, setExchangePayAmount] = useState('');
   const [exchangeNotes, setExchangeNotes] = useState('');
   const [savingExchange, setSavingExchange] = useState(false);
+  // New items cost what they would on a new bill of the same kind: MRP on a cash bill, the customer's own rate on theirs.
+  // So nothing can be added before the customer is known.
+  const [customer, setCustomer] = useState<PosCustomerProfile | null>(null);
+  const [rates, setRates] = useState<'loading' | 'ready' | 'failed'>(bill.customerId ? 'loading' : 'ready');
+
+  useEffect(() => {
+    if (!bill.customerId) return;
+    let stale = false;
+    api
+      .getPosCustomer(bill.customerId)
+      .then((found) => {
+        if (stale) return;
+        setCustomer(found);
+        setRates('ready');
+      })
+      .catch(() => {
+        if (!stale) setRates('failed');
+      });
+    return () => {
+      stale = true;
+    };
+  }, [bill.customerId]);
+
+  /** Adds or takes away units of a new item; the rate is worked out again, because a bulk quantity can lower it. */
+  function changeNewItem(product: Product, by: number) {
+    setExchangeNewLines((prev) => {
+      const qty = (prev.find((l) => l.product.id === product.id)?.qty ?? 0) + by;
+      const line: CartLine = { product, qty, unitPrice: effectiveRate(product, qty, 'BASE', customer), discountAmount: 0 };
+      if (qty <= 0) return prev.filter((l) => l.product.id !== product.id);
+      return prev.some((l) => l.product.id === product.id)
+        ? prev.map((l) => (l.product.id === product.id ? line : l))
+        : [...prev, line];
+    });
+  }
 
   const exchangeReturnCredit = Math.round(
     bill.items.reduce((sum, it) => {
@@ -33,7 +70,7 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
 
   useEffect(() => {
     if (exchangeNewLines.length === 0) {
-      setExchangeOfferDiscount(0);
+      setExchangeOffers([]);
       return;
     }
     let stale = false;
@@ -43,18 +80,17 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
         items: exchangeNewLines.map((l) => ({ productId: l.product.id, qty: l.qty, unitPrice: l.unitPrice })),
       })
       .then((quote) => {
-        if (!stale) setExchangeOfferDiscount(quote.lines.reduce((sum, l) => sum + l.offerDiscount, 0));
+        if (!stale) setExchangeOffers(quote.lines);
       })
       .catch(() => {
-        if (!stale) setExchangeOfferDiscount(0);
+        if (!stale) setExchangeOffers([]);
       });
     return () => {
       stale = true;
     };
   }, [bill, exchangeNewLines]);
 
-  const exchangeNewTotal =
-    Math.round((exchangeNewLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0) - exchangeOfferDiscount) * 100) / 100;
+  const exchangeNewTotal = billTotals(exchangeNewLines, exchangeOffers, 0, customer).total;
 
   const exchangeNetDiff = Math.round((exchangeNewTotal - exchangeReturnCredit) * 100) / 100;
 
@@ -159,10 +195,16 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
             <div className="strong" style={{ marginBottom: 6 }}>2. Add Replacement / Extra Items Taken</div>
             <input
               className="input"
-              placeholder="Search product to add for exchange..."
+              placeholder={rates === 'loading' ? "Loading the customer's rates..." : 'Search product to add for exchange...'}
+              disabled={rates !== 'ready'}
               value={exchangeQuery}
               onChange={(e) => setExchangeQuery(e.target.value)}
             />
+            {rates === 'failed' && (
+              <p style={{ margin: '6px 0 0', color: 'var(--danger)', fontSize: '0.85rem' }}>
+                The customer could not be loaded, so new items cannot be priced. Close this window and open it again.
+              </p>
+            )}
             {exchangeQuery.trim() && (
               <div style={{ maxHeight: 130, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)', marginTop: 4 }}>
                 {products
@@ -180,20 +222,12 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
                       className="spread"
                       style={{ width: '100%', padding: '7px 10px', border: 'none', borderBottom: '1px solid var(--border)', background: 'transparent', textAlign: 'left', cursor: 'pointer' }}
                       onClick={() => {
-                        setExchangeNewLines((prev) => {
-                          const idx = prev.findIndex((x) => x.product.id === p.id);
-                          if (idx >= 0) {
-                            const next = [...prev];
-                            next[idx] = { ...next[idx], qty: next[idx].qty + 1 };
-                            return next;
-                          }
-                          return [...prev, { product: p, qty: 1, unitPrice: p.price }];
-                        });
+                        changeNewItem(p, 1);
                         setExchangeQuery('');
                       }}
                     >
-                      <span><strong>{p.name}</strong> <span className="subtle">(Stock: {p.availableStock})</span></span>
-                      <span>{formatINR(p.price)}</span>
+                      <span className="row" style={{ gap: 8 }}><strong>{p.name}</strong> <StockBadge product={p} /></span>
+                      <span>{formatINR(effectiveRate(p, 1, 'BASE', customer))}</span>
                     </button>
                   ))}
               </div>
@@ -207,13 +241,7 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          setExchangeNewLines((prev) =>
-                            prev
-                              .map((x) => (x.product.id === nl.product.id ? { ...x, qty: x.qty - 1 } : x))
-                              .filter((x) => x.qty > 0),
-                          )
-                        }
+                        onClick={() => changeNewItem(nl.product, -1)}
                       >
                         -
                       </button>
@@ -221,11 +249,7 @@ export function ExchangeModal({ bill, products, onClose, onDone }: Props) {
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          setExchangeNewLines((prev) =>
-                            prev.map((x) => (x.product.id === nl.product.id ? { ...x, qty: x.qty + 1 } : x)),
-                          )
-                        }
+                        onClick={() => changeNewItem(nl.product, 1)}
                       >
                         +
                       </button>
