@@ -5,8 +5,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { Role } from '../common/enums/role.enum';
 import { assertRecordsInStore } from '../common/store-refs';
+import type { Numeric } from '../prisma/decimal-as-number';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePosCustomerDto } from './dto/pos.dto';
 
@@ -25,29 +27,89 @@ const CUSTOMER_SELECT = {
   currentBalance: true,
 } as const;
 
+const CUSTOMERS_PER_PAGE = 50;
+
+type CustomerRow = Numeric<
+  Prisma.UserGetPayload<{ select: typeof CUSTOMER_SELECT }>
+>;
+
+export interface PosCustomerPage {
+  customers: (Omit<CustomerRow, 'id'> & { id: number })[];
+  /** Every customer that matches, on all pages together. */
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * A store's active customers. With a text, only those who have it in their shop name, name, phone or GSTIN, or who meet
+ * one of the `orElse` conditions.
+ */
+const customersMatching = (
+  text: string,
+  storeId: number,
+  orElse: Prisma.UserWhereInput[] = [],
+): Prisma.UserWhereInput => ({
+  active: true,
+  storeId: BigInt(storeId),
+  role: { in: CUSTOMER_ROLES },
+  ...(text
+    ? {
+        OR: [
+          { businessName: { contains: text } },
+          { name: { contains: text } },
+          { phone: { contains: text } },
+          { gstin: { contains: text } },
+          ...orElse,
+        ],
+      }
+    : {}),
+});
+
 /** Customer profiles kept at the counter. */
 @Injectable()
 export class PosCustomersService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * All customers of a store, a page at a time, for the Customers screen. Everyone must be reachable here, so the order
+   * has to end with the id: many customers share a shop and a name, and without it the database may put one of them on
+   * two pages and another on none. A page past the end is empty, with the real total.
+   */
+  async listCustomers(
+    query: string,
+    page: number,
+    storeId: number,
+  ): Promise<PosCustomerPage> {
+    // `_` and `%` stand for any character in the database's search. Emails often have a `_`, so it must mean itself.
+    const q = query.trim().replace(/[\\%_]/g, '\\$&');
+    const where = customersMatching(q, storeId, [{ email: { contains: q } }]);
+    const [total, users] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where,
+        select: CUSTOMER_SELECT,
+        orderBy: [{ businessName: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * CUSTOMERS_PER_PAGE,
+        take: CUSTOMERS_PER_PAGE,
+      }),
+    ]);
+    return {
+      customers: users.map((u) => ({ ...u, id: Number(u.id) })),
+      total,
+      page,
+      pageSize: CUSTOMERS_PER_PAGE,
+    };
+  }
+
+  /**
+   * The short list the counter picks a customer from: the first 30. Emails are not searched here, because part of a
+   * common address such as "gmail.com" would fill the 30 places with customers nobody was looking for.
+   */
   async searchCustomers(query = '', storeId = 1) {
     const q = query.trim();
     const users = await this.prisma.user.findMany({
-      where: {
-        active: true,
-        storeId: BigInt(storeId),
-        role: { in: CUSTOMER_ROLES },
-        ...(q
-          ? {
-              OR: [
-                { businessName: { contains: q } },
-                { name: { contains: q } },
-                { phone: { contains: q } },
-                { gstin: { contains: q } },
-              ],
-            }
-          : {}),
-      },
+      where: customersMatching(q, storeId),
       select: CUSTOMER_SELECT,
       orderBy: [{ businessName: 'asc' }, { name: 'asc' }],
       take: 30,

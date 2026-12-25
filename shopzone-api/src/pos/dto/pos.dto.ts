@@ -9,6 +9,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -141,6 +142,24 @@ export class VoidPosBillDto {
   @IsString()
   @MaxLength(300)
   reason?: string;
+}
+
+/**
+ * What the Customers screen may ask for. There is no store here on purpose: it always comes from the signed-in user.
+ * Nor can the caller choose how many customers a page holds.
+ */
+export class ListPosCustomersDto {
+  /** Looked for in the shop name, name, phone, email and GSTIN; empty lists everyone. */
+  @IsString()
+  @MaxLength(255)
+  q: string = '';
+
+  /** Counted from 1. The upper limit is far past any real list; it refuses a page the database could not count to. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  page: number = 1;
 }
 
 export class CreatePosCustomerDto {

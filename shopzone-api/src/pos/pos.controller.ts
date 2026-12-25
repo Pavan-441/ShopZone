@@ -24,10 +24,14 @@ import {
   CreatePosBillDto,
   CreatePosCustomerDto,
   ExchangePosBillDto,
+  ListPosCustomersDto,
   OpenShiftDto,
   VoidPosBillDto,
 } from './dto/pos.dto';
-import { PosCustomersService } from './pos-customers.service';
+import {
+  PosCustomersService,
+  type PosCustomerPage,
+} from './pos-customers.service';
 import { PosPricingService } from './pos-pricing.service';
 import { PosShiftsService } from './pos-shifts.service';
 import { PosService } from './pos.service';
@@ -66,6 +70,15 @@ export class PosController {
   @Get('lookup')
   lookupProduct(@Query('code') code = '', @CurrentUser() user: AuthUser) {
     return this.pricing.lookupProduct(code, user.storeId ?? 1);
+  }
+
+  /** Must stay above any `GET customers/:id`, which would take "list" for an id. */
+  @Get('customers/list')
+  listCustomers(
+    @Query() query: ListPosCustomersDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<PosCustomerPage> {
+    return this.customers.listCustomers(query.q, query.page, user.storeId ?? 1);
   }
 
   @Get('customers')

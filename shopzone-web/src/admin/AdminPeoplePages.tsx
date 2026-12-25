@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useToast } from '../context/ToastContext';
 import { api } from '../core/api';
-import { errorMessage, formatINR, type ContactMessage, type PosCustomerProfile } from '../core/models';
+import {
+  errorMessage,
+  formatINR,
+  type ContactMessage,
+  type PosCustomerPage,
+  type PosCustomerProfile,
+} from '../core/models';
 
 const EMPTY_FORM = {
   businessName: '',
@@ -16,28 +22,48 @@ const EMPTY_FORM = {
 
 export function AdminCustomersPage() {
   const toast = useToast();
-  const [customers, setCustomers] = useState<PosCustomerProfile[]>([]);
+  const [list, setList] = useState<PosCustomerPage | null>(null);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  // Bumped after a save, to ask for the same page again.
+  const [reloads, setReloads] = useState(0);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<PosCustomerProfile | 'new' | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    setLoading(true);
-    try {
-      const list = await api.searchPosCustomers('');
-      setCustomers(list);
-    } catch (err) {
-      toast.error(errorMessage(err, 'Failed to load customers'));
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  // The API searches and pages through all of the store's customers. The rows on screen stay until the next ones
+  // arrive, and only the answer to the latest question counts.
   useEffect(() => {
-    void load();
-  }, []);
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api.listPosCustomers(query.trim(), page);
+        if (stale) return;
+        const lastPage = Math.max(1, Math.ceil(next.total / next.pageSize));
+        // The list can get shorter while its last page is open.
+        if (page > lastPage) setPage(lastPage);
+        else setList(next);
+      } catch (err) {
+        if (stale) return;
+        // Rows of an earlier search would look like the answer to this one.
+        setList(null);
+        toast.error(errorMessage(err, 'Failed to load customers'));
+      } finally {
+        if (!stale) setLoading(false);
+      }
+    }, 180);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [query, page, reloads]);
+
+  /** Opens another page at its first row; the buttons are below the table. */
+  function openPage(next: number): void {
+    setPage(next);
+    window.scrollTo({ top: 0 });
+  }
 
   function openNew() {
     setEditing('new');
@@ -80,7 +106,7 @@ export function AdminCustomersPage() {
         toast.success('Customer profile updated');
       }
       setEditing(null);
-      await load();
+      setReloads((n) => n + 1);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -88,32 +114,25 @@ export function AdminCustomersPage() {
     }
   }
 
-  const filtered = customers.filter((c) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      c.name.toLowerCase().includes(q) ||
-      (c.businessName || '').toLowerCase().includes(q) ||
-      (c.phone || '').toLowerCase().includes(q) ||
-      (c.email || '').toLowerCase().includes(q) ||
-      (c.gstin || '').toLowerCase().includes(q)
-    );
-  });
+  const firstRow = list ? (list.page - 1) * list.pageSize + 1 : 0;
 
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <h1>Customers &amp; Shop Profiles ({filtered.length})</h1>
+          <h1>Customers &amp; Shop Profiles{list && ` (${list.total})`}</h1>
           <p className="subtle">Manage retail customers and B2B wholesale shop profiles used in POS &amp; billing.</p>
         </div>
-        <div className="row wrap" style={{ gap: 8 }}>
+        <div className="row wrap" style={{ gap: 8, minWidth: 0 }}>
           <input
             className="input"
-            style={{ width: 240 }}
-            placeholder="Search name, shop, phone, GSTIN..."
+            style={{ width: 320, maxWidth: '100%' }}
+            placeholder="Search name, shop, phone, email, GSTIN..."
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
           />
           <button type="button" className="btn btn-accent" onClick={openNew}>
             + Add Customer
@@ -122,9 +141,9 @@ export function AdminCustomersPage() {
       </div>
 
       <section className="card table-wrap">
-        {loading ? (
-          <div className="card-body subtle">Loading customers...</div>
-        ) : filtered.length === 0 ? (
+        {!list ? (
+          <div className="card-body subtle">{loading ? 'Loading customers...' : 'The customers could not be loaded.'}</div>
+        ) : list.customers.length === 0 ? (
           <div className="card-body empty"><p>No customer profiles found.</p></div>
         ) : (
           <table className="table">
@@ -140,7 +159,7 @@ export function AdminCustomersPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((c) => (
+              {list.customers.map((c) => (
                 <tr key={c.id}>
                   <td>#{c.id}</td>
                   <td>
@@ -174,6 +193,32 @@ export function AdminCustomersPage() {
           </table>
         )}
       </section>
+
+      {list && list.total > list.pageSize && (
+        <div className="spread wrap">
+          <span className="subtle">
+            Showing {firstRow}–{firstRow + list.customers.length - 1} of {list.total}
+          </span>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={list.page === 1}
+              onClick={() => openPage(list.page - 1)}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={list.page * list.pageSize >= list.total}
+              onClick={() => openPage(list.page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <div className="backdrop" role="dialog" aria-modal="true">

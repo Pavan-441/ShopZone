@@ -62,7 +62,7 @@
       <div class="rule"></div>
     </div>
     <table class="meta" style="margin-top:18pt">
-      <tr><td>Version</td><td>2.20</td></tr>
+      <tr><td>Version</td><td>2.22</td></tr>
       <tr><td>Last updated</td><td>25 December 2026</td></tr>
       <tr><td>Reflects</td><td>Working copy of branch <code>feat/erp-m3-onwards</code> (includes uncommitted changes)</td></tr>
       <tr><td>Apps covered</td><td>NestJS API, React staff app, React storefront. The Flutter app is planned and only described as planned.</td></tr>
@@ -315,7 +315,7 @@
   <table>
     <tr><th>Screen</th><th>What you can do</th></tr>
     <tr><td>Staff &amp; PINs</td><td>Add a staff member with a name, role and PIN (a PIN alone is enough for counter staff; email and password are optional). Set or change anyone's PIN. Switch accounts on or off. Create <em>custom roles</em> with their own modules, chosen from the ones your store has, and edit what each role can open at this location.</td></tr>
-    <tr><td>Customers</td><td>All customer and shop profiles.</td></tr>
+    <tr><td>Customers</td><td>All customer and shop profiles, 50 to a page, with <strong>Previous</strong> and <strong>Next</strong> below the list. The search looks through all of them, by name, shop, phone, email or GSTIN. The number in the title is how many customers the store has or, while you search, how many match. Add a profile with <strong>+ Add Customer</strong>; change one with <strong>Edit</strong>.</td></tr>
     <tr><td>Staff Activity</td><td>The audit trail: who did what and when, with before and after values (product edits, stock changes, order status, Khata changes, bill voids, logins and password resets).</td></tr>
     <tr><td>Messages</td><td>Messages sent from the storefront Contact form.</td></tr>
     <tr><td>Store Settings</td><td><strong>Business &amp; invoice details</strong>: store and legal name, tagline, GSTIN, state code, phone, email, address, UPI ID, online invoice and POS bill prefixes (1–4 letters or digits, different from each other and from CN), footer note. These print on every bill. <strong>Feature controls</strong>: switch modules on or off within your plan. <strong>Role permissions</strong> for this location, listing only the modules your store has. <strong>Subscription</strong>: plan, rent and expiry date. Pay the platform owner, enter the UPI or bank reference if you have one, and choose <strong>Request renewal</strong>. The platform owner accepts or declines the request, and the outcome (with the reason, if one was given) shows here. While a request is waiting you can still add a payment reference to it; after a decline you can send a new one.</td></tr>
@@ -443,6 +443,7 @@
   <h2>Changelog</h2>
   <table>
     <tr><th style="width:26mm">Date</th><th style="width:14mm">Version</th><th>Changes</th></tr>
+    <tr><td>25 Dec 2026</td><td>2.22</td><td><strong>Fixed:</strong> in a store with more than 30 customers, the Customers screen showed only the first 30 and its search could not find the others. It now lists every customer, page by page, searches all of them, and shows their real number in the title (B9).</td></tr>
     <tr><td>25 Dec 2026</td><td>2.20</td><td><strong>Fixed:</strong> in Customers &amp; Shop Profiles, the Wholesale / B2B shop tick box now sits beside its label, with a note that wholesale bills use wholesale prices and need the shop's GSTIN.</td></tr>
     <tr><td>25 Dec 2026</td><td>2.19</td><td><strong>Changed:</strong> custom roles on Staff &amp; PINs also list only the modules the store has, without B2B Mode (B9).</td></tr>
     <tr><td>25 Dec 2026</td><td>2.18</td><td>

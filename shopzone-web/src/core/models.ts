@@ -584,6 +584,15 @@ export interface PosCustomerProfile {
   currentBalance: number;
 }
 
+/** One page of a store's customers. */
+export interface PosCustomerPage {
+  customers: PosCustomerProfile[];
+  /** Every customer that matches, on all pages together. */
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export const ORDER_STATUSES: OrderStatus[] = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
 
 export const STATUS_LABEL: Record<string, string> = {

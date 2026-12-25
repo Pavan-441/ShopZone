@@ -81,9 +81,73 @@ Authorization: Bearer {{cashierToken}}
 
 ###
 
+### List Customers
+# Description: All customers of the store for the Customers screen, 50 to a page. Switched-off profiles are left out
+# Expected: 200 OK with page 1, pageSize 50, at most 50 customers, and in total the number of all of them
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/customers/list
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### List Customers, Page 2
+# Description: The next 50. The order is fixed, so every customer is on exactly one page
+# Expected: 200 OK with page 2, the same total, and nobody who is also on page 1
+# Dependencies: Valid cashierToken; a store with more than 50 customers (with fewer, the list is empty)
+GET {{baseUrl}}/pos/customers/list?page=2
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### List Customers by Email
+# Description: The text is looked for in the shop name, name, phone, email and GSTIN. `_` and `%` mean themselves
+# Expected: 200 OK; everyone listed has the text in one of those fields, and total counts them on all pages
+# Dependencies: Valid cashierToken; a customer whose email has "example.test"
+GET {{baseUrl}}/pos/customers/list?q=example.test&page=1
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### List Customers Past the Last Page
+# Description: A page that does not exist (any more)
+# Expected: 200 OK with an empty customers array and the real total
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/customers/list?page=9999
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### List Customers, Page 0 (refused)
+# Description: Pages are counted from 1
+# Expected: 400 Bad Request, "page must not be less than 1"
+# Dependencies: Valid cashierToken
+GET {{baseUrl}}/pos/customers/list?page=0
+Authorization: Bearer {{cashierToken}}
+
+###
+
+### List Customers as a Customer (refused)
+# Description: A shopper cannot read the store's customers
+# Expected: 403 Forbidden
+# Dependencies: Valid customerToken
+GET {{baseUrl}}/pos/customers/list
+Authorization: Bearer {{customerToken}}
+
+###
+
+### List Customers of Another Store (ignored)
+# Description: The store is always the one of the sign-in; naming another in the address or the header changes nothing
+# Expected: 200 OK with the same customers and total as "List Customers"
+# Dependencies: Valid cashierToken of a store other than store 1
+GET {{baseUrl}}/pos/customers/list?storeId=1
+Authorization: Bearer {{cashierToken}}
+x-store-id: 1
+
+###
+
 ### Search Customers
-# Description: Search saved customers
-# Expected: 200 OK with an array; each has currentBalance and no credit limit
+# Description: The short list for picking a customer at the counter: the first 30 matches. Emails are not searched
+# Expected: 200 OK with an array of at most 30; each has currentBalance and no credit limit
 # Dependencies: Valid cashierToken
 GET {{baseUrl}}/pos/customers?q=Kirana
 Authorization: Bearer {{cashierToken}}

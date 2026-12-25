@@ -22,6 +22,7 @@ import type {
   PaymentOrderResponse,
   PnlReport,
   PosBill,
+  PosCustomerPage,
   PosCustomerProfile,
   PosQuote,
   PosShift,
@@ -374,6 +375,10 @@ export const api = {
     request<PosShift>(`/pos/shifts/${shiftId}/close`, { method: 'POST', body: JSON.stringify(data) }, 'admin'),
   lookupPosProduct: (code: string) =>
     request<Product[]>(`/pos/lookup?code=${encodeURIComponent(code)}`, {}, 'admin'),
+  /** All customers that match, a page at a time: for the Customers screen. */
+  listPosCustomers: (q: string, page: number): Promise<PosCustomerPage> =>
+    request<PosCustomerPage>(`/pos/customers/list?q=${encodeURIComponent(q)}&page=${page}`, {}, 'admin'),
+  /** Only the first 30 that match: for picking a customer at the counter. */
   searchPosCustomers: (q = '') =>
     request<PosCustomerProfile[]>(`/pos/customers?q=${encodeURIComponent(q)}`, {}, 'admin'),
   getPosCustomer: (id: number) => request<PosCustomerProfile>(`/pos/customers/${id}`, {}, 'admin'),
