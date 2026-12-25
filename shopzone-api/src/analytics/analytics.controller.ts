@@ -18,23 +18,30 @@ import type { AuthUser } from '../common/decorators/current-user.decorator';
 import { RequireModule } from '../common/decorators/require-module.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
-import { AnalyticsService } from './analytics.service';
 import {
   CreateDraftPoDto,
   Gstr2aReconcileDto,
   PortalNumbersDto,
 } from './dto/analytics.dto';
+import { FinancialReportsService } from './financial-reports.service';
+import { GstFilingService } from './gst-filing.service';
+import { OwnerOverviewService } from './owner-overview.service';
+import { StockInsightsService } from './stock-insights.service';
 
 @Controller('analytics')
 @UseGuards(JwtAuthGuard, RolesGuard, ModuleAccessGuard)
 @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
 @RequireModule('analytics')
 export class AnalyticsController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(
+    private readonly stock: StockInsightsService,
+    private readonly reports: FinancialReportsService,
+    private readonly gstFiling: GstFilingService,
+  ) {}
 
   @Post('expiry-rescue/run')
   runExpiryRescue(@CurrentUser() caller: AuthUser) {
-    return this.analyticsService.runExpiryRescue(
+    return this.stock.runExpiryRescue(
       new Date(),
       caller.storeId ?? 1,
     );
@@ -42,7 +49,7 @@ export class AnalyticsController {
 
   @Get('copilot')
   getCopilot(@CurrentUser() caller: AuthUser) {
-    return this.analyticsService.getReorderCopilot(
+    return this.stock.getReorderCopilot(
       new Date(),
       caller.storeId ?? 1,
     );
@@ -53,22 +60,22 @@ export class AnalyticsController {
     @Body() dto: CreateDraftPoDto,
     @CurrentUser() caller: AuthUser,
   ) {
-    return this.analyticsService.createDraftPo(dto, caller.id);
+    return this.stock.createDraftPo(dto, caller.id);
   }
 
   @Get('pnl')
   getPnl(@CurrentUser() caller: AuthUser) {
-    return this.analyticsService.getPnlReport(new Date(), caller.storeId ?? 1);
+    return this.reports.getPnlReport(new Date(), caller.storeId ?? 1);
   }
 
   @Get('gst')
   getGst(@CurrentUser() caller: AuthUser, @Query('month') month?: string) {
-    return this.analyticsService.getGstReport(month, caller.storeId ?? 1);
+    return this.reports.getGstReport(month, caller.storeId ?? 1);
   }
 
   @Get('balance-sheet')
   getBalanceSheet(@CurrentUser() caller: AuthUser) {
-    return this.analyticsService.getBalanceSheet(caller.storeId ?? 1);
+    return this.reports.getBalanceSheet(caller.storeId ?? 1);
   }
 
   @Get('ledger-book')
@@ -78,7 +85,7 @@ export class AnalyticsController {
     @Query('to') to?: string,
     @Query('partyType') partyType?: string,
   ) {
-    return this.analyticsService.getLedgerBook(
+    return this.reports.getLedgerBook(
       from,
       to,
       partyType,
@@ -91,7 +98,7 @@ export class AnalyticsController {
     @Param('source') source: string,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.analyticsService.getEinvoiceJson(source, id);
+    return this.gstFiling.getEinvoiceJson(source, id);
   }
 
   /** Records the numbers the government portal issued; nothing is generated here. */
@@ -102,7 +109,7 @@ export class AnalyticsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: PortalNumbersDto,
   ) {
-    return this.analyticsService.savePortalNumbers(source, id, dto);
+    return this.gstFiling.savePortalNumbers(source, id, dto);
   }
 
   @Post('gstr2a/reconcile')
@@ -110,19 +117,19 @@ export class AnalyticsController {
     @Body() dto: Gstr2aReconcileDto,
     @CurrentUser() caller: AuthUser,
   ) {
-    return this.analyticsService.reconcileGstr2a(dto, caller?.storeId ?? 1);
+    return this.gstFiling.reconcileGstr2a(dto, caller?.storeId ?? 1);
   }
 }
 
 @Controller('deals')
 export class DealsController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(private readonly stock: StockInsightsService) {}
 
   @Get('clearance')
   getClearanceDeals() {
     // The store of this request: the signed-in caller's own store, or the one a visitor named with x-store-id.
     const storeId = currentStoreId() ?? DEFAULT_STORE_ID;
-    return this.analyticsService.getClearanceDeals(new Date(), storeId);
+    return this.stock.getClearanceDeals(new Date(), storeId);
   }
 }
 
@@ -130,10 +137,10 @@ export class DealsController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN, Role.MANAGER)
 export class OwnerOverviewController {
-  constructor(private readonly analyticsService: AnalyticsService) {}
+  constructor(private readonly overview: OwnerOverviewService) {}
 
   @Get()
   getOverview(@CurrentUser() caller: AuthUser, @Query('days') days?: string) {
-    return this.analyticsService.getOwnerOverview(caller.storeId ?? 1, days ? Number(days) : 7);
+    return this.overview.getOwnerOverview(caller.storeId ?? 1, days ? Number(days) : 7);
   }
 }

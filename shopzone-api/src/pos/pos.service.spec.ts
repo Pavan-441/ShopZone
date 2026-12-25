@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { GstCalculatorService } from '../tax/gst-calculator.service';
 import { runInStore } from '../common/store-context';
+import { PosBillLinesService } from './pos-bill-lines.service';
+import { PosBillMoneyService } from './pos-bill-money.service';
+import { PosCustomersService } from './pos-customers.service';
+import { PosPricingService } from './pos-pricing.service';
+import { PosShiftsService } from './pos-shifts.service';
 import { PosService } from './pos.service';
 
 describe('PosService', () => {
@@ -58,27 +63,29 @@ describe('PosService', () => {
     };
     const audit: any = { log: jest.fn() };
 
+    const customers = new PosCustomersService(prisma);
     const service = new PosService(
       prisma,
-      inventoryService,
-      new GstCalculatorService(),
-      settingsService,
+      customers,
+      new PosPricingService(prisma, inventoryService, new GstCalculatorService(), settingsService, promosService),
+      new PosBillLinesService(inventoryService),
+      new PosBillMoneyService(),
       promosService,
       audit,
     );
 
-    return { service, prisma, inventoryService, promosService, audit };
+    return { service, shifts: new PosShiftsService(prisma), customers, prisma, inventoryService, promosService, audit };
   };
 
   it('rejects opening a second shift when one is already OPEN', async () => {
-    const { service, prisma } = makeService();
+    const { shifts, prisma } = makeService();
     prisma.posShift.findFirst.mockResolvedValue({ id: 1n, status: 'OPEN' });
 
-    await expect(service.openShift(10, { openingCash: 1000 })).rejects.toThrow(ConflictException);
+    await expect(shifts.openShift(10, { openingCash: 1000 })).rejects.toThrow(ConflictException);
   });
 
   it('expects opening cash, cash sales and khata collected in cash when closing a shift', async () => {
-    const { service, prisma } = makeService();
+    const { shifts, prisma } = makeService();
     prisma.posShift.findUnique.mockResolvedValue({
       id: 1n,
       cashierId: 10n,
@@ -89,7 +96,7 @@ describe('PosService', () => {
     prisma.posPayment.findMany.mockResolvedValue([{ amount: 550 }, { amount: 250 }]);
     prisma.partyLedger.findMany.mockResolvedValue([{ amount: 100 }]);
 
-    await service.closeShift(1, 10, { actualCash: 1850 });
+    await shifts.closeShift(1, 10, { actualCash: 1850 });
     expect(prisma.posShift.updateMany).toHaveBeenCalledWith({
       where: { id: 1n, status: 'OPEN' },
       data: expect.objectContaining({
@@ -102,10 +109,10 @@ describe('PosService', () => {
   });
 
   it('refuses to close a shift that another request has just closed', async () => {
-    const { service, prisma } = makeService();
+    const { shifts, prisma } = makeService();
     prisma.posShift.findUnique.mockResolvedValue({ id: 1n, cashierId: 10n, openingCash: 0, status: 'OPEN' });
     prisma.posShift.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.closeShift(1, 10, { actualCash: 0 })).rejects.toThrow(ConflictException);
+    await expect(shifts.closeShift(1, 10, { actualCash: 0 })).rejects.toThrow(ConflictException);
   });
 
   it('rejects completing a bill when paid amount is less than grand total', async () => {
@@ -230,9 +237,9 @@ describe('PosService', () => {
   });
 
   it('requires GSTIN when creating a wholesale POS shop profile', async () => {
-    const { service } = makeService();
+    const { customers } = makeService();
     await expect(
-      service.createCustomer({
+      customers.createCustomer({
         name: 'Ramesh',
         businessName: 'Sri Sai Wholesale',
         phone: '9849012345',
@@ -242,7 +249,7 @@ describe('PosService', () => {
   });
 
   it('creates a small kirana/customer profile with optional email and optional GSTIN', async () => {
-    const { service, prisma } = makeService();
+    const { customers, prisma } = makeService();
     prisma.user.create.mockResolvedValue({
       id: 30n,
       name: 'Suresh',
@@ -256,7 +263,7 @@ describe('PosService', () => {
       currentBalance: 0,
     });
 
-    const res = await service.createCustomer({
+    const res = await customers.createCustomer({
       name: 'Suresh',
       businessName: 'Suresh Kirana',
       phone: '9849099999',

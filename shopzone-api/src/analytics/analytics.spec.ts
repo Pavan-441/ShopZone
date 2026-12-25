@@ -1,8 +1,10 @@
 import { PrismaService } from '../prisma/prisma.service';
 import { PurchasesService } from '../purchases/purchases.service';
-import { AnalyticsService } from './analytics.service';
+import { FinancialReportsService } from './financial-reports.service';
+import { GstFilingService } from './gst-filing.service';
+import { StockInsightsService } from './stock-insights.service';
 
-describe('AnalyticsService (M6)', () => {
+describe('Analytics (M6)', () => {
   const purchasesService = {
     createOrder: jest.fn(),
   } as unknown as PurchasesService;
@@ -32,7 +34,7 @@ describe('AnalyticsService (M6)', () => {
       },
     } as unknown as PrismaService;
 
-    const service = new AnalyticsService(prisma, purchasesService);
+    const service = new StockInsightsService(prisma, purchasesService);
     const result = await service.runExpiryRescue(now);
 
     expect(result.expiredCount).toBe(2);
@@ -84,7 +86,7 @@ describe('AnalyticsService (M6)', () => {
       },
     } as unknown as PrismaService;
 
-    const service = new AnalyticsService(prisma, purchasesService);
+    const service = new StockInsightsService(prisma, purchasesService);
     const copilot = await service.getReorderCopilot(now);
 
     expect(copilot.totalFlagged).toBe(1);
@@ -153,7 +155,7 @@ describe('AnalyticsService (M6)', () => {
       },
     } as unknown as PrismaService;
 
-    const service = new AnalyticsService(prisma, purchasesService);
+    const service = new FinancialReportsService(prisma);
     const pnl = await service.getPnlReport(now);
 
     expect(pnl.onlineRevenue).toBe(118);
@@ -234,7 +236,7 @@ describe('AnalyticsService (M6)', () => {
       },
     } as unknown as PrismaService;
 
-    const service = new AnalyticsService(prisma, purchasesService);
+    const service = new GstFilingService(prisma);
     const einv = await service.getEinvoiceJson('POS', 55);
     expect(einv.Version).toBe('1.1');
     expect(einv.ewayBillRequired).toBe(true);
@@ -255,7 +257,7 @@ describe('AnalyticsService (M6)', () => {
 
   it('refuses an e-invoice when the store has no GSTIN or PIN code instead of making one up', async () => {
     const findFirst = jest.fn().mockResolvedValue({ gstin: null, address: 'Hyderabad - 500081' });
-    const service = new AnalyticsService({ storeSettings: { findFirst } } as unknown as PrismaService, purchasesService);
+    const service = new GstFilingService({ storeSettings: { findFirst } } as unknown as PrismaService);
     await expect(service.getEinvoiceJson('POS', 55)).rejects.toThrow('GSTIN');
     findFirst.mockResolvedValue({ gstin: '36AABCS1429B1ZB', address: 'Hyderabad' });
     await expect(service.getEinvoiceJson('POS', 55)).rejects.toThrow('PIN code');
@@ -294,15 +296,13 @@ describe('AnalyticsService (M6)', () => {
     };
     const orders = jest.fn().mockResolvedValue([order]);
     const none = { findMany: jest.fn().mockResolvedValue([]) };
-    const service = new AnalyticsService(
+    const service = new FinancialReportsService(
       {
         order: { findMany: orders },
         posBill: none,
         product: none,
         returnRequest: { findMany: jest.fn().mockResolvedValue([creditNote]) },
-      } as unknown as PrismaService,
-      purchasesService,
-    );
+      } as unknown as PrismaService);
 
     const pnl = await service.getPnlReport(new Date('2026-12-08T12:00:00Z'));
     expect(pnl).toMatchObject({ onlineRevenue: 59, onlineCost: 40, grossProfit: 19 });
@@ -351,7 +351,7 @@ describe('AnalyticsService (M6)', () => {
       },
     } as unknown as PrismaService;
 
-    const service = new AnalyticsService(prisma, purchasesService);
+    const service = new GstFilingService(prisma);
     const res = await service.reconcileGstr2a(
       {
         month: '2026-12',

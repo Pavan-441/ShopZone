@@ -27,6 +27,9 @@ import {
   OpenShiftDto,
   VoidPosBillDto,
 } from './dto/pos.dto';
+import { PosCustomersService } from './pos-customers.service';
+import { PosPricingService } from './pos-pricing.service';
+import { PosShiftsService } from './pos-shifts.service';
 import { PosService } from './pos.service';
 
 @Controller('pos')
@@ -34,16 +37,21 @@ import { PosService } from './pos.service';
 @Roles(Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.WAREHOUSE)
 @RequireModule('pos')
 export class PosController {
-  constructor(private readonly posService: PosService) {}
+  constructor(
+    private readonly posService: PosService,
+    private readonly shifts: PosShiftsService,
+    private readonly customers: PosCustomersService,
+    private readonly pricing: PosPricingService,
+  ) {}
 
   @Get('shifts/current')
   getCurrentShift(@CurrentUser() user: AuthUser) {
-    return this.posService.getCurrentShift(user.id);
+    return this.shifts.getCurrentShift(user.id);
   }
 
   @Post('shifts/open')
   openShift(@CurrentUser() user: AuthUser, @Body() dto: OpenShiftDto) {
-    return this.posService.openShift(user.id, dto, user.storeId ?? 1);
+    return this.shifts.openShift(user.id, dto, user.storeId ?? 1);
   }
 
   @Post('shifts/:id/close')
@@ -52,22 +60,22 @@ export class PosController {
     @CurrentUser() user: AuthUser,
     @Body() dto: CloseShiftDto,
   ) {
-    return this.posService.closeShift(id, user.id, dto);
+    return this.shifts.closeShift(id, user.id, dto);
   }
 
   @Get('lookup')
   lookupProduct(@Query('code') code = '', @CurrentUser() user: AuthUser) {
-    return this.posService.lookupProduct(code, user.storeId ?? 1);
+    return this.pricing.lookupProduct(code, user.storeId ?? 1);
   }
 
   @Get('customers')
   searchCustomers(@Query('q') q = '', @CurrentUser() user: AuthUser) {
-    return this.posService.searchCustomers(q, user.storeId ?? 1);
+    return this.customers.searchCustomers(q, user.storeId ?? 1);
   }
 
   @Post('customers')
   createCustomer(@Body() dto: CreatePosCustomerDto, @CurrentUser() user: AuthUser) {
-    return this.posService.createCustomer(dto, user.storeId ?? 1);
+    return this.customers.createCustomer(dto, user.storeId ?? 1);
   }
 
   @Put('customers/:id')
@@ -76,7 +84,7 @@ export class PosController {
     @Body() dto: CreatePosCustomerDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.posService.updateCustomer(id, dto, user.storeId ?? 1);
+    return this.customers.updateCustomer(id, dto, user.storeId ?? 1);
   }
 
   @Get('bills')
@@ -93,7 +101,7 @@ export class PosController {
   @Post('quote')
   @HttpCode(HttpStatus.OK)
   quote(@CurrentUser() user: AuthUser, @Body() dto: CreatePosBillDto) {
-    return this.posService.quote(dto, user.storeId ?? 1);
+    return this.pricing.quote(dto, user.storeId ?? 1);
   }
 
   @Post('bills')
